@@ -21,6 +21,8 @@ api.interceptors.response.use(undefined, async (e) => {
   throw e;
 });
 
+export const clearAppData = () => Object.keys(localStorage).filter((k) => k.startsWith("ya_")).forEach((k) => localStorage.removeItem(k));
+
 export const errMsg = (e) => e?.response?.data?.detail || (e?.message === "Network Error" ? "You're offline — not saved to server yet" : e?.message) || "Something went wrong";
 
 export function useFetch(path, deps = []) {

@@ -43,6 +43,7 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - One font everywhere: Plus Jakarta Sans, with Caveat and mono removed. Phone inputs are 16px so iOS doesn't zoom.
 - Checked on screens 320, 360, 420 and 820px wide with no sideways scrolling. Henry diary headings were resized and the brand subtitle is hidden below 360px.
 - WhatsApp shadow-test idea discussed (not built): recommended approach is exported chats replayed into a separate test copy, with Yardman left off.
+- Sign-in code fix: sign-out used localStorage.clear(), which wiped Clerk's device-trust memory (__clerk_protect_*), so every sign-in counted as a new device and got an emailed code. Sign-out now clears only ya_* keys. Device Trust itself can't be switched off from the app (managed Clerk); a code is still asked on a genuinely new device/browser.
 
 ## MOCKED / not live (explicit)
 - **Yardman: a MOCK test adapter only.** There is no verified API, and automatic posting is blocked. Exports are CSV files marked pending reconciliation.

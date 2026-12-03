@@ -4,7 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { Show, SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
-import { api, setTokenGetter, outbox } from "@/lib/api";
+import { api, setTokenGetter, outbox, clearAppData } from "@/lib/api";
 import { BottomNav, Logo, Spinner, Btn } from "@/components/Shell";
 import Chats from "@/pages/Chats";
 import ChatThread from "@/pages/ChatThread";
@@ -44,7 +44,7 @@ function Pending({ me }) {
       <div className="max-w-sm text-center space-y-3" data-testid="pending-approval">
         <h1 className="text-2xl font-bold">Awaiting approval</h1>
         <p className="text-sm text-[#6b7280]">Signed in as {me.email}. An administrator must approve your account and assign your role before you can see yard data.</p>
-        <Btn variant="ghost" onClick={() => { if (window.confirm("Sign out of YardApp on this device?")) { localStorage.clear(); signOut(); } }} data-testid="pending-signout">Sign out</Btn>
+        <Btn variant="ghost" onClick={() => { if (window.confirm("Sign out of YardApp on this device?")) { clearAppData(); signOut(); } }} data-testid="pending-signout">Sign out</Btn>
       </div>
     </AuthPage>
   );
