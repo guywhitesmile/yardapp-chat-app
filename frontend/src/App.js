@@ -1,56 +1,121 @@
-import { useEffect } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import "@/App.css";
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
-import { HOME } from "@/constants/testIds";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { Show, SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
+import { Toaster } from "@/components/ui/sonner";
+import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
+import { api, setTokenGetter, outbox } from "@/lib/api";
+import { BottomNav, Logo, Spinner, Btn } from "@/components/Shell";
+import Chats from "@/pages/Chats";
+import ChatThread from "@/pages/ChatThread";
+import Tasks from "@/pages/Tasks";
+import Dailies from "@/pages/Dailies";
+import Horses from "@/pages/Horses";
+import HorseDetail from "@/pages/HorseDetail";
+import You from "@/pages/You";
+import Treatments from "@/pages/Treatments";
+import Services from "@/pages/Services";
+import Racing from "@/pages/Racing";
+import Travel from "@/pages/Travel";
+import Incidents from "@/pages/Incidents";
+import Accounts from "@/pages/Accounts";
+import Invoices from "@/pages/Invoices";
+import Admin from "@/pages/Admin";
+import Imports from "@/pages/Imports";
 
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
+const MeCtx = createContext(null);
+export const useMe = () => useContext(MeCtx);
+export const can = (me, perm) => !!me?.perms?.includes(perm);
 
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
-    }
-  };
-
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
-
+function AuthPage({ children }) {
   return (
-    // The marker attribute below lets the platform probe detect the stock splash — remove it with this page
-    <div data-emergent-splash>
-      <header className="App-header">
-        <a
-          data-testid={HOME.emergentLink}
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
+    <div className="min-h-screen flex flex-col items-center justify-center gap-8 p-4 bg-white">
+      <Logo />
+      {children}
+      <p className="text-xs text-[#6b7280] max-w-sm text-center">Invite-only. New accounts wait for administrator approval. Synthetic demonstration environment.</p>
     </div>
   );
-};
+}
+
+function Pending({ me }) {
+  const { signOut } = useClerk();
+  return (
+    <AuthPage>
+      <div className="max-w-sm text-center space-y-3" data-testid="pending-approval">
+        <h1 className="text-2xl font-bold">Awaiting approval</h1>
+        <p className="text-sm text-[#6b7280]">Signed in as {me.email}. An administrator must approve your account and assign your role before you can see yard data.</p>
+        <Btn variant="ghost" onClick={() => { localStorage.clear(); signOut(); }} data-testid="pending-signout">Sign out</Btn>
+      </div>
+    </AuthPage>
+  );
+}
+
+function Signed() {
+  const { getToken } = useAuth();
+  const [me, setMe] = useState(null);
+  const [err, setErr] = useState(null);
+  const loc = useLocation();
+  useEffect(() => {
+    setTokenGetter(() => getToken());
+    api.get("/me").then((r) => setMe(r.data)).catch((e) => setErr(e?.response?.data?.detail || "Could not load your account"));
+    const flush = () => outbox.flush();
+    window.addEventListener("online", flush);
+    flush();
+    return () => window.removeEventListener("online", flush);
+  }, [getToken]);
+  useEffect(() => {
+    const nid = new URLSearchParams(loc.search).get("nid");
+    if (nid && me) api.post(`/notifications/${nid}/opened`).catch(() => {});
+  }, [loc.search, me]);
+  if (err) return <AuthPage><p className="text-sm text-[#991b1b]" role="alert">{err}</p></AuthPage>;
+  if (!me) return <Spinner label="Opening YardApp" />;
+  if (me.role === "pending") return <Pending me={me} />;
+  return (
+    <MeCtx.Provider value={me}>
+      <div className="min-h-screen bg-white">
+        <Routes>
+          <Route path="/" element={<Chats />} />
+          <Route path="/chat/:id" element={<ChatThread />} />
+          <Route path="/tasks" element={<Tasks />} />
+          <Route path="/dailies" element={<Dailies />} />
+          <Route path="/horses" element={<Horses />} />
+          <Route path="/horses/:id" element={<HorseDetail />} />
+          <Route path="/you" element={<You />} />
+          <Route path="/treatments" element={<Treatments />} />
+          <Route path="/services" element={<Services />} />
+          <Route path="/racing" element={<Racing />} />
+          <Route path="/travel" element={<Travel />} />
+          <Route path="/incidents" element={<Incidents />} />
+          <Route path="/accounts" element={<Accounts />} />
+          <Route path="/invoices" element={<Invoices />} />
+          <Route path="/admin" element={<Admin />} />
+          <Route path="/imports" element={<Imports />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        {!loc.pathname.startsWith("/chat/") && <BottomNav />}
+      </div>
+    </MeCtx.Provider>
+  );
+}
 
 function App() {
+  useEffect(() => {
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }, []);
   return (
-    <div className="App">
-      <BrowserRouter>
+    <BrowserRouter>
+      <ClerkAuthProvider>
+        <Toaster position="top-center" richColors />
         <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
-          </Route>
+          <Route path="/sign-in/*" element={<AuthPage><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
+          <Route path="/sign-up/*" element={<AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
+          <Route path="*" element={<>
+            <Show when="signed-in"><Signed /></Show>
+            <Show when="signed-out"><Navigate to="/sign-in" replace /></Show>
+          </>} />
         </Routes>
-      </BrowserRouter>
-    </div>
+      </ClerkAuthProvider>
+    </BrowserRouter>
   );
 }
 

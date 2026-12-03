@@ -1,116 +1,101 @@
 import asyncio
+import time
+import uuid
+import logging
+from collections import defaultdict
 from contextlib import suppress
-from fastapi import FastAPI, APIRouter, Query
-from dotenv import load_dotenv
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ASCENDING, DESCENDING, IndexModel
 import os
-import logging
-from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
 
+from core import db, client, log
+from clerk_auth import clerk_router
+import notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin
 
-ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
-
-# One entry per collection: every field a route filters, sorts or dedupes on. Add the index in the same edit as the query.
-INDEXES: dict[str, list[IndexModel]] = {
-    "status_checks": [
-        IndexModel([("id", ASCENDING)], name="id", unique=True),
-        IndexModel([("timestamp", DESCENDING)], name="timestamp_desc"),
-    ],
+U = lambda *f, **kw: IndexModel([(x, ASCENDING) for x in f], unique=True, **kw)
+I = lambda *f: IndexModel([(x, ASCENDING) for x in f])
+INDEXES = {
+    "users": [U("user_id")], "horses": [U("id"), I("name"), I("barn_id", "status"), U("external_yardman_id", partialFilterExpression={"external_yardman_id": {"$gt": ""}})],
+    "channels": [U("id"), U("dm_key", partialFilterExpression={"dm_key": {"$type": "string"}})], "memberships": [U("channel_id", "user_id"), I("user_id")],
+    "messages": [U("id"), I("channel_id", "created_at"), U("author_id", "client_id")], "attachments": [U("id"), I("hash")],
+    "proposals": [U("message_id"), I("status")], "events": [U("id"), I("horse_ids", "occurred_at"), I("local_date")],
+    "tasks": [U("id"), I("assignee_id", "status"), I("due_at"), U("occurrence_key", partialFilterExpression={"occurrence_key": {"$type": "string"}})],
+    "task_transitions": [I("task_id")], "jobs": [U("dedupe_key"), I("status", "run_at"), I("payload.task_id")],
+    "outbox": [I("status", "created_at")], "notifications": [U("dedupe_key"), I("user_id", "created_at")],
+    "push_subscriptions": [U("endpoint")], "administrations": [U("occurrence_key"), I("horse_id", "local_date")],
+    "treatment_instructions": [U("id"), I("horse_id")], "measurements": [I("horse_id", "occurred_at"), I("local_date")],
+    "charge_candidates": [U("idempotency_key"), I("status"), I("service_date"), I("horse_id")], "invoices": [U("file_hash"), I("supplier_norm", "invoice_number")],
+    "invoice_lines": [I("invoice_id")], "service_requests": [I("horse_id", "status")], "audit": [I("at"), I("entity", "entity_id")],
+    "mailbox_ingestions": [U("message_id")], "staff_assignments": [I("barn_id", "shift")],
 }
 
 
-async def ensure_indexes() -> None:
-    for collection, models in INDEXES.items():
-        for model in models:  # one at a time so a bad spec skips only itself
+async def ensure_indexes():
+    for coll, models in INDEXES.items():
+        for m in models:
             try:
-                await db[collection].create_indexes([model])
-            except Exception as exc:  # never block boot on an index; the log line names what to fix
-                logging.getLogger(__name__).error("ensure_indexes(%s.%s): %s", collection, model.document["name"], exc)
-
-# Create the main app without a prefix
-app = FastAPI()
-
-# Create a router with the /api prefix
-api_router = APIRouter(prefix="/api")
+                await db[coll].create_indexes([m])
+            except Exception as exc:
+                log.error("ensure_indexes(%s): %s", coll, exc)
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
-    
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+app = FastAPI(title="YardApp API")
+_hits: dict = defaultdict(list)
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
 
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
+@app.middleware("http")
+async def request_context(request: Request, call_next):
+    rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0]
+    if request.url.path.startswith("/api/") and request.method != "OPTIONS":
+        now = time.time()
+        _hits[ip] = [t for t in _hits[ip] if t > now - 60][-600:]
+        if len(_hits[ip]) >= 600:
+            return JSONResponse({"detail": "Rate limit exceeded"}, status_code=429)
+        _hits[ip].append(now)
+    t = time.time()
+    resp = await call_next(request)
+    resp.headers["X-Request-ID"] = rid
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "same-origin"
+    if request.url.path.startswith("/api/"):
+        log.info("rid=%s %s %s %s %dms", rid, request.method, request.url.path, resp.status_code, (time.time() - t) * 1000)
+    return resp
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
-    
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
-    
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks(limit: int = Query(20, ge=1, le=100)):
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).sort("timestamp", -1).limit(limit).to_list(limit)
-    
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
-    
-    return status_checks
+@app.get("/api/health")
+async def health():
+    return {"ok": True}
 
-# Include the router in the main app
-app.include_router(api_router)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.include_router(clerk_router)
+for m in (notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin):
+    app.include_router(m.router)
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
+                   allow_methods=["*"], allow_headers=["*"])
+
 
 @app.on_event("startup")
-async def start_index_build():
-    app.state.index_task = asyncio.create_task(ensure_indexes())  # background: a big index build must not block boot
+async def startup():
+    app.state.index_task = asyncio.create_task(ensure_indexes())
+    app.state.worker = asyncio.create_task(notify.run_worker())
+    await notify.schedule_job("materialize", time.strftime("%Y-%m-%dT%H:00:00+00:00", time.gmtime()), {}, f"mat:boot:{time.strftime('%Y%m%d%H', time.gmtime())}")
+    with suppress(Exception):
+        from storage import init_storage
+        await asyncio.to_thread(init_storage)
+    from seed import seed
+    with suppress(Exception):
+        await seed()
+
 
 @app.on_event("shutdown")
-async def shutdown_db_client():
-    app.state.index_task.cancel()  # stop a build still running before its client closes
-    with suppress(asyncio.CancelledError):
-        await app.state.index_task
+async def shutdown():
+    for t in (app.state.index_task, app.state.worker):
+        t.cancel()
     client.close()
