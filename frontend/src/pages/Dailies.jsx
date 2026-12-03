@@ -32,7 +32,7 @@ function Cat({ c, defaultOpen }) {
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="border-b border-[#e5e7eb]">
       <CollapsibleTrigger className="w-full flex items-center gap-3 py-4 px-4 hover:bg-[#fafafa]" data-testid={`diary-cat-${c.key}`}>
-        <span className="font-diary text-2xl text-[#0a3b1e] flex-1 text-left">{c.label}</span>
+        <span className="font-diary text-lg sm:text-xl text-[#0a3b1e] flex-1 text-left">{c.label}</span>
         {flags > 0 && <Badge tone="red">{flags} to check</Badge>}
         <span className="text-sm text-[#6b7280] tnum">{c.rows.length}</span>
         <ChevronRight className={`h-5 w-5 text-[#9ca3af] transition-transform ${open ? "rotate-90" : ""}`} />
@@ -96,7 +96,7 @@ function AccountsSection({ acc, reload }) {
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="border-b border-[#e5e7eb]">
       <CollapsibleTrigger className="w-full flex items-center gap-3 py-4 px-4 hover:bg-[#fafafa]" data-testid="diary-cat-accounts">
-        <span className="font-diary text-2xl text-[#0a3b1e] flex-1 text-left">Accounts</span>
+        <span className="font-diary text-lg sm:text-xl text-[#0a3b1e] flex-1 text-left">Accounts</span>
         <span className="text-xs text-right" data-testid="accounts-summary">{acc.pending.count} pending · known {eur(acc.pending.known_total)} · {acc.pending.unknown_count} unknown</span>
         <ChevronRight className={`h-5 w-5 text-[#9ca3af] transition-transform ${open ? "rotate-90" : ""}`} />
       </CollapsibleTrigger>
@@ -145,14 +145,14 @@ export default function Dailies() {
       <div className="px-4 mt-4 flex items-center gap-2">
         <button aria-label="Previous day" onClick={() => setDate(shift(date, -1))} className="h-10 w-10 rounded-full bg-[#f1f3f4] flex items-center justify-center no-print" data-testid="diary-prev-day"><ChevronLeft className="h-5 w-5" /></button>
         <div className="flex-1 text-center">
-          <p className="font-diary text-3xl text-[#0a3b1e]" data-testid="diary-date-label">{label}</p>
+          <p className="font-diary text-xl sm:text-2xl text-[#0a3b1e]" data-testid="diary-date-label">{label}</p>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="text-xs text-[#6b7280] bg-transparent no-print" data-testid="diary-date-input" />
         </div>
         <button aria-label="Next day" onClick={() => setDate(shift(date, 1))} className="h-10 w-10 rounded-full bg-[#f1f3f4] flex items-center justify-center no-print" data-testid="diary-next-day"><ChevronRight className="h-5 w-5" /></button>
       </div>
       <div className="px-4 mt-3 flex items-center gap-2 no-print">
         <select value={barn} onChange={(e) => setBarn(e.target.value)} className={`${inputCls} w-40`} data-testid="diary-barn-filter"><option value="">All barns</option>{(barns || []).map((b) => <option key={b.id} value={b.id}>{b.id} · {b.name}</option>)}</select>
-        <Btn variant="ghost" onClick={review} data-testid="diary-review-btn"><CheckCircle2 className="h-4 w-4" />Mark reviewed</Btn>
+        <Btn variant="ghost" className="whitespace-nowrap shrink-0" onClick={review} data-testid="diary-review-btn"><CheckCircle2 className="h-4 w-4" />Mark reviewed</Btn>
       </div>
       {d && <p className="px-4 mt-2 text-[11px] text-[#6b7280]" data-testid="diary-last-review">{d.last_review ? `You last reviewed ${fmtDT(d.last_review)} — changes since are flagged.` : "Not yet reviewed."} {d.reviews.length > 0 && `${d.reviews.length} snapshot(s) for this date.`} Planned items are labelled; missing readings are never assumed normal.</p>}
       <ErrorNote error={error} />

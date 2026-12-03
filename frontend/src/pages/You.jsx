@@ -73,7 +73,7 @@ export default function You() {
       <Section title="Install">
         <p className="text-sm text-[#374151]">iPhone: Safari → Share → Add to Home Screen. Android: Chrome menu → Install app. Push on iPhone works only from the installed app.</p>
       </Section>
-      <div className="px-4 py-4"><Btn variant="danger" onClick={() => { localStorage.clear(); signOut(); }} data-testid="signout-btn"><LogOut className="h-4 w-4" />Sign out & clear this device</Btn></div>
+      <div className="px-4 py-4"><Btn variant="danger" onClick={() => { if (window.confirm("Sign out of YardApp on this device? You'll need your email and password to get back in.")) { localStorage.clear(); signOut(); } }} data-testid="signout-btn"><LogOut className="h-4 w-4" />Sign out & clear this device</Btn></div>
     </div>
   );
 }

@@ -10,7 +10,7 @@ export const Logo = ({ small }) => (
     </div>
     <div className="leading-none">
       <div className={`${small ? "text-xl" : "text-[28px]"} font-extrabold tracking-tight text-[#0a3b1e]`}>YardApp</div>
-      <div className="text-[9px] sm:text-[10px] font-semibold tracking-[0.18em] text-[#0a3b1e] mt-1">HENRY DE BROMHEAD RACING</div>
+      <div className="hidden min-[360px]:block text-[9px] sm:text-[10px] font-semibold tracking-[0.18em] text-[#0a3b1e] mt-1 whitespace-nowrap">HENRY DE BROMHEAD RACING</div>
     </div>
   </div>
 );

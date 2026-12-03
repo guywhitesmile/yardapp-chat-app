@@ -49,7 +49,11 @@ body {
   body { @apply bg-background text-foreground; }
 }
 
-.font-diary { font-family: "Caveat", "Segoe Script", cursive; }
+html, body, button, input, select, textarea, .font-diary, .font-mono, .font-serif, .font-sans, .recharts-wrapper {
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif !important;
+}
+.font-diary { font-weight: 700; letter-spacing: -0.01em; }
+@media (max-width: 640px) { input, select, textarea { font-size: 16px !important; } }
 .tnum { font-variant-numeric: tabular-nums; }
 .ya-scroll::-webkit-scrollbar { display: none; }
 .ya-scroll { scrollbar-width: none; }

@@ -11,6 +11,15 @@ api.interceptors.request.use(async (cfg) => {
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
   return cfg;
 });
+api.interceptors.response.use(undefined, async (e) => {
+  const cfg = e.config;
+  if (e.response?.status === 401 && cfg && !cfg._retried) {
+    cfg._retried = true;
+    const t = await tokenGetter({ skipCache: true });
+    if (t) { cfg.headers.Authorization = `Bearer ${t}`; return api(cfg); }
+  }
+  throw e;
+});
 
 export const errMsg = (e) => e?.response?.data?.detail || (e?.message === "Network Error" ? "You're offline — not saved to server yet" : e?.message) || "Something went wrong";
 

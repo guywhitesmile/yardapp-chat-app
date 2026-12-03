@@ -44,7 +44,7 @@ function Pending({ me }) {
       <div className="max-w-sm text-center space-y-3" data-testid="pending-approval">
         <h1 className="text-2xl font-bold">Awaiting approval</h1>
         <p className="text-sm text-[#6b7280]">Signed in as {me.email}. An administrator must approve your account and assign your role before you can see yard data.</p>
-        <Btn variant="ghost" onClick={() => { localStorage.clear(); signOut(); }} data-testid="pending-signout">Sign out</Btn>
+        <Btn variant="ghost" onClick={() => { if (window.confirm("Sign out of YardApp on this device?")) { localStorage.clear(); signOut(); } }} data-testid="pending-signout">Sign out</Btn>
       </div>
     </AuthPage>
   );
@@ -56,18 +56,23 @@ function Signed() {
   const [err, setErr] = useState(null);
   const loc = useLocation();
   useEffect(() => {
-    setTokenGetter(() => getToken());
-    api.get("/me").then((r) => setMe(r.data)).catch((e) => setErr(e?.response?.data?.detail || "Could not load your account"));
+    setTokenGetter((opts) => getToken(opts));
+    let timer;
+    const loadMe = () => api.get("/me").then((r) => { setMe(r.data); setErr(null); }).catch((e) => {
+      if (!e.response || e.response.status >= 500) timer = setTimeout(loadMe, 4000);
+      setErr(e?.response?.data?.detail || "Can't reach YardApp — retrying. You're still signed in.");
+    });
+    loadMe();
     const flush = () => outbox.flush();
     window.addEventListener("online", flush);
     flush();
-    return () => window.removeEventListener("online", flush);
+    return () => { clearTimeout(timer); window.removeEventListener("online", flush); };
   }, [getToken]);
   useEffect(() => {
     const nid = new URLSearchParams(loc.search).get("nid");
     if (nid && me) api.post(`/notifications/${nid}/opened`).catch(() => {});
   }, [loc.search, me]);
-  if (err) return <AuthPage><p className="text-sm text-[#991b1b]" role="alert">{err}</p></AuthPage>;
+  if (err && !me) return <AuthPage><p className="text-sm text-[#991b1b]" role="alert" data-testid="me-error">{err}</p></AuthPage>;
   if (!me) return <Spinner label="Opening YardApp" />;
   if (me.role === "pending") return <Pending me={me} />;
   return (

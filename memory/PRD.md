@@ -37,6 +37,13 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Roster CSV import: dry run with errors for invalid Yardman IDs, duplicates and unknown barns, then an idempotent commit.
 - Admin: users and roles, approve or revoke, incident grants, job health, configuration, audit log and demo reset.
 
+
+## Update 2026-12-03 (session + fonts + phones)
+- Sign-in: expired API tokens now refresh silently and retry once. The app keeps retrying when offline instead of showing a dead error, and sign-out asks for confirmation. Clerk's maximum session lifetime is set on the managed Clerk side, not in the app; ask support@emergent.sh to extend it.
+- One font everywhere: Plus Jakarta Sans, with Caveat and mono removed. Phone inputs are 16px so iOS doesn't zoom.
+- Checked on screens 320, 360, 420 and 820px wide with no sideways scrolling. Henry diary headings were resized and the brand subtitle is hidden below 360px.
+- WhatsApp shadow-test idea discussed (not built): recommended approach is exported chats replayed into a separate test copy, with Yardman left off.
+
 ## MOCKED / not live (explicit)
 - **Yardman: a MOCK test adapter only.** There is no verified API, and automatic posting is blocked. Exports are CSV files marked pending reconciliation.
 - **Email mailbox: no provider connector.** Only the forwarding webhook endpoint exists, and no mail provider has been configured to call it.
