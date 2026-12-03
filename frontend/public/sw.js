@@ -1,11 +1,14 @@
-const CACHE = "yardapp-shell-v1";
+const CACHE = "yardapp-shell-v2";
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/img/work.jpg", "/img/racing.jpg", "/img/clipping.jpg", "/img/chiro.jpg", "/img/gallops.jpg", "/img/travel.jpg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim())
+    .then(() => self.clients.matchAll({ type: "window" }))
+    .then((cs) => cs.forEach((c) => c.navigate(c.url).catch(() => {}))));
 });
 // Shell only: API responses and attachments are never cached by the service worker.
 self.addEventListener("fetch", (e) => {
@@ -15,10 +18,10 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(fetch(e.request).catch(() => caches.match("/")));
     return;
   }
-  e.respondWith(caches.match(e.request).then((r) => r || fetch(e.request).then((res) => {
-    if (res.ok && url.pathname.startsWith("/static/")) { const cl = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, cl)); }
+  e.respondWith(fetch(e.request).then((res) => {
+    if (res.ok && (url.pathname.startsWith("/static/") || url.pathname.startsWith("/img/"))) { const cl = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, cl)); }
     return res;
-  })));
+  }).catch(() => caches.match(e.request)));
 });
 self.addEventListener("push", (e) => {
   let d = { title: "YardApp", body: "You have a new YardApp update", url: "/" };

@@ -106,7 +106,11 @@ function Signed() {
 function App() {
   const [auto, setAuto] = useState(null);
   useEffect(() => {
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    if ("serviceWorker" in navigator) {
+      const had = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !sessionStorage.getItem("ya_sw_reloaded")) { sessionStorage.setItem("ya_sw_reloaded", "1"); window.location.reload(); } });
+      navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});
+    }
     api.get("/preview-login").then((r) => setAuto(!!r.data.enabled)).catch(() => setAuto(false));
   }, []);
   if (auto === null) return <div className="min-h-screen grid place-items-center"><Spinner /></div>;
