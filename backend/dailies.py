@@ -86,9 +86,11 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
         day_rows = await dec_charges(member, await find_all("charge_candidates", {"service_date": day}, sort=[("created_at", 1)]))
         pend = [r for r in day_rows if r["status"] in OUTSTANDING]
         out_all = await db.charge_candidates.count_documents({"status": {"$in": OUTSTANDING}})
-        chats = await dec_charges(member, await find_all("charge_candidates", {"status": "potential"}, sort=[("created_at", -1)]))
-        day_rows = [r for r in day_rows if r["status"] != "potential"]
-        acc = {"rows": day_rows, "pending": totals(pend + [r for r in chats if r not in pend]), "all_outstanding_count": out_all, "from_chats": chats}
+        chats = await dec_charges(member, await find_all("charge_candidates", {"from_chat": True, "status": {"$in": OUTSTANDING}}, sort=[("created_at", -1)]))
+        chat_ids = {r["id"] for r in chats}
+        day_rows = [r for r in day_rows if r["id"] not in chat_ids]
+        pend = [r for r in day_rows if r["status"] in OUTSTANDING]
+        acc = {"rows": day_rows, "pending": totals(pend), "to_check": totals(chats), "all_outstanding_count": out_all, "from_chats": chats}
     cats.pop("accounts")
     review = await db.diary_reviews.find_one({"user_id": member["user_id"], "date": day}, {"_id": 0}, sort=[("reviewed_at", -1)])
     last = review["reviewed_at"] if review else None

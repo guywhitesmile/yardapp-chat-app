@@ -185,8 +185,9 @@ async def seed(reset: bool = False):
         await db.messages.insert_one({"id": mid, "channel_id": chans[ch], "author_id": users[who]["user_id"], "text": text, "kind": "text", "client_id": _u(),
                                       "reply_to": None, "attachment_ids": [], "mentions": [], "reactions": {}, "acks": [], "transcript": None,
                                       "created_at": (now - timedelta(minutes=50)).isoformat(), "seed": True})
-        await create_service_requests(users[who], {"service": svc, "horse_ids": [H[hname]["id"]], "notes": text}, {"message_id": mid, "seed": True})
-        await potential_charges(users[who]["user_id"], [H[hname]["id"]], code, hint, today_local(), {"message_id": mid, "channel_id": chans[ch], "seed": True}, f"seed|{mid}")
+        rs = await create_service_requests(users[who], {"service": svc, "horse_ids": [H[hname]["id"]], "notes": text}, {"message_id": mid, "seed": True})
+        await potential_charges(users[who]["user_id"], [H[hname]["id"]], code, hint, today_local(), {"message_id": mid, "channel_id": chans[ch], "seed": True}, f"seed|{mid}",
+                                {H[hname]["id"]: rs[0]["id"]})
 
     races = [("Punchestown", "Synthetic Novice Hurdle", 2), ("Fairyhouse", "Synthetic Beginners Chase", 5)]
     for course, rn, d in races:

@@ -173,15 +173,18 @@ PERM_FOR = {"treatment_instruction": "treat.record", "administration": "treat.re
             "observation": "monitor.record", "service_completed": "treat.record"}
 
 
-async def flag_charges(member, it: dict, pid: str, p: dict) -> list:
+async def flag_charges(member, it: dict, pid: str, p: dict, ref: dict) -> list:
     from accounts import potential_charges
     from ops import SERVICE_CODES
     code = SERVICE_CODES.get(it.get("service") or "") or {"treatment_instruction": "MED", "equipment_request": "EQUIP", "movement": "TRANS"}.get(it["type"], "MISC")
     hids = [h["horse_id"] for h in it.get("horses") or [] if h.get("horse_id")]
     when = (it.get("due_local") or it.get("occurred_local") or it.get("start_date") or "")[:10] or today_local()
     desc = it.get("charge_hint") or it.get("title") or code
+    req_ids = {}
+    if ref.get("collection") == "service_requests":
+        req_ids = {r["horse_id"]: r["id"] for r in await find_all("service_requests", {"id": {"$in": ref.get("ids") or []}}, proj={"_id": 0, "id": 1, "horse_id": 1})}
     return await potential_charges(member["user_id"], hids, code, desc, when,
-                                   {"message_id": p["message_id"], "proposal_id": pid, "channel_id": p["channel_id"]}, f"{pid}|{it['idx']}")
+                                   {"message_id": p["message_id"], "proposal_id": pid, "channel_id": p["channel_id"]}, f"{pid}|{it['idx']}", req_ids)
 
 
 async def commit_item(member, it: dict, source: dict) -> dict:
@@ -307,7 +310,7 @@ async def confirm(pid: str, body: ConfirmIn, member: dict = Depends(active_membe
                                                                                        "items.$.confirmed_by": member["user_id"], "items.$.edits": ci.edits}})
             if merged.get("billable") and merged["type"] not in ("task_update", "task_cancel", "service_completed", "note"):
                 try:
-                    ref["charges"] = len(await flag_charges(member, merged, pid, p))
+                    ref["charges"] = len(await flag_charges(member, merged, pid, p, ref))
                 except Exception as e:
                     log.error("charge flag failed: %s", e)
             await audit(member["user_id"], "proposal.confirm", "proposal", pid, {"idx": ci.idx, "ref": ref, "edited": list(ci.edits)})

@@ -51,7 +51,7 @@ function Item({ it, st, set, staff }) {
       {it.type === "task" && it.assignee_name && !st.edits.assignee_id && <p className="text-xs text-[#146c36]">→ {it.assignee_name} ({it.routing?.reason})</p>}
       {!["task_update", "task_cancel", "service_completed", "note"].includes(it.type) && (
         <label className="flex items-center gap-2 text-xs font-medium text-[#0a3b1e]" data-testid={`proposal-billable-${it.idx}`}>
-          <input type="checkbox" className="h-4 w-4 accent-[#0a3b1e]" checked={!!(st.edits.billable ?? it.billable)}
+          <input type="checkbox" className="h-4 w-4 accent-[#0a3b1e]" disabled={done} checked={!!(st.edits.billable ?? it.billable)}
             onChange={(e) => set({ edits: { ...st.edits, billable: e.target.checked } })} />
           Possible charge to owner — send to Dailies › Accounts for checking</label>)}
 

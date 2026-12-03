@@ -96,15 +96,44 @@ async def generate_candidates(actor_id: str, service_code: str, horse_id: str, s
         await audit(actor_id, "charge.generate", "charge_candidate", c["id"], {"key": key})
         out.append(clean(c))
     if out:
-        await db.charge_candidates.update_many(
-            {"horse_id": horse_id, "service_code": service_code, "status": "potential"},
-            {"$set": {"status": "converted", "converted_to": [c["id"] for c in out], "updated_at": now_iso()},
-             "$push": {"history": {"at": now_iso(), "by": actor_id, "action": "converted", "note": "Work recorded as done — replaced by the real charge"}}})
+        await reconcile_flagged(actor_id, out, horse_id, service_code, source)
     return out
 
 
+async def reconcile_flagged(actor_id: str, real: list, horse_id: str, service_code: str, source: dict):
+    """A chat-flagged charge for the same work is never left live next to the real one."""
+    rid = (source or {}).get("service_request_id")
+    if not rid:
+        return
+    note = "Work recorded as done — replaced by the real charge"
+    for f in await find_all("charge_candidates", {"service_request_id": rid, "status": {"$nin": ["rejected", "converted", "reversed"]}}):
+        h = {"at": now_iso(), "by": actor_id, "action": "converted", "note": note}
+        if f["status"] in ("exported", "transfer_pending", "posted", "reconciled", "transfer_uncertain"):
+            for c in real:
+                await db.charge_candidates.update_one({"id": c["id"]}, {"$set": {"status": "rejected", "rejected_reason": "Already sent to Yardman from the chat-flagged charge",
+                                                                         "updated_at": now_iso()}, "$push": {"history": {**h, "action": "auto_declined", "note": "duplicate of exported flagged charge"}}})
+            continue
+        carry = {}
+        if f["status"] == "approved":
+            carry = {"status": "approved", "approved_at": f.get("approved_at"), "approved_by": f.get("approved_by"), "carried_from": f["id"]}
+        for c in real:
+            if c.get("account_id") != f.get("account_id"):
+                continue
+            ch = dict(carry)
+            if f.get("amended") and f.get("amount") is not None:
+                ch.update({"amount": f["amount"], "amended": True, "status": ch.get("status", "pending")})
+            if f["status"] in ("queried", "deferred"):
+                ch.update({"status": f["status"], "query": f.get("query")})
+            if ch.get("status") == "approved" and (ch.get("amount") or c.get("amount")) is None:
+                ch["status"] = "needs_information"
+            if ch:
+                await db.charge_candidates.update_one({"id": c["id"]}, {"$set": ch, "$push": {"history": {**h, "action": "carried_from_flag", "note": f"kept '{f['status']}' from the chat-flagged charge"}}})
+        await db.charge_candidates.update_one({"id": f["id"]}, {"$set": {"status": "converted", "converted_to": [c["id"] for c in real], "updated_at": now_iso()},
+                                                                "$push": {"history": h}})
+
+
 async def potential_charges(actor_id: str, horse_ids: list, service_code: str, description: str, service_date: str,
-                            source: dict, ref_key: str) -> list[dict]:
+                            source: dict, ref_key: str, request_ids: dict | None = None) -> list[dict]:
     """Charges flagged from chat before the work is confirmed done; never exported until approved."""
     out = []
     for hid in horse_ids or [None]:
@@ -122,6 +151,7 @@ async def potential_charges(actor_id: str, horse_ids: list, service_code: str, d
                          rule_id=(rule or {}).get("id", "no_rule"), rule_version=(rule or {}).get("version"),
                          unit_price=(rule or {}).get("unit_price"), vat_rate=(rule or {}).get("vat_rate"), currency="EUR", amount=est,
                          status="potential", note=note, event_ids=[], source=source, from_chat=True, received_at=now_iso(),
+                         service_request_id=(request_ids or {}).get(hid),
                          approved_at=None, posted_at=None, history=[{"at": now_iso(), "by": actor_id, "action": "flagged_from_chat", "note": note}])
             try:
                 await db.charge_candidates.insert_one(c)

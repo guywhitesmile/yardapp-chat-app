@@ -97,7 +97,7 @@ function AccountsSection({ acc, reload }) {
     <Collapsible open={open} onOpenChange={setOpen} className={`rounded-2xl border-2 bg-white overflow-hidden transition-colors duration-150 ${open ? "border-[#0a3b1e]" : "border-[#d1d5db]"}`}>
       <CollapsibleTrigger className={`w-full flex items-center gap-3 py-4 px-4 transition-colors duration-150 ${open ? "bg-[#0a3b1e] text-white" : "hover:bg-[#f7f7f8]"}`} data-testid="diary-cat-accounts">
         <span className={`text-base sm:text-lg font-semibold flex-1 text-left ${open ? "text-white" : "text-[#0a3b1e]"}`}>Accounts</span>
-        <span className="text-xs text-right" data-testid="accounts-summary">{acc.pending.count} pending · known {eur(acc.pending.known_total)} · {acc.pending.unknown_count} unknown</span>
+        <span className="text-xs text-right" data-testid="accounts-summary">{acc.to_check?.count ? `${acc.to_check.count} to check · ` : ""}{acc.pending.count} pending · known {eur(acc.pending.known_total)} · {acc.pending.unknown_count} unknown</span>
         <ChevronRight className={`h-5 w-5 transition-transform ${open ? "rotate-90 text-white" : "text-[#9ca3af]"}`} />
       </CollapsibleTrigger>
       <CollapsibleContent className="px-4 pb-3">
