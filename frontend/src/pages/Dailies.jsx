@@ -30,14 +30,14 @@ function Cat({ c, defaultOpen }) {
   const [open, setOpen] = useState(defaultOpen);
   const flags = c.rows.filter((r) => ["overdue", "missing", "missed_unconfirmed", "refused", "omitted", "flag", "blocked"].includes(r.status)).length;
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="border-b border-[#e5e7eb]">
-      <CollapsibleTrigger className="w-full flex items-center gap-3 py-4 px-4 hover:bg-[#fafafa]" data-testid={`diary-cat-${c.key}`}>
-        <span className="font-diary text-lg sm:text-xl text-[#0a3b1e] flex-1 text-left">{c.label}</span>
+    <Collapsible open={open} onOpenChange={setOpen} className={`rounded-2xl border-2 bg-white overflow-hidden transition-colors duration-150 ${open ? "border-[#0a3b1e]" : "border-[#d1d5db]"}`}>
+      <CollapsibleTrigger className={`w-full flex items-center gap-3 py-4 px-4 transition-colors duration-150 ${open ? "bg-[#0a3b1e] text-white" : "hover:bg-[#f7f7f8]"}`} data-testid={`diary-cat-${c.key}`}>
+        <span className={`text-base sm:text-lg font-semibold flex-1 text-left ${open ? "text-white" : "text-[#0a3b1e]"}`}>{c.label}</span>
         {flags > 0 && <Badge tone="red">{flags} to check</Badge>}
-        <span className="text-sm text-[#6b7280] tnum">{c.rows.length}</span>
-        <ChevronRight className={`h-5 w-5 text-[#9ca3af] transition-transform ${open ? "rotate-90" : ""}`} />
+        <span className={`text-sm tnum ${open ? "text-white/80" : "text-[#6b7280]"}`}>{c.rows.length}</span>
+        <ChevronRight className={`h-5 w-5 transition-transform ${open ? "rotate-90 text-white" : "text-[#9ca3af]"}`} />
       </CollapsibleTrigger>
-      <CollapsibleContent className="px-4 pb-2">{c.rows.length ? c.rows.map((r, i) => <Row key={i} r={r} />) : <p className="text-sm text-[#6b7280] py-2">Nothing recorded.</p>}</CollapsibleContent>
+      <CollapsibleContent className="px-4 pb-2 pt-1">{c.rows.length ? c.rows.map((r, i) => <Row key={i} r={r} />) : <p className="text-sm text-[#6b7280] py-2">Nothing recorded.</p>}</CollapsibleContent>
     </Collapsible>
   );
 }
@@ -94,11 +94,11 @@ function AccountsSection({ acc, reload }) {
   const out = useFetch(outOpen ? "/accounts/candidates?outstanding=true" : null, [outOpen]);
   const mine = rights.data?.mine || [];
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="border-b border-[#e5e7eb]">
-      <CollapsibleTrigger className="w-full flex items-center gap-3 py-4 px-4 hover:bg-[#fafafa]" data-testid="diary-cat-accounts">
-        <span className="font-diary text-lg sm:text-xl text-[#0a3b1e] flex-1 text-left">Accounts</span>
+    <Collapsible open={open} onOpenChange={setOpen} className={`rounded-2xl border-2 bg-white overflow-hidden transition-colors duration-150 ${open ? "border-[#0a3b1e]" : "border-[#d1d5db]"}`}>
+      <CollapsibleTrigger className={`w-full flex items-center gap-3 py-4 px-4 transition-colors duration-150 ${open ? "bg-[#0a3b1e] text-white" : "hover:bg-[#f7f7f8]"}`} data-testid="diary-cat-accounts">
+        <span className={`text-base sm:text-lg font-semibold flex-1 text-left ${open ? "text-white" : "text-[#0a3b1e]"}`}>Accounts</span>
         <span className="text-xs text-right" data-testid="accounts-summary">{acc.pending.count} pending · known {eur(acc.pending.known_total)} · {acc.pending.unknown_count} unknown</span>
-        <ChevronRight className={`h-5 w-5 text-[#9ca3af] transition-transform ${open ? "rotate-90" : ""}`} />
+        <ChevronRight className={`h-5 w-5 transition-transform ${open ? "rotate-90 text-white" : "text-[#9ca3af]"}`} />
       </CollapsibleTrigger>
       <CollapsibleContent className="px-4 pb-3">
         {acc.rows.length ? acc.rows.map((c) => <ChargeRow key={c.id} c={c} reload={reload} rights={mine} />) : <p className="text-sm text-[#6b7280] py-2">No charges with this service date.</p>}
@@ -145,7 +145,7 @@ export default function Dailies() {
       <div className="px-4 mt-4 flex items-center gap-2">
         <button aria-label="Previous day" onClick={() => setDate(shift(date, -1))} className="h-10 w-10 rounded-full bg-[#f1f3f4] flex items-center justify-center no-print" data-testid="diary-prev-day"><ChevronLeft className="h-5 w-5" /></button>
         <div className="flex-1 text-center">
-          <p className="font-diary text-xl sm:text-2xl text-[#0a3b1e]" data-testid="diary-date-label">{label}</p>
+          <p className="text-xl sm:text-2xl font-bold text-[#0a3b1e]" data-testid="diary-date-label">{label}</p>
           <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="text-xs text-[#6b7280] bg-transparent no-print" data-testid="diary-date-input" />
         </div>
         <button aria-label="Next day" onClick={() => setDate(shift(date, 1))} className="h-10 w-10 rounded-full bg-[#f1f3f4] flex items-center justify-center no-print" data-testid="diary-next-day"><ChevronRight className="h-5 w-5" /></button>
@@ -156,8 +156,8 @@ export default function Dailies() {
       </div>
       {d && <p className="px-4 mt-2 text-[11px] text-[#6b7280]" data-testid="diary-last-review">{d.last_review ? `You last reviewed ${fmtDT(d.last_review)} — changes since are flagged.` : "Not yet reviewed."} {d.reviews.length > 0 && `${d.reviews.length} snapshot(s) for this date.`} Planned items are labelled; missing readings are never assumed normal.</p>}
       <ErrorNote error={error} />
-      {loading && !d ? <Spinner /> : d && <div className="mt-3 border-t border-[#e5e7eb] bg-[#fcfbf7]">
-        {d.categories.map((c) => <Cat key={c.key + date} c={c} defaultOpen={c.rows.length > 0 && ["instructions", "treatments", "exceptions"].includes(c.key)} />)}
+      {loading && !d ? <Spinner /> : d && <div className="mt-4 px-4 pb-4 flex flex-col gap-4">
+        {d.categories.map((c) => <Cat key={c.key + date} c={c} defaultOpen={false} />)}
         {d.accounts && can(me, "accounts.view") && <AccountsSection acc={d.accounts} reload={reload} />}
       </div>}
       {d?.personal?.length > 0 && <div className="px-4 py-3 no-print"><h2 className="text-xs font-bold uppercase text-[#6b7280]">My personal reminders (not in shared diary)</h2>{d.personal.map((t) => <p key={t.id} className="text-sm py-1">{fmtDT(t.due_at)} — {t.title}</p>)}</div>}
