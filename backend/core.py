@@ -11,16 +11,16 @@ from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import ReturnDocument
 
 load_dotenv(Path(__file__).parent / ".env")
 
 try:
-    from backend.clerk_auth import require_user
+    from backend.clerk_auth import require_user, preview_auto_email
 except ModuleNotFoundError:
-    from clerk_auth import require_user
+    from clerk_auth import require_user, preview_auto_email
 
 log = logging.getLogger("yardapp")
 client = AsyncIOMotorClient(os.environ["MONGO_URL"])
@@ -202,7 +202,18 @@ def _clerk_user(user_id: str) -> dict:
     return r.json()
 
 
-async def current_member(user: dict = Depends(require_user)) -> dict:
+async def resolve_user(request: Request) -> dict:
+    if request.headers.get("authorization") or request.cookies.get("__session"):
+        return require_user(request)
+    em = preview_auto_email()
+    if em:
+        u = await db.users.find_one({"email": em}, {"_id": 0, "user_id": 1})
+        if u:
+            return {"user_id": u["user_id"], "preview_auto": True}
+    raise HTTPException(status_code=401, detail="Not signed in")
+
+
+async def current_member(user: dict = Depends(resolve_user)) -> dict:
     uid_ = user["user_id"]
     member = await db.users.find_one({"user_id": uid_}, {"_id": 0})
     if member is None or not member.get("role"):

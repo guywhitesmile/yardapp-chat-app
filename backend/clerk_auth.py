@@ -51,6 +51,17 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else ""
 
 
+def preview_auto_email() -> str:
+    """Preview-only owner auto sign-in; never active with a live Clerk key."""
+    em = os.environ.get("PREVIEW_AUTO_LOGIN_EMAIL", "").strip().lower()
+    return em if em and _publishable_key().startswith("pk_test_") else ""
+
+
+@clerk_router.get("/preview-login")
+def preview_login():
+    return {"enabled": bool(preview_auto_email())}
+
+
 @clerk_router.get("/clerk/config")
 def clerk_config():
     """What the frontend needs to start Clerk (the publishable key is public)."""

@@ -104,17 +104,20 @@ function Signed() {
 }
 
 function App() {
+  const [auto, setAuto] = useState(null);
   useEffect(() => {
     if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+    api.get("/preview-login").then((r) => setAuto(!!r.data.enabled)).catch(() => setAuto(false));
   }, []);
+  if (auto === null) return <div className="min-h-screen grid place-items-center"><Spinner /></div>;
   return (
     <BrowserRouter>
       <ClerkAuthProvider>
         <Toaster position="top-center" richColors />
         <Routes>
-          <Route path="/sign-in/*" element={<AuthPage><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
-          <Route path="/sign-up/*" element={<AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
-          <Route path="*" element={<>
+          <Route path="/sign-in/*" element={auto ? <Navigate to="/" replace /> : <AuthPage><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
+          <Route path="/sign-up/*" element={auto ? <Navigate to="/" replace /> : <AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
+          <Route path="*" element={auto ? <Signed /> : <>
             <Show when="signed-in"><Signed /></Show>
             <Show when="signed-out"><Navigate to="/sign-in" replace /></Show>
           </>} />
