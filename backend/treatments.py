@@ -2,7 +2,8 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+import re as _re
 
 from core import (db, uid, now_iso, now_dt, TZ, find_all, active_member, require_perm, has_perm, base_doc, audit,
                   record_event, update_versioned, local_date, horses_by_id, users_by_id, allowed_horse_ids, clean, get_config)
@@ -43,6 +44,21 @@ class InstructionIn(BaseModel):
     charge_code: Optional[str] = None
     billing_basis: str = "per_administration"
 
+    @field_validator("times_local")
+    @classmethod
+    def _times(cls, v):
+        for t in v or []:
+            if not _re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
+                raise ValueError(f"time '{t}' must be HH:MM (24h)")
+        return v
+
+    @field_validator("start_date", "end_date")
+    @classmethod
+    def _dates(cls, v):
+        if v:
+            date.fromisoformat(v)
+        return v
+
 
 async def create_instruction(member: dict, data: dict, source: dict | None = None) -> dict:
     await check_horse(member, data.get("horse_id"))
@@ -70,6 +86,10 @@ async def activate(member: dict, ins_id: str, version: int | None = None) -> dic
         raise HTTPException(422, f"Cannot activate — missing: {', '.join(miss)}")
     if ins["status"] != "draft":
         raise HTTPException(409, f"Instruction is {ins['status']}")
+    try:
+        InstructionIn(**{k: ins.get(k) for k in ("times_local", "start_date", "end_date")})
+    except Exception as e:
+        raise HTTPException(422, f"Invalid schedule: {e}")
     ins = await update_versioned("treatment_instructions", ins_id, version, {"status": "active", "authorised_by": member["user_id"],
                                                                              "authorised_at": now_iso(), "missing": []}, member["user_id"])
     start = date.fromisoformat(ins["start_date"])
@@ -191,6 +211,10 @@ async def api_amend(ins_id: str, body: dict, member: dict = Depends(require_perm
     if ins["status"] != "draft":
         raise HTTPException(409, "Active courses are amended by stopping and issuing a new instruction (history preserved)")
     allowed = {k: v for k, v in body.items() if k in InstructionIn.model_fields and k != "horse_id"}
+    try:
+        InstructionIn(**{**{k: ins.get(k) for k in ("times_local", "start_date", "end_date")}, **{k: v for k, v in allowed.items() if k in ("times_local", "start_date", "end_date")}})
+    except Exception as e:
+        raise HTTPException(422, str(e))
     merged = {**ins, **allowed}
     allowed["missing"] = missing_fields(merged)
     out = await update_versioned("treatment_instructions", ins_id, body.get("version"), allowed, member["user_id"])

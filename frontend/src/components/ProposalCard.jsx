@@ -34,22 +34,22 @@ function Item({ it, st, set, staff }) {
           )}
         </div>
       ))}
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {editable.map((f) => (
-          <input key={f} className={`${inputCls} ${it.missing.includes(f) ? "border-[#f59e0b]" : ""} ${f === "title" ? "col-span-2" : ""}`} disabled={done}
+          <input key={f} className={`${inputCls} ${it.missing.includes(f) ? "border-[#f59e0b]" : ""} ${f === "title" ? "sm:col-span-2" : ""} min-w-0`} disabled={done}
             type={f.endsWith("_local") ? "datetime-local" : f.endsWith("_date") ? "date" : "text"} placeholder={f.replace(/_/g, " ")} aria-label={f}
             value={st.edits[f] ?? it[f] ?? ""} onChange={(e) => set({ edits: { ...st.edits, [f]: e.target.value } })} data-testid={`proposal-field-${it.idx}-${f}`} />
         ))}
         {it.type === "task" && (
-          <select className={`${inputCls} col-span-2`} disabled={done} value={st.edits.assignee_id ?? it.assignee_id ?? ""} data-testid={`proposal-assignee-${it.idx}`}
+          <select className={`${inputCls} sm:col-span-2`} disabled={done} value={st.edits.assignee_id ?? it.assignee_id ?? ""} data-testid={`proposal-assignee-${it.idx}`}
             onChange={(e) => set({ edits: { ...st.edits, assignee_id: e.target.value || null } })}>
-            <option value="">{it.routing?.reason ? `Manager triage — ${it.routing.reason}` : "Unassigned → manager triage"}</option>
-            {(staff || []).map((s) => <option key={s.user_id} value={s.user_id}>{s.name}</option>)}
+            <option value="">{it.assignee_id ? "Manager triage (no assignee)" : it.routing?.reason ? `Manager triage — ${it.routing.reason}` : "Unassigned → manager triage"}</option>
+            {(staff || []).filter((s) => !["accounts", "admin", "pending"].includes(s.role)).map((s) => <option key={s.user_id} value={s.user_id}>{s.name}</option>)}
           </select>
         )}
       </div>
       {it.type === "task" && it.assignee_name && !st.edits.assignee_id && <p className="text-xs text-[#146c36]">→ {it.assignee_name} ({it.routing?.reason})</p>}
-      {[...it.missing.map((m) => `Missing: ${m}`), ...it.flags, ...(it.questions || [])].map((f, i) => (
+      {[...it.missing.map((m) => `Missing: ${m}`), ...it.flags, ...(it.missing.length || it.flags.length || !it.assignee_id ? it.questions || [] : [])].map((f, i) => (
         <p key={i} className="text-xs text-[#92400e] flex gap-1"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />{f}</p>
       ))}
       {it.error && <p className="text-xs text-[#991b1b]">{it.error}</p>}
@@ -90,7 +90,7 @@ export default function ProposalCard({ proposal, staff, onChange, mine }) {
       {proposal.items.map((it) => <Item key={it.idx} it={it} st={state[it.idx] || { accept: true, edits: {} }} staff={staff}
         set={(p) => setState({ ...state, [it.idx]: { ...(state[it.idx] || { accept: true, edits: {} }), ...p } })} />)}
       {pendingItems.length > 0 && (mine || proposal.canManage) && (
-        <div className="flex gap-2 pt-1">
+        <div className="flex flex-wrap gap-2 pt-1">
           <Btn onClick={() => submit(true)} disabled={busy} data-testid="proposal-confirm-btn"><Check className="h-4 w-4" />Confirm selected</Btn>
           <Btn variant="ghost" onClick={() => submit(false)} disabled={busy} data-testid="proposal-reject-btn"><X className="h-4 w-4" />Not now</Btn>
         </div>

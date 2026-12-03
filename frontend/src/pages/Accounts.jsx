@@ -56,8 +56,8 @@ function Yardman() {
       <div className="text-xs">{s.mock_transactions.slice(0, 8).map((t) => <p key={t.id}>MOCK {t.external_id} · {t.service_code} {t.service_date} {eur(t.amount)} · {t.entered_by}</p>)}</div>
     </Card>}</Section>
     <Section title="Exports" right={<Btn onClick={() => run(() => api.post("/accounts/exports", {}), (d) => `Batch ${d.id.slice(0, 8)}: ${d.item_ids.length} exported, ${d.blocked.length} blocked`)} data-testid="export-create-btn">Export approved</Btn>}>
-      {(ex.data || []).map((b) => <div key={b.id} className="text-sm py-2 border-b flex items-center gap-2" data-testid={`export-${b.id}`}>
-        <span className="flex-1">{fmtDT(b.created_at)} · {b.item_ids.length} items · {eur(b.total)} · sha {b.checksum.slice(0, 8)}</span><Badge status={b.status.includes("reconciled") && !b.status.includes("pending") ? "reconciled" : b.status === "transfer_uncertain" ? "transfer_uncertain" : "exported"}>{b.status.replace(/_/g, " ")}</Badge>
+      {(ex.data || []).map((b) => <div key={b.id} className="text-sm py-2 border-b flex flex-wrap items-center gap-2" data-testid={`export-${b.id}`}>
+        <span className="flex-1 min-w-[220px]">{fmtDT(b.created_at)} · {b.item_ids.length} items · {eur(b.total)} · sha {b.checksum.slice(0, 8)}</span><Badge status={b.status.includes("reconciled") && !b.status.includes("pending") ? "reconciled" : b.status === "transfer_uncertain" ? "transfer_uncertain" : "exported"}>{b.status.replace(/_/g, " ")}</Badge>
         <Btn variant="ghost" onClick={() => dl(b.id)}>CSV</Btn>
         <Btn variant="outline" onClick={() => run(() => api.post(`/yardman/mock/post/${b.id}`), (d) => d.status === "transfer_uncertain" ? "Timeout — result uncertain, reconcile before retry" : `MOCK posted ${d.posted}`)} data-testid={`export-post-${b.id}`}>Post (mock)</Btn></div>)}
     </Section></>);
@@ -77,7 +77,7 @@ export default function Accounts() {
   const me = useMe();
   const [sp, setSp] = useSearchParams();
   const tab = sp.get("tab") || "queue";
-  const tabs = [["queue", "Queue"], ...(can(me, "rates.view") ? [["rules", "Catalogue"]] : []), ...(can(me, "accounts.manage") ? [["yardman", "Export & Yardman"]] : []), ["reports", "Reports"]];
+  const tabs = [["queue", "Queue"], ...(can(me, "rates.view") ? [["rules", "Catalogue"]] : []), ...(can(me, "accounts.manage") ? [["yardman", "Export"]] : []), ["reports", "Reports"]];
   return (
     <div className="max-w-[900px] mx-auto pb-safe" data-testid="accounts-page">
       <PageHeader title="Accounts & billing" subtitle="Draft charges need approval. No automatic invoicing or payment." />

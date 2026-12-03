@@ -10,6 +10,8 @@ import { useMe, can } from "@/App";
 const TABS = ["today", "upcoming", "overdue", "blocked", "unscheduled", "completed"];
 const PR = { urgent: "red", high: "amber", normal: "grey", low: "grey" };
 
+const PAST = { acknowledge: "acknowledged", start: "started", complete: "completed", block: "marked blocked", cancel: "cancelled", reassign: "reassigned", assign: "assigned", reopen: "reopened", request_reassignment: "— reassignment requested" };
+
 export function TaskCard({ t, onOpen }) {
   return (
     <button onClick={() => onOpen(t.id)} className="w-full text-left rounded-2xl border border-[#e5e7eb] p-3 hover:border-[#1f8a44]/50 transition-colors ya-fade" data-testid={`task-card-${t.id}`}>
@@ -33,13 +35,14 @@ function TaskSheet({ id, onClose, reload }) {
   const [assignee, setAssignee] = useState("");
   useEffect(() => { if (t) setDue(isoToDublinLocal(t.due_at)); }, [t]);
   const act = async (action) => {
-    try { await api.post(`/tasks/${id}/transition`, { action, reason, version: t.version, assignee_id: assignee || undefined }); toast.success(`Task ${action}`); setReason(""); r2(); reload(); }
+    try { await api.post(`/tasks/${id}/transition`, { action, reason, version: t.version, assignee_id: assignee || undefined }); toast.success(`Task ${PAST[action] || action}`); setReason(""); r2(); reload(); }
     catch (e) { toast.error(errMsg(e)); if (e?.response?.status === 409) r2(); }
   };
   const resched = async () => {
     try { await api.patch(`/tasks/${id}`, { due_at: dublinLocalToIso(due), version: t.version }); toast.success("Time changed — old reminders cancelled"); r2(); reload(); } catch (e) { toast.error(errMsg(e)); }
   };
   const mine = t && t.assignee_id === me.user_id;
+  const adm = t && t.kind === "administration" && !can(me, "treat.authorise");
   return (
     <Sheet open={!!id} onOpenChange={onClose}>
       <SheetContent side="bottom" className="max-h-[90vh] overflow-y-auto rounded-t-3xl" data-testid="task-sheet">
@@ -61,10 +64,10 @@ function TaskSheet({ id, onClose, reload }) {
               {["assigned", "acknowledged", "in_progress"].includes(t.status) && t.kind !== "administration" && <Btn onClick={() => act("complete")} data-testid="task-complete-btn">Complete</Btn>}
               {["assigned", "acknowledged", "in_progress"].includes(t.status) && <Btn variant="danger" onClick={() => act("block")} data-testid="task-block-btn">Blocked</Btn>}
               {["assigned", "acknowledged", "in_progress"].includes(t.status) && mine && <Btn variant="outline" onClick={() => act("request_reassignment")} data-testid="task-request-reassign-btn">Request reassignment</Btn>}
-              {!["completed", "cancelled"].includes(t.status) && <Btn variant="outline" onClick={() => act("cancel")} data-testid="task-cancel-btn">Cancel task</Btn>}
+              {!["completed", "cancelled"].includes(t.status) && !adm && <Btn variant="outline" onClick={() => act("cancel")} data-testid="task-cancel-btn">Cancel task</Btn>}
               {["completed", "cancelled"].includes(t.status) && can(me, "tasks.manage_all") && <Btn variant="outline" onClick={() => act("reopen")} data-testid="task-reopen-btn">Reopen</Btn>}
             </div>
-            {!["completed", "cancelled"].includes(t.status) && <>
+            {!["completed", "cancelled"].includes(t.status) && !adm && <>
               <div className="flex gap-2 items-end">
                 <Field label="Change time (Dublin)"><input type="datetime-local" className={inputCls} value={due} onChange={(e) => setDue(e.target.value)} data-testid="task-due-input" /></Field>
                 <Btn variant="ghost" onClick={resched} data-testid="task-reschedule-btn">Move</Btn>
@@ -147,7 +150,7 @@ export default function Tasks() {
       {scope !== "triage" && <div className="flex gap-1 px-4 mt-3 overflow-x-auto ya-scroll border-b border-[#f1f1f1]">{TABS.map((k) => <button key={k} onClick={() => setTab(k)} data-testid={`task-tab-${k}`}
         className={`px-3 py-2 text-sm font-semibold capitalize whitespace-nowrap border-b-2 ${tab === k ? "border-[#1f8a44] text-[#111827]" : "border-transparent text-[#6b7280]"}`}>{k} {data?.[k]?.length ? `(${data[k].length})` : ""}</button>)}</div>}
       {wl.data && <div className="px-4 pt-3 grid grid-cols-2 gap-2" data-testid="team-workload">{wl.data.map((w) => <div key={w.user_id || "none"} className="rounded-xl bg-[#f9fafb] p-2 text-sm"><b>{w.name}</b><br />{w.open} open · <span className={w.overdue ? "text-[#dc2626]" : ""}>{w.overdue} overdue</span></div>)}</div>}
-      <ErrorNote error={error && !data ? error : null} />
+      <ErrorNote error={error && (!data || !list.length) ? error : null} />
       <div className="px-4 py-3 space-y-2">{loading && !data ? <Spinner /> : list.length ? list.map((t) => <TaskCard key={t.id} t={t} onOpen={(i) => setSp({ task: i })} />) : <Empty>Nothing here.</Empty>}</div>
       <TaskSheet id={open} onClose={() => setSp({})} reload={reload} />
       <NewTask open={newOpen} onClose={() => setNewOpen(false)} reload={reload} />

@@ -35,7 +35,9 @@ Relative dates/times ("4pm", "half four" = 16:30, "tomorrow") resolve from MESSA
 Distinguish instructions (future) from completed events (past tense "was clipped", "gave"). "Move it to half four" -> task_update with task_ref.
 Requests to see a horse trot, or do work, are tasks. Clipping requests are service_request (sedation is NEVER inferred).
 For photos of lists/whiteboards produce one item per row. General chat -> classification conversation and items [].
-Multiple horses for the same action: one item with several horse_mentions."""
+Multiple horses for the same action: one item with several horse_mentions.
+For service_request with only a date ("tomorrow", "Friday") set due_local to that date at T00:00 and add a question asking the time.
+"it"/"that" refers to the most relevant OPEN_TASKS item using RECENT_THREAD and REPLYING_TO."""
 
 
 def _json(text: str) -> dict:
@@ -89,10 +91,17 @@ async def process_message(member: dict, msg: dict, force: bool = False):
         open_tasks = await find_all("tasks", {"requester_id": member["user_id"], "status": {"$in": ["proposed", "assigned", "acknowledged", "in_progress"]}},
                                     sort=[("created_at", -1)], limit=10, proj={"_id": 0, "id": 1, "title": 1, "due_at": 1})
         mt = datetime.fromisoformat(msg["created_at"]).astimezone(TZ)
+        recent = await find_all("messages", {"channel_id": msg["channel_id"], "created_at": {"$lt": msg["created_at"]}}, sort=[("created_at", -1)], limit=5,
+                                proj={"_id": 0, "text": 1, "transcript": 1, "id": 1})
+        reply = next((m for m in recent if m["id"] == msg.get("reply_to")), None) or (
+            await db.messages.find_one({"id": msg.get("reply_to")}, {"_id": 0, "text": 1}) if msg.get("reply_to") else None)
+        thread = " | ".join((m.get("text") or m.get("transcript") or "")[:160] for m in reversed(recent))
         prompt = (f"MESSAGE_TIME: {mt.strftime('%A %Y-%m-%d %H:%M')} Europe/Dublin\nAUTHOR: {member['name']} ({member['role']})\n"
                   f"HORSES: {'; '.join(h['name'] + (' (' + ', '.join(h.get('aliases') or []) + ')' if h.get('aliases') else '') for h in idx)}\n"
                   f"STAFF: {'; '.join(s['name'] for s in staff)}\n"
                   f"OPEN_TASKS: {json.dumps([{'id': t['id'], 'title': t['title'], 'due': local_fmt(t.get('due_at'))} for t in open_tasks])}\n"
+                  f"RECENT_THREAD (context only, do not extract from it): {thread}\n"
+                  + (f"REPLYING_TO: {(reply or {}).get('text', '')[:200]}\n" if reply else "") +
                   f"<message>\n{text}\n</message>" + ("\n(Attached photo(s): extract each row.)" if images else ""))
         data = await llm_json(SYSTEM, prompt, [i["b64"] for i in images])
         items = []
@@ -283,6 +292,10 @@ async def confirm(pid: str, body: ConfirmIn, member: dict = Depends(active_membe
         except HTTPException as e:
             await db.proposals.update_one({"id": pid, "items.idx": ci.idx}, {"$set": {"items.$.status": "pending", "items.$.error": e.detail}})
             results.append({"idx": ci.idx, "ok": False, "error": e.detail})
+        except Exception as e:
+            log.error("commit failed: %s", e)
+            await db.proposals.update_one({"id": pid, "items.idx": ci.idx}, {"$set": {"items.$.status": "pending", "items.$.error": "Could not save — check the fields"}})
+            results.append({"idx": ci.idx, "ok": False, "error": "Could not save — check the fields"})
     p = await db.proposals.find_one({"id": pid}, {"_id": 0})
     sts = {x["status"] for x in p["items"]}
     new = "confirmed" if sts <= {"committed"} else "partially_confirmed" if "committed" in sts and "pending" not in sts else \

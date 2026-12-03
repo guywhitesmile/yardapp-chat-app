@@ -46,7 +46,7 @@ export default function Invoices() {
         <p className="text-xs text-[#6b7280]">Also accepted: invoices shared in internal chats, and a forwarding-address webhook (<code>/api/invoices/inbound</code>) once a mail provider is configured — email mailbox connector not yet authorised.</p>
       </Card></Section>}
       <Section title="Received">{list.loading && !list.data ? <Spinner /> : (list.data || []).map((x) => (
-        <button key={x.id} onClick={() => setSel(x.id)} className="w-full text-left py-2 border-b text-sm flex gap-2" data-testid={`invoice-row-${x.id}`}>
+        <button key={x.id} onClick={() => setSel(x.id)} className="w-full text-left py-2 border-b text-sm flex flex-wrap items-center gap-2" data-testid={`invoice-row-${x.id}`}>
           <span className="flex-1">{x.supplier || x.filename} · #{x.invoice_number || "?"} · {x.invoice_date || "?"} · {x.provenance?.source}</span>
           <span>{eur(x.gross)}</span>{x.doc_type === "credit_note" && <Badge tone="blue">credit</Badge>}{x.flags?.length > 0 && <Badge tone="red">{x.flags.length} flag(s)</Badge>}<Badge status={x.status === "reviewed" ? "confirmed" : x.status === "extraction_failed" ? "failed" : "pending"}>{x.status.replace("_", " ")}</Badge></button>))}</Section>
       {i && <Section title="Review"><Card className="space-y-2" data-testid="invoice-detail">

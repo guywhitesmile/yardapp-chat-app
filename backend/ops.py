@@ -49,8 +49,11 @@ async def complete_service_request(member, rid: str, outcome: str = "", complete
     if r["status"] == "cancelled":
         raise HTTPException(409, "Cancelled request")
     at = completed_at or now_iso()
-    r = await update_versioned("service_requests", rid, None, {"status": "completed", "completed_at": at, "outcome": outcome,
-                                                               "completed_by": member["user_id"]}, member["user_id"])
+    r = await db.service_requests.find_one_and_update({"id": rid, "status": {"$in": ["requested", "scheduled"]}},
+                                                      {"$set": {"status": "completed", "completed_at": at, "outcome": outcome, "completed_by": member["user_id"],
+                                                                "updated_at": now_iso()}, "$inc": {"version": 1}}, projection={"_id": 0}, return_document=True)
+    if not r:
+        return await db.service_requests.find_one({"id": rid}, {"_id": 0})
     ev = await record_event(member["user_id"], f"service.{r['service']}.completed", [r["horse_id"]], at,
                             f"{r['service'].title()} completed" + (f": {outcome}" if outcome else ""), ref={"collection": "service_requests", "id": rid})
     # sedation is never inferred: it is a separate authorised medication workflow
@@ -157,11 +160,35 @@ async def add_race(body: dict, member: dict = Depends(require_perm("racing.manag
 
 
 ENTRY_FLOW = {"suggest": "suggested", "enter": "entered", "reserve": "reserve", "declare": "declared", "withdraw": "withdrawn", "ran": "ran"}
+ENTRY_FROM = {"enter": ["suggested", "reserve"], "reserve": ["suggested", "entered"], "declare": ["entered", "reserve"],
+              "withdraw": ["suggested", "entered", "reserve", "declared"], "ran": ["declared"], "suggest": ["withdrawn"]}
+
+
+class EntryIn(BaseModel):
+    race_id: str
+    horse_id: str
+    jockey: str = ""
+
+
+class TripIn(BaseModel):
+    name: str
+    destination: str = ""
+    coordinator_id: Optional[str] = None
+    vehicle: str = ""
+    itinerary: str = ""
+    horse_ids: list[str] = []
+    staff_ids: list[str] = []
+    movement_kind: str = "temporary"
+    depart_at: Optional[str] = None
+    return_at: Optional[str] = None
+    bookings: list[dict] = []
 
 
 @router.post("/racing/entries")
-async def add_entry(body: dict, member: dict = Depends(require_perm("racing.manage"))):
-    e = base_doc(member["user_id"], race_id=body["race_id"], horse_id=body["horse_id"], status="suggested", jockey=body.get("jockey", ""),
+async def add_entry(body: EntryIn, member: dict = Depends(require_perm("racing.manage"))):
+    if not await db.races.find_one({"id": body.race_id}) or not await db.horses.find_one({"id": body.horse_id}):
+        raise HTTPException(404, "Race or horse not found")
+    e = base_doc(member["user_id"], race_id=body.race_id, horse_id=body.horse_id, status="suggested", jockey=body.jockey,
                  validated_by_office=False, checklist={k: [{"item": i, "done": False, "by": None, "evidence": None, "exception": None} for i in v]
                                                        for k, v in DEFAULT_CHECKLIST.items()}, jockey_feedback="", eligibility="requires human review")
     await db.race_entries.insert_one(e)
@@ -186,6 +213,8 @@ async def entry_action(eid: str, action: str, body: dict, member: dict = Depends
         return await update_versioned("race_entries", eid, None, {"jockey_feedback": body.get("text", "")}, member["user_id"])
     if action not in ENTRY_FLOW:
         raise HTTPException(400, "Unknown action")
+    if e["status"] not in ENTRY_FROM[action]:
+        raise HTTPException(409, f"Cannot {action} an entry that is {e['status']}")
     if action in ("enter", "declare") and not e.get("validated_by_office"):
         raise HTTPException(409, "Racing office must validate before entry/declaration is marked confirmed")
     if action == "withdraw" and not body.get("reason"):
@@ -225,8 +254,8 @@ async def trips(member: dict = Depends(active_member)):
 
 
 @router.post("/trips")
-async def add_trip(body: dict, member: dict = Depends(require_perm("travel.manage"))):
-    t = base_doc(member["user_id"], **body, status="planned", movement_kind=body.get("movement_kind", "temporary"),
+async def add_trip(body: TripIn, member: dict = Depends(require_perm("travel.manage"))):
+    t = base_doc(member["user_id"], **body.model_dump(), status="planned",
                  checklist=[{"item": i, "done": False} for i in ["Passports", "Equipment", "Loading", "Arrival confirmed", "Return confirmed"]],
                  changes=[])
     await db.trips.insert_one(t)
@@ -244,6 +273,8 @@ async def trip_action(tid: str, action: str, body: dict, member: dict = Depends(
     at = body.get("at") or now_iso()
     if action == "change":
         ch = {k: v for k, v in body.items() if k in ("depart_at", "return_at", "itinerary", "vehicle", "bookings", "horse_ids", "staff_ids")}
+        if not isinstance(ch.get("bookings", []), list):
+            raise HTTPException(422, "bookings must be a list")
         t2 = await update_versioned("trips", tid, body.get("version"), {**ch, "changes": t["changes"] + [{"at": now_iso(), "by": member["user_id"], "fields": list(ch)}]}, member["user_id"])
         for s in set(t.get("staff_ids", []) + t2.get("staff_ids", [])):
             await notify(s, "Travel change confirmed", f"{t['name']}: {', '.join(ch)} updated", "/travel", kind="travel", dedupe_key=f"trip:{tid}:{t2['version']}:{s}")

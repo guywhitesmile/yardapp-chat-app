@@ -38,7 +38,10 @@ async def dup_check(c: dict) -> dict:
     """Never silently merges: only flags. Returns {dup_status, matches}."""
     matches = []
     others = await find_all("charge_candidates", {"id": {"$ne": c["id"]}, "horse_id": c["horse_id"], "service_code": c["service_code"],
-                                                 "service_date": c["service_date"], "status": {"$nin": ["rejected", "reversed"]}})
+                                                 "service_date": c["service_date"], "status": {"$nin": ["rejected", "reversed"]},
+                                                 "event_ids": {"$nin": c.get("event_ids") or []}, "reverses_id": None})
+    if c.get("reverses_id"):
+        others = []
     for o in others:
         matches.append({"kind": "internal_candidate", "id": o["id"], "status": o["status"], "amount": o.get("amount")})
     snap_q = {"horse_id": c["horse_id"], "service_code": c["service_code"], "service_date": c["service_date"]}
@@ -213,7 +216,10 @@ async def decide(member, cid, action, reason="", amount=None, version=None):
         hist["from"], hist["to"] = c.get("amount"), money(amount)
         ch = {"amount": money(amount), "status": "pending", "amended": True}
     elif action == "reverse":
+        if c["status"] not in ("exported", "posted", "reconciled", "transfer_uncertain"):
+            raise HTTPException(409, "Only exported/posted charges are reversed — decline or amend it instead")
         adj = base_doc(member["user_id"], **{k: c[k] for k in ("horse_id", "account_id", "service_code", "service_date", "quantity", "currency")},
+                       share=c.get("share", "1"), rule_version=c.get("rule_version"),
                        idempotency_key=f"reversal|{cid}", idempotency_hash=sha256(f"reversal|{cid}".encode())[:20],
                        description=f"Reversal of {c['description']}", amount=money(-Decimal(c["amount"] or "0")), status="pending",
                        reverses_id=cid, event_ids=c.get("event_ids", []), source=c.get("source"), dup_status="ready", rule_id=c.get("rule_id"),
@@ -393,6 +399,8 @@ async def create_export(body: dict, member: dict = Depends(require_perm("account
                                                              {"$set": {"status": "transfer_pending", "export_batch_id": batch_id, **d}}, projection={"_id": 0})
         if got:
             locked.append(got)
+    if not locked:
+        raise HTTPException(409, "Nothing to export" + (f" — {len(blocked)} blocked as already in Yardman" if blocked else " — no approved charges"))
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["reference", "horse_id", "account_id", "service_code", "service_date", "quantity", "amount", "currency", "description"])

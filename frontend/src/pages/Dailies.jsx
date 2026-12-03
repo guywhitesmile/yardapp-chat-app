@@ -37,17 +37,22 @@ function Cat({ c, defaultOpen }) {
         <span className="text-sm text-[#6b7280] tnum">{c.rows.length}</span>
         <ChevronRight className={`h-5 w-5 text-[#9ca3af] transition-transform ${open ? "rotate-90" : ""}`} />
       </CollapsibleTrigger>
-      <CollapsibleContent className="px-4 pb-2 ya-ruled">{c.rows.length ? c.rows.map((r, i) => <Row key={i} r={r} />) : <p className="text-sm text-[#6b7280] py-2">Nothing recorded.</p>}</CollapsibleContent>
+      <CollapsibleContent className="px-4 pb-2">{c.rows.length ? c.rows.map((r, i) => <Row key={i} r={r} />) : <p className="text-sm text-[#6b7280] py-2">Nothing recorded.</p>}</CollapsibleContent>
     </Collapsible>
   );
 }
+
+const DONE = { approve: "approved", decline: "declined", query: "queried", defer: "deferred", amend: "amended", resolve_query: "query resolved", reverse: "reversal created" };
+const BY_STATUS = { pending: ["approve", "decline", "query", "defer", "amend"], needs_information: ["approve", "decline", "query", "defer", "amend"],
+  deferred: ["approve", "decline", "query", "amend"], queried: ["resolve_query", "decline", "amend"], approved: ["amend", "decline"],
+  exported: ["reverse"], reconciled: ["reverse"], transfer_uncertain: ["reverse"] };
 
 export function ChargeRow({ c, reload, rights }) {
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState("");
   const [open, setOpen] = useState(false);
   const act = async (action) => {
-    try { await api.post(`/accounts/candidates/${c.id}/decision`, { action, reason, amount: amount || undefined, version: c.version }); toast.success(`Charge ${action}d`.replace("ed d", "ed")); setOpen(false); reload(); }
+    try { await api.post(`/accounts/candidates/${c.id}/decision`, { action, reason, amount: amount || undefined, version: c.version }); toast.success(`Charge ${DONE[action]}`); setOpen(false); reload(); }
     catch (e) { toast.error(errMsg(e)); }
   };
   return (
@@ -55,7 +60,7 @@ export function ChargeRow({ c, reload, rights }) {
       <button className="w-full text-left flex items-start gap-3" onClick={() => setOpen(!open)}>
         <div className="flex-1">
           <p className="text-[15px]"><b>{c.horse_name}</b> — {c.description}</p>
-          <p className="text-xs text-[#6b7280]">Service {c.service_date} · {c.account_name}{c.share !== "1" ? ` (${Number(c.share) * 100}%)` : ""} · rule {c.rule_id === "no_rule" ? "none" : `v${c.rule_version}`} · source {Object.keys(c.source || {})[0] || "—"}</p>
+          <p className="text-xs text-[#6b7280]">Service {c.service_date} · {c.account_name}{c.share && c.share !== "1" ? ` (${Number(c.share) * 100}%)` : ""} · rule {c.rule_id === "no_rule" || !c.rule_version ? "none" : `v${c.rule_version}`} · source {Object.keys(c.source || {})[0] || "—"}</p>
           {c.note && <p className="text-xs text-[#92400e]">{c.note}</p>}
         </div>
         <div className="flex flex-col items-end gap-1">
@@ -71,7 +76,7 @@ export function ChargeRow({ c, reload, rights }) {
           <input className={inputCls} placeholder="Reason (required to decline, query or defer)" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="charge-reason-input" />
           {rights.includes("amend") && <input className={inputCls} placeholder="Amended amount €" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="charge-amount-input" />}
           <div className="flex flex-wrap gap-2">
-            {["approve", "decline", "query", "defer", "amend", "resolve_query", "reverse"].filter((a) => rights.includes(a)).map((a) => (
+            {(BY_STATUS[c.status] || []).filter((a) => rights.includes(a)).map((a) => (
               <Btn key={a} variant={a === "approve" ? "primary" : a === "decline" ? "danger" : "ghost"} onClick={() => act(a)} data-testid={`charge-${a}-btn`}>{a.replace("_", " ")}</Btn>
             ))}
           </div>

@@ -204,10 +204,11 @@ async def roster_dry(file: UploadFile = File(...), member: dict = Depends(requir
 
 @router.post("/imports/roster/{bid}/commit")
 async def roster_commit(bid: str, member: dict = Depends(require_perm("import.roster"))):
-    b = await db.import_batches.find_one({"id": bid}, {"_id": 0})
+    b = await db.import_batches.find_one_and_update({"id": bid, "status": "dry_run"}, {"$set": {"status": "committing"}}, projection={"_id": 0})
     if not b:
-        raise HTTPException(404, "Not found")
+        raise HTTPException(409, "Batch not found or already committed")
     if await db.import_batches.find_one({"checksum": b["checksum"], "status": "committed"}):
+        await db.import_batches.update_one({"id": bid}, {"$set": {"status": "dry_run"}})
         raise HTTPException(409, "This file has already been imported")
     created = 0
     for r in b["report"]:

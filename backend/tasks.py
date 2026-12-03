@@ -2,7 +2,7 @@ from datetime import timedelta, datetime, date, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from pymongo.errors import DuplicateKeyError
 
 from core import (db, uid, now_iso, now_dt, parse_dt, TZ, find_all, active_member, has_perm, base_doc, audit,
@@ -162,6 +162,8 @@ async def transition(member: dict, task_id: str, action: str, reason: str = "", 
         raise HTTPException(403, "Reopening requires manager permission")
     if action == "complete" and t.get("kind") == "administration":
         raise HTTPException(409, "Record the actual administration (dose, route, time) from the treatment occurrence")
+    if action in ("cancel", "reassign", "assign", "reopen"):
+        await guard_administration(member, t, action)
     if action in ("start", "complete") and t.get("depends_on"):
         deps = await find_all("tasks", {"id": {"$in": t["depends_on"]}, "status": {"$ne": "completed"}})
         if deps:
@@ -214,6 +216,11 @@ async def reschedule(member: dict, task_id: str, due_at: str, version: int | Non
         raise HTTPException(404, "Task not found")
     if t["status"] not in OPEN:
         raise HTTPException(409, "Only open tasks can be rescheduled")
+    await guard_administration(member, t, "reschedule")
+    try:
+        parse_dt(due_at)
+    except ValueError:
+        raise HTTPException(422, "Invalid date-time")
     await cancel_jobs(task_id, "rescheduled")
     t2 = await update_versioned("tasks", task_id, version, {"due_at": due_at}, member["user_id"])
     await db.task_transitions.insert_one({"id": uid(), "task_id": task_id, "from": t["status"], "to": t2["status"], "action": "reschedule",
@@ -277,6 +284,21 @@ class TaskIn(BaseModel):
     personal: bool = False
     individual_per_horse: bool = False
     recurrence: Optional[dict] = None
+
+    @field_validator("due_at")
+    @classmethod
+    def _due(cls, v):
+        if v:
+            try:
+                parse_dt(v)
+            except ValueError:
+                raise ValueError("due_at must be an ISO date-time")
+        return v
+
+
+async def guard_administration(member, t, action):
+    if t.get("kind") == "administration" and not has_perm(member, "treat.authorise"):
+        raise HTTPException(403, f"Only authorised staff can {action} a medication administration task — record the administration instead")
 
 
 class TransitionIn(BaseModel):
