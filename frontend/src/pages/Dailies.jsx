@@ -45,7 +45,7 @@ function Cat({ c, defaultOpen }) {
 const DONE = { approve: "approved", decline: "declined", query: "queried", defer: "deferred", amend: "amended", resolve_query: "query resolved", reverse: "reversal created" };
 const BY_STATUS = { pending: ["approve", "decline", "query", "defer", "amend"], needs_information: ["approve", "decline", "query", "defer", "amend"],
   deferred: ["approve", "decline", "query", "amend"], queried: ["resolve_query", "decline", "amend"], approved: ["amend", "decline"],
-  exported: ["reverse"], reconciled: ["reverse"], transfer_uncertain: ["reverse"] };
+  exported: ["reverse"], posted: ["reverse"], reconciled: ["reverse"], transfer_uncertain: ["reverse"] };
 
 export function ChargeRow({ c, reload, rights }) {
   const [reason, setReason] = useState("");

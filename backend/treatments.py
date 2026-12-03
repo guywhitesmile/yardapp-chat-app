@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, field_validator, model_validator
 import re as _re
 
 from core import (db, uid, now_iso, now_dt, TZ, find_all, active_member, require_perm, has_perm, base_doc, audit,
@@ -58,6 +58,12 @@ class InstructionIn(BaseModel):
         if v:
             date.fromisoformat(v)
         return v
+
+    @model_validator(mode="after")
+    def _order(self):
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValueError("end_date is before start_date")
+        return self
 
 
 async def create_instruction(member: dict, data: dict, source: dict | None = None) -> dict:

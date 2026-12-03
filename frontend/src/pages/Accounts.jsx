@@ -57,7 +57,7 @@ function Yardman() {
     </Card>}</Section>
     <Section title="Exports" right={<Btn onClick={() => run(() => api.post("/accounts/exports", {}), (d) => `Batch ${d.id.slice(0, 8)}: ${d.item_ids.length} exported, ${d.blocked.length} blocked`)} data-testid="export-create-btn">Export approved</Btn>}>
       {(ex.data || []).map((b) => <div key={b.id} className="text-sm py-2 border-b flex flex-wrap items-center gap-2" data-testid={`export-${b.id}`}>
-        <span className="flex-1 min-w-[220px]">{fmtDT(b.created_at)} · {b.item_ids.length} items · {eur(b.total)} · sha {b.checksum.slice(0, 8)}</span><Badge status={b.status.includes("reconciled") && !b.status.includes("pending") ? "reconciled" : b.status === "transfer_uncertain" ? "transfer_uncertain" : "exported"}>{b.status.replace(/_/g, " ")}</Badge>
+        <span className="flex-1 min-w-[220px]">{fmtDT(b.created_at)} · {b.item_ids.length} item{b.item_ids.length === 1 ? "" : "s"} · {eur(b.total)} · sha {b.checksum.slice(0, 8)}</span><Badge status={b.status.includes("reconciled") && !b.status.includes("pending") ? "reconciled" : b.status === "transfer_uncertain" ? "transfer_uncertain" : "exported"}>{b.status.replace(/_/g, " ")}</Badge>
         <Btn variant="ghost" onClick={() => dl(b.id)}>CSV</Btn>
         <Btn variant="outline" onClick={() => run(() => api.post(`/yardman/mock/post/${b.id}`), (d) => d.status === "transfer_uncertain" ? "Timeout — result uncertain, reconcile before retry" : `MOCK posted ${d.posted}`)} data-testid={`export-post-${b.id}`}>Post (mock)</Btn></div>)}
     </Section></>);

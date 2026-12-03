@@ -1,0 +1,54 @@
+# YardApp — PRD, architecture, status & runbook
+Last updated: 2026-12-03
+
+## Original problem statement
+"YardApp — full build specification for Emergent, Version 2.0 | 2 December 2026 | Henry de Bromhead Racing" — a complete, integrated, mobile-first operational platform for a professional Irish racing yard of about 200 horses, replacing operational WhatsApp administration. Chats is the default landing screen (white iOS reference: seven exact groups, Ask YardApp or Search, chips, Archived, floating nav Chats/Tasks/Dailies/Horses/You). Feed with intelligent AI capture → human-confirmed records; intelligent tasks and reminders; horse register and history; Dailies with expandable Accounts; treatments, monitoring, vet, feed and exercise; clipping, farrier and chiropractor; racing; travel; staff, health and safety; accounts and billing; invoice inbox; mandatory duplicate prevention; Yardman adapter and migration; data architecture; roles, security and privacy; offline and reliability; acceptance tests 1–14. (The full specification text is held in the conversation and is authoritative.)
+
+User choices: build the Chats screen from the uploaded reference; email + password login (Emergent-managed Clerk); Claude Opus 5.5 (`claude-opus-5-5`) on the Emergent key; Whisper voice transcription with an editable transcript; "everything at once, thinner, with comprehensive testing"; first admin guydebrom@gmail.com.
+
+## Architecture (deviation documented)
+- The stack is FastAPI, React PWA and **MongoDB**. The platform does not support PostgreSQL, and the preview Mongo is standalone (no multi-document transactions). The spec's guarantees are approximated as follows:
+  - Unique indexes enforce idempotency: message (author, client_id), task occurrence_key, administration occurrence_key, charge idempotency_key, invoice file_hash, job dedupe_key, notification dedupe_key and mailbox message_id.
+  - Optimistic concurrency: a `version` field, with 409 conflict responses (`core.update_versioned`).
+  - Atomic `find_one_and_update` locks for proposal items, export batches, service completion and roster commit.
+  - Outbox collection plus a durable job worker (`notify.run_worker`, polling every 10 s, retry with backoff, dead letters).
+  - An audit collection records every write and every privileged read.
+- Backend modules: `core` (roles/permissions, auth, horse resolution, events), `chat`, `ai` (extraction/proposals), `tasks`, `notify` (jobs, Web Push via VAPID, inbox), `treatments` (instructions, administrations, measurements, generic clinical records), `ops` (services, racing, travel, incidents, staff), `accounts` (charges, rules, exports, MOCK Yardman), `invoices`, `dailies`, `ask`, `admin`, `seed`, `storage` (Emergent object storage, private; signed 5-minute URLs through `/api/files`).
+- Every record has a UUID `id`, `yard_id`, timestamps, `created_by` and `version`. Times are stored in UTC and displayed in Europe/Dublin (DST-aware zoneinfo). Money is a Decimal string in EUR.
+- AI: Claude is given schema-constrained JSON prompts (version `extract-v1.3`). Message content is wrapped and treated as untrusted. The server validates every item and resolves horses deterministically; fuzzy matches always require a human choice. Doses and values not present in the source text are removed. Nothing is committed without confirmation. Ask YardApp uses the AI only to classify the question; every answer comes from a permission-scoped database query, with a keyword fallback when the AI is unavailable.
+
+## Roles (proposed; validate with the yard)
+admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_staff, pending (the default: no access until approved). Permissions are set in `core.PERMS` and enforced on the server. Incidents are visible only to hs_manager or to a user with an explicit `incident_access` grant. Owner rates are visible only to trainer and accounts. Charge decision rights are configurable: Henry (trainer) can approve, decline, query and defer; Heather (accounts) can also amend, resolve queries and reverse.
+
+## Implemented (2026-12-03)
+- Chats matching the reference. Direct messages and new groups, pin, archive, favourites, replies, reactions, acknowledgements and read receipts. Text, voice (Whisper transcript, editable, with re-analysis), photos, video and documents. Camera capture, an offline outbox and search.
+- AI proposals with multiple items: partial acceptance, horse selection, assignee routing from effective-dated barn/shift allocations or manager triage, task_update ("move it to half four") and cancellation. A failure state offers retry and manual entry.
+- Tasks: the full lifecycle with transition history, dependencies, recurrence with exception dates, personal reminders, group and per-horse tasks, reminders at 30 and 5 minutes, an acknowledgement timeout, overdue escalation, quiet hours and deduplication. Rescheduling cancels the old reminders. Views: Today, Upcoming, Overdue, Blocked and Completed, plus team workload and triage.
+- Web Push (VAPID) with per-device subscriptions and attempt statuses (queued, provider accepted, failed, revoked, opened). Lock-screen text is generic by default. The in-app inbox is the fallback.
+- Horses: a register of 197 synthetic horses with aliases, an unnamed identifier, a timeline with filters, a temperature chart, quick records, and merge only with admin approval.
+- Dailies: built from canonical records, with planned items labelled, missing readings shown, an exceptions list, category order and visibility settings, a barn filter, print/PDF via the browser, review snapshots and change flags. The Accounts section and the cross-date outstanding queue are included.
+- Treatments: instruction ≠ administration; activation requires all clinical fields and authorised staff; occurrences generate tasks; actual dose, route and time are recorded, or omitted/refused/held with a reason; stopping a course cancels future occurrences; withdrawal information is held for human review only. Batch temperatures with a yard threshold flag.
+- Services: requests, priorities, group appointments that create tasks, and completion. A draft charge is created only when a signed-off rule applies; there is no sedation inference.
+- Racing: calendar, entries with racing-office validation, state guards, checklists, jockey feedback, and follow-up tasks after a withdrawal or a run.
+- Travel: planned vs actual movement; location changes only on a confirmed departure, arrival or return; restricted booking details; change notifications.
+- Incidents: a confidential boundary returning 404 to anyone else, witness statements, actions and status.
+- Accounts: a versioned catalogue; unknown or unsigned rules go to review with no amount; idempotent candidates split by ownership; duplicate checks against other candidates and the Yardman snapshot; decisions with history; export batches with checksum, idempotent retry and a stale-snapshot block; MOCK posting with uncertain-timeout handling; reconciliation; reversals; reports.
+- Invoice inbox: CSV and XLSX parsed directly, PDFs (text extracted, then AI) and images (AI vision). Totals and VAT reconciled, horses resolved, classification, matching to existing candidates or activities with no new charge, duplicate number and file detection, credit notes, a review history, and an inbound email webhook (`/api/invoices/inbound`, `x-inbound-secret`).
+- Roster CSV import: dry run with errors for invalid Yardman IDs, duplicates and unknown barns, then an idempotent commit.
+- Admin: users and roles, approve or revoke, incident grants, job health, configuration, audit log and demo reset.
+
+## MOCKED / not live (explicit)
+- **Yardman: a MOCK test adapter only.** There is no verified API, and automatic posting is blocked. Exports are CSV files marked pending reconciliation.
+- **Email mailbox: no provider connector.** Only the forwarding webhook endpoint exists, and no mail provider has been configured to call it.
+- Push delivery to real iOS/Android devices has not been tested (it needs an installed PWA on a physical device).
+- MFA for privileged users is not enabled (Clerk email 2FA could be added). Malware scanning covers type and magic bytes only.
+
+## Runbook
+- Reseed demo data: `cd /app/backend && python seed.py` (creates the Clerk +clerk_test demo users). Demo logins are listed in `/app/memory/test_credentials.md`.
+- Backups: the platform manages MongoDB. A restore drill to an isolated environment has not yet been performed.
+- Preview and production are separate; never import real data until the owner authorises it.
+
+## Backlog
+- P0: restore drill; real-device push tests on iOS and Android; privacy and legal review; confirm roles, rates and decision rights with Henry and Heather.
+- P1: a Yardman API connector (if one exists); a mailbox connector (Gmail or Outlook); MFA; conflict-review UI for offline edits; load test (250 horses, 50 users); WhatsApp archive staging.
+- P2: AI daily summary; richer charts; feature-flag UI per barn rollout.

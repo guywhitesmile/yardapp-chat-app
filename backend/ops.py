@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core import (db, uid, now_iso, find_all, active_member, require_perm, has_perm, base_doc, audit, record_event,
-                  update_versioned, local_date, horses_by_id, users_by_id, clean, today_local)
+                  update_versioned, local_date, horses_by_id, users_by_id, clean, today_local, parse_dt)
 from tasks import create_task
 from notify import notify
 from accounts import generate_candidates
@@ -27,6 +27,11 @@ class ServiceReqIn(BaseModel):
 async def create_service_requests(member, data: dict, source=None) -> list:
     if data["service"] not in SERVICE_CODES:
         raise HTTPException(400, "Unknown service")
+    if data.get("requested_for"):
+        try:
+            parse_dt(data["requested_for"])
+        except ValueError:
+            raise HTTPException(422, "requested_for must be an ISO date/time")
     out = []
     for h in data["horse_ids"]:
         r = base_doc(member["user_id"], service=data["service"], horse_id=h, priority=data.get("priority", "normal"), notes=data.get("notes", ""),
@@ -48,6 +53,10 @@ async def complete_service_request(member, rid: str, outcome: str = "", complete
         return r
     if r["status"] == "cancelled":
         raise HTTPException(409, "Cancelled request")
+    try:
+        parse_dt(completed_at)
+    except ValueError:
+        raise HTTPException(422, "completed_at must be an ISO date-time")
     at = completed_at or now_iso()
     r = await db.service_requests.find_one_and_update({"id": rid, "status": {"$in": ["requested", "scheduled"]}},
                                                       {"$set": {"status": "completed", "completed_at": at, "outcome": outcome, "completed_by": member["user_id"],
@@ -149,12 +158,27 @@ async def races(member: dict = Depends(require_perm("racing.read", "racing.manag
     return rows
 
 
+class RaceIn(BaseModel):
+    course: str
+    race_name: str
+    date: str
+    jurisdiction: str = "IRE"
+    entry_deadline: Optional[str] = None
+    confirmation_deadline: Optional[str] = None
+    declaration_deadline: Optional[str] = None
+    source: str = "manual"
+
+
 @router.post("/racing/races")
-async def add_race(body: dict, member: dict = Depends(require_perm("racing.manage"))):
-    for k in ("course", "date", "race_name"):
-        if not body.get(k):
-            raise HTTPException(400, f"{k} required")
-    r = base_doc(member["user_id"], **body, jurisdiction=body.get("jurisdiction", "IRE"), status="planned")
+async def add_race(body: RaceIn, member: dict = Depends(require_perm("racing.manage"))):
+    from datetime import date as _d
+    try:
+        _d.fromisoformat(body.date)
+    except ValueError:
+        raise HTTPException(422, "date must be YYYY-MM-DD")
+    if not body.course.strip() or not body.race_name.strip():
+        raise HTTPException(422, "course and race_name required")
+    r = base_doc(member["user_id"], **body.model_dump(), status="planned")
     await db.races.insert_one(r)
     return clean(r)
 
@@ -273,8 +297,8 @@ async def trip_action(tid: str, action: str, body: dict, member: dict = Depends(
     at = body.get("at") or now_iso()
     if action == "change":
         ch = {k: v for k, v in body.items() if k in ("depart_at", "return_at", "itinerary", "vehicle", "bookings", "horse_ids", "staff_ids")}
-        if not isinstance(ch.get("bookings", []), list):
-            raise HTTPException(422, "bookings must be a list")
+        if not isinstance(ch.get("bookings", []), list) or not all(isinstance(b, dict) for b in ch.get("bookings", [])):
+            raise HTTPException(422, "bookings must be a list of objects")
         t2 = await update_versioned("trips", tid, body.get("version"), {**ch, "changes": t["changes"] + [{"at": now_iso(), "by": member["user_id"], "fields": list(ch)}]}, member["user_id"])
         for s in set(t.get("staff_ids", []) + t2.get("staff_ids", [])):
             await notify(s, "Travel change confirmed", f"{t['name']}: {', '.join(ch)} updated", "/travel", kind="travel", dedupe_key=f"trip:{tid}:{t2['version']}:{s}")

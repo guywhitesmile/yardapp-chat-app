@@ -210,6 +210,12 @@ async def roster_commit(bid: str, member: dict = Depends(require_perm("import.ro
     if await db.import_batches.find_one({"checksum": b["checksum"], "status": "committed"}):
         await db.import_batches.update_one({"id": bid}, {"$set": {"status": "dry_run"}})
         raise HTTPException(409, "This file has already been imported")
+    from pymongo.errors import DuplicateKeyError
+    try:
+        await db.import_batches.update_one({"id": bid}, {"$set": {"committed_checksum": b["checksum"]}})
+    except DuplicateKeyError:
+        await db.import_batches.update_one({"id": bid}, {"$set": {"status": "dry_run"}})
+        raise HTTPException(409, "This file is being or has been imported")
     created = 0
     for r in b["report"]:
         if r["action"] != "create":

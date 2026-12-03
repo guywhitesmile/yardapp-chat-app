@@ -32,6 +32,7 @@ INDEXES = {
     "charge_candidates": [U("idempotency_key"), I("status"), I("service_date"), I("horse_id")], "invoices": [U("file_hash"), I("supplier_norm", "invoice_number")],
     "invoice_lines": [I("invoice_id")], "service_requests": [I("horse_id", "status")], "audit": [I("at"), I("entity", "entity_id")],
     "mailbox_ingestions": [U("message_id")], "staff_assignments": [I("barn_id", "shift")],
+    "import_batches": [U("committed_checksum", partialFilterExpression={"committed_checksum": {"$type": "string"}})],
 }
 
 

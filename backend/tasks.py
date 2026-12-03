@@ -218,8 +218,8 @@ async def reschedule(member: dict, task_id: str, due_at: str, version: int | Non
         raise HTTPException(409, "Only open tasks can be rescheduled")
     await guard_administration(member, t, "reschedule")
     try:
-        parse_dt(due_at)
-    except ValueError:
+        due_at = parse_dt(due_at).isoformat()
+    except (ValueError, AttributeError):
         raise HTTPException(422, "Invalid date-time")
     await cancel_jobs(task_id, "rescheduled")
     t2 = await update_versioned("tasks", task_id, version, {"due_at": due_at}, member["user_id"])
@@ -262,7 +262,10 @@ async def materialize_series(series: dict):
 
 async def _materialize_all(_p):
     for s in await find_all("task_series", {"status": "active"}):
-        await materialize_series(s)
+        try:
+            await materialize_series(s)
+        except Exception as e:
+            await db.task_series.update_one({"id": s["id"]}, {"$set": {"last_error": str(e)[:200]}})
     nxt = (now_dt() + timedelta(hours=6)).replace(minute=0, second=0, microsecond=0)
     await schedule_job("materialize", nxt.isoformat(), {}, f"mat:{nxt.isoformat()}")
 
@@ -290,7 +293,7 @@ class TaskIn(BaseModel):
     def _due(cls, v):
         if v:
             try:
-                parse_dt(v)
+                return parse_dt(v).isoformat()
             except ValueError:
                 raise ValueError("due_at must be an ISO date-time")
         return v
@@ -341,6 +344,15 @@ async def api_create(body: TaskIn, member: dict = Depends(active_member)):
         for k in ("freq", "start_date", "time_local"):
             if not rule.get(k):
                 raise HTTPException(400, f"Recurrence needs {k}")
+        import re as _re
+        if rule["freq"] not in ("daily", "weekly") or not _re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(rule["time_local"])):
+            raise HTTPException(422, "Recurrence needs freq daily/weekly and time_local HH:MM")
+        try:
+            date.fromisoformat(rule["start_date"])
+            if rule.get("until"):
+                date.fromisoformat(rule["until"])
+        except ValueError:
+            raise HTTPException(422, "Recurrence dates must be YYYY-MM-DD")
         s = base_doc(member["user_id"], rule=rule, template={k: data[k] for k in ("title", "instructions", "horse_ids", "assignee_id", "priority")}, status="active")
         await db.task_series.insert_one(s)
         await materialize_series(s)
@@ -425,6 +437,7 @@ async def api_patch(task_id: str, body: PatchIn, member: dict = Depends(active_m
     t = await db.tasks.find_one({"id": task_id}, {"_id": 0})
     if not t or not await can_act(member, t):
         raise HTTPException(404, "Task not found")
+    await guard_administration(member, t, "edit")
     ch = {k: v for k, v in body.model_dump().items() if v is not None and k not in ("version", "due_at")}
     return await update_versioned("tasks", task_id, body.version, ch, member["user_id"])
 

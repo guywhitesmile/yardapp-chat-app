@@ -260,7 +260,7 @@ class TestOps:
         loc0 = api("trainer").get(f"/api/horses/{hid}").json()["location"]
         r = api("racing").post("/api/trips", json={"name": "TEST_ trip", "destination": "Leopardstown", "horse_ids": [hid], "staff_ids": [],
                                                    "depart_at": f"{date.today()}T09:00:00+00:00", "return_at": f"{date.today()}T18:00:00+00:00",
-                                                   "bookings": "TEST_REF123"})
+                                                   "bookings": [{"type": "ferry", "ref": "TEST_REF123"}]})
         assert r.status_code == 200, r.text
         tid = r.json()["id"]
         assert api("trainer").get(f"/api/horses/{hid}").json()["location"] == loc0
