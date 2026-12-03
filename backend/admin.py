@@ -12,7 +12,22 @@ router = APIRouter(prefix="/api")
 @router.get("/me")
 async def me(member: dict = Depends(current_member)):
     perms = [p for p in PERMS if has_perm(member, p)] if member["role"] != "pending" else []
-    return {**member, "role_label": ROLE_LABELS[member["role"]], "perms": perms, "demo_environment": True}
+    return {**member, "role_label": ROLE_LABELS[member["role"]], "perms": perms, "demo_environment": True,
+            "view_as_roles": [{"role": r, "label": ROLE_LABELS[r]} for r in ROLES if r != "pending"] if member.get("preview_auto") else []}
+
+
+class ViewAsIn(BaseModel):
+    role: str
+
+
+@router.post("/preview-role")
+async def preview_role(body: ViewAsIn, member: dict = Depends(current_member)):
+    if not member.get("preview_auto"):
+        raise HTTPException(404, "Not found")
+    if body.role not in ROLES or body.role == "pending":
+        raise HTTPException(422, "Unknown role")
+    await db.users.update_one({"user_id": member["user_id"]}, {"$set": {"preview_role": body.role}})
+    return {"ok": True, "role": body.role}
 
 
 @router.get("/users")

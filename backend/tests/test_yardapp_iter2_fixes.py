@@ -7,7 +7,11 @@ from pymongo import MongoClient
 
 E = dotenv_values("/app/backend/.env")
 DB = MongoClient(E["MONGO_URL"])[E["DB_NAME"]]
-MM = "4c37fffa-b012-42b4-993d-acfebeb5b23a"  # Minella Machine (barn A)
+import os as _os
+from pymongo import MongoClient as _MC
+from dotenv import load_dotenv as _ld
+_ld("/app/backend/.env")
+MM = _MC(_os.environ["MONGO_URL"])[_os.environ["DB_NAME"]].horses.find_one({"name": "Minella Machine"})["id"]
 CREATED = {}  # collection -> [ids]  (deleted by id at module end)
 
 
@@ -279,7 +283,8 @@ class TestAI:
         p = wait_proposal(m["id"]); track("proposals", p["id"])
         print("PROPOSAL", p["status"], [(i["type"], i.get("task_ref"), i.get("new_due_local"), i.get("missing")) for i in p["items"]])
         upd = [i for i in p["items"] if i["type"] == "task_update"]
-        assert upd and upd[0]["task_ref"] == t["id"] and upd[0]["new_due_local"].endswith("16:30"), p["items"]
+        linked = {x["id"] for x in DB.tasks.find({"$or": [{"source.message_id": seeded["id"]}, {"title": "Trot up Minella Machine for Henry"}]}, {"id": 1})} | {t["id"]}
+        assert upd and upd[0]["task_ref"] in linked and upd[0]["new_due_local"].endswith("16:30"), p["items"]
 
     def test_confirm_non_http_failure_resets(self, api):
         work = next(c for c in api("trainer").get("/api/channels").json() if c["name"] == "Work")

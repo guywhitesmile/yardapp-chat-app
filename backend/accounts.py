@@ -17,7 +17,7 @@ from notify import notify
 router = APIRouter(prefix="/api")
 DEFAULT_RIGHTS = {"trainer": ["approve", "decline", "query", "defer"],
                   "accounts": ["approve", "decline", "query", "defer", "amend", "resolve_query", "reverse"]}
-OUTSTANDING = ["pending", "needs_information", "queried", "deferred"]
+OUTSTANDING = ["potential", "pending", "needs_information", "queried", "deferred"]
 STALE_HOURS = 24
 
 
@@ -38,7 +38,7 @@ async def dup_check(c: dict) -> dict:
     """Never silently merges: only flags. Returns {dup_status, matches}."""
     matches = []
     others = await find_all("charge_candidates", {"id": {"$ne": c["id"]}, "horse_id": c["horse_id"], "service_code": c["service_code"],
-                                                 "service_date": c["service_date"], "status": {"$nin": ["rejected", "reversed"]},
+                                                 "service_date": c["service_date"], "status": {"$nin": ["rejected", "reversed", "converted", "potential"]},
                                                  "event_ids": {"$nin": c.get("event_ids") or []}, "reverses_id": None})
     if c.get("reverses_id"):
         others = []
@@ -95,6 +95,47 @@ async def generate_candidates(actor_id: str, service_code: str, horse_id: str, s
         await db.charge_candidates.update_one({"id": c["id"]}, {"$set": {"dup_status": c["dup_status"], "dup_matches": c["dup_matches"]}})
         await audit(actor_id, "charge.generate", "charge_candidate", c["id"], {"key": key})
         out.append(clean(c))
+    if out:
+        await db.charge_candidates.update_many(
+            {"horse_id": horse_id, "service_code": service_code, "status": "potential"},
+            {"$set": {"status": "converted", "converted_to": [c["id"] for c in out], "updated_at": now_iso()},
+             "$push": {"history": {"at": now_iso(), "by": actor_id, "action": "converted", "note": "Work recorded as done — replaced by the real charge"}}})
+    return out
+
+
+async def potential_charges(actor_id: str, horse_ids: list, service_code: str, description: str, service_date: str,
+                            source: dict, ref_key: str) -> list[dict]:
+    """Charges flagged from chat before the work is confirmed done; never exported until approved."""
+    out = []
+    for hid in horse_ids or [None]:
+        owners = (await owners_on(hid, service_date) if hid else []) or [{"account_id": None, "share": "1"}]
+        for o in owners:
+            key = f"potential|{ref_key}|{hid}|{o['account_id']}"
+            rule = await find_rule(service_code, service_date, o["account_id"])
+            est = None
+            if rule and rule.get("office_signed_off") and rule.get("unit_price") is not None:
+                est = money(Decimal(rule["unit_price"]) * Decimal(str(o.get("share", "1"))))
+            note = "Flagged from chat — check it before it goes to Yardman" + ("" if est else "; amount unknown")
+            c = base_doc(actor_id, idempotency_key=key, idempotency_hash=sha256(key.encode())[:20], horse_id=hid,
+                         account_id=o["account_id"], share=str(o.get("share", "1")), service_code=service_code,
+                         description=description or service_code, service_date=service_date, quantity="1",
+                         rule_id=(rule or {}).get("id", "no_rule"), rule_version=(rule or {}).get("version"),
+                         unit_price=(rule or {}).get("unit_price"), vat_rate=(rule or {}).get("vat_rate"), currency="EUR", amount=est,
+                         status="potential", note=note, event_ids=[], source=source, from_chat=True, received_at=now_iso(),
+                         approved_at=None, posted_at=None, history=[{"at": now_iso(), "by": actor_id, "action": "flagged_from_chat", "note": note}])
+            try:
+                await db.charge_candidates.insert_one(c)
+            except DuplicateKeyError:
+                continue
+            if hid:
+                c.update(await dup_check(c))
+                await db.charge_candidates.update_one({"id": c["id"]}, {"$set": {"dup_status": c["dup_status"], "dup_matches": c["dup_matches"]}})
+            await audit(actor_id, "charge.flag_from_chat", "charge_candidate", c["id"], {"key": key})
+            out.append(clean(c))
+    if out:
+        for u in await find_all("users", {"role": {"$in": ["trainer", "accounts"]}, "active": True}):
+            await notify(u["user_id"], "Possible charge from chat", f"{description or service_code} — check in Dailies › Accounts",
+                         "/dailies", dedupe_key=f"chg|{ref_key}|{u['user_id']}", kind="accounts")
     return out
 
 

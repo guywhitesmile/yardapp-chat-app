@@ -1,7 +1,11 @@
 """Regression tests for defects found in iteration_1 (expected to FAIL until fixed by main agent)."""
 from datetime import date, timedelta
 
-MM = "4c37fffa-b012-42b4-993d-acfebeb5b23a"  # Minella Machine (barn A)
+import os as _os
+from pymongo import MongoClient as _MC
+from dotenv import load_dotenv as _ld
+_ld("/app/backend/.env")
+MM = _MC(_os.environ["MONGO_URL"])[_os.environ["DB_NAME"]].horses.find_one({"name": "Minella Machine"})["id"]
 
 
 class TestInputValidation:

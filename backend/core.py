@@ -239,6 +239,9 @@ async def current_member(user: dict = Depends(resolve_user)) -> dict:
         await db.users.update_one({"user_id": uid_}, {"$set": {"env": ENV}})
     if member.get("active") is False:
         raise HTTPException(403, "Account revoked")
+    if user.get("preview_auto"):
+        pr = member.get("preview_role") or "trainer"
+        return {**member, "env": ENV, "real_role": member["role"], "preview_auto": True, "role": effective_role(pr)}
     return {**member, "env": ENV, "role": effective_role(member["role"])}
 
 

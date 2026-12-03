@@ -9,12 +9,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core import (db, uid, now_iso, now_dt, TZ, find_all, active_member, has_perm, audit, horse_index, resolve_horse,
-                  local_to_utc, local_fmt, clean, log, users_by_id, record_event)
+                  local_to_utc, local_fmt, clean, log, users_by_id, record_event, today_local)
 from storage import get_bytes
 
 router = APIRouter(prefix="/api")
 MODEL = ("anthropic", os.environ.get("AI_MODEL", "claude-opus-5-5"))
-PROMPT_VERSION = "extract-v1.3"
+PROMPT_VERSION = "extract-v1.4"
 TYPES = ["task", "task_update", "task_cancel", "treatment_instruction", "administration", "measurement", "observation",
          "service_request", "service_completed", "movement", "exercise_plan", "feed_change", "equipment_request", "note"]
 
@@ -29,6 +29,7 @@ Return ONLY JSON matching:
    "product": str|null, "dose": str|null, "unit": str|null, "route": str|null, "frequency": str|null, "start_date": "YYYY-MM-DD"|null, "end_date": "YYYY-MM-DD"|null,
    "measure_type": "temperature"|"weight"|null, "value": str|null, "value_unit": "C"|"kg"|null,
    "service": "clipping"|"farrier"|"chiropractor"|null, "occurred_local": "YYYY-MM-DDTHH:MM"|null,
+   "billable": bool, "charge_hint": short description of what an owner might be charged for, or null,
    "confidence": 0..1, "questions": [targeted clarification questions]}}]}}
 Rules: never invent doses, dates, times, horse names or completion. Leave unknown fields null and add a question.
 Relative dates/times ("4pm", "half four" = 16:30, "tomorrow") resolve from MESSAGE_TIME in Europe/Dublin. If AM/PM unclear set date_ambiguous.
@@ -37,7 +38,10 @@ Requests to see a horse trot, or do work, are tasks. Clipping requests are servi
 For photos of lists/whiteboards produce one item per row. General chat -> classification conversation and items [].
 Multiple horses for the same action: one item with several horse_mentions.
 For service_request with only a date ("tomorrow", "Friday") set due_local to that date at T00:00 and add a question asking the time.
-"it"/"that" refers to the most relevant OPEN_TASKS item using RECENT_THREAD and REPLYING_TO."""
+"it"/"that" refers to the most relevant OPEN_TASKS item using RECENT_THREAD and REPLYING_TO.
+Set billable=true when the item is work, goods or a service that could be charged to a horse's owner (clipping, farrier/shoeing,
+chiropractor, physio, dentist, vet visits, scans, X-rays, medication, supplements, transport/horsebox, tack or equipment bought for the horse,
+racing entry or declaration costs, livery extras). Routine yard work (trotting up, mucking out, normal exercise, feeding) is billable=false."""
 
 
 def _json(text: str) -> dict:
@@ -96,12 +100,15 @@ async def process_message(member: dict, msg: dict, force: bool = False):
         reply = next((m for m in recent if m["id"] == msg.get("reply_to")), None) or (
             await db.messages.find_one({"id": msg.get("reply_to")}, {"_id": 0, "text": 1}) if msg.get("reply_to") else None)
         thread = " | ".join((m.get("text") or m.get("transcript") or "")[:160] for m in reversed(recent))
+        replied_tasks = [t["id"] for t in await find_all("tasks", {"source.message_id": msg.get("reply_to"), "status": {"$nin": ["completed", "cancelled"]}},
+                                                         proj={"_id": 0, "id": 1})] if msg.get("reply_to") else []
         prompt = (f"MESSAGE_TIME: {mt.strftime('%A %Y-%m-%d %H:%M')} Europe/Dublin\nAUTHOR: {member['name']} ({member['role']})\n"
                   f"HORSES: {'; '.join(h['name'] + (' (' + ', '.join(h.get('aliases') or []) + ')' if h.get('aliases') else '') for h in idx)}\n"
                   f"STAFF: {'; '.join(s['name'] for s in staff)}\n"
                   f"OPEN_TASKS: {json.dumps([{'id': t['id'], 'title': t['title'], 'due': local_fmt(t.get('due_at'))} for t in open_tasks])}\n"
                   f"RECENT_THREAD (context only, do not extract from it): {thread}\n"
-                  + (f"REPLYING_TO: {(reply or {}).get('text', '')[:200]}\n" if reply else "") +
+                  + (f"REPLYING_TO: {(reply or {}).get('text', '')[:200]}\n" if reply else "")
+                  + (f"TASKS_CREATED_FROM_REPLIED_MESSAGE (prefer these for 'it'/'that'): {json.dumps(replied_tasks)}\n" if replied_tasks else "") +
                   f"<message>\n{text}\n</message>" + ("\n(Attached photo(s): extract each row.)" if images else ""))
         data = await llm_json(SYSTEM, prompt, [i["b64"] for i in images])
         items = []
@@ -164,6 +171,17 @@ async def validate_item(member, i, it, text, idx, staff, open_tasks) -> dict:
 
 PERM_FOR = {"treatment_instruction": "treat.record", "administration": "treat.record", "measurement": "monitor.record",
             "observation": "monitor.record", "service_completed": "treat.record"}
+
+
+async def flag_charges(member, it: dict, pid: str, p: dict) -> list:
+    from accounts import potential_charges
+    from ops import SERVICE_CODES
+    code = SERVICE_CODES.get(it.get("service") or "") or {"treatment_instruction": "MED", "equipment_request": "EQUIP", "movement": "TRANS"}.get(it["type"], "MISC")
+    hids = [h["horse_id"] for h in it.get("horses") or [] if h.get("horse_id")]
+    when = (it.get("due_local") or it.get("occurred_local") or it.get("start_date") or "")[:10] or today_local()
+    desc = it.get("charge_hint") or it.get("title") or code
+    return await potential_charges(member["user_id"], hids, code, desc, when,
+                                   {"message_id": p["message_id"], "proposal_id": pid, "channel_id": p["channel_id"]}, f"{pid}|{it['idx']}")
 
 
 async def commit_item(member, it: dict, source: dict) -> dict:
@@ -287,6 +305,11 @@ async def confirm(pid: str, body: ConfirmIn, member: dict = Depends(active_membe
                                                      "prompt_version": p.get("prompt_version"), "model": p.get("model")})
             await db.proposals.update_one({"id": pid, "items.idx": ci.idx}, {"$set": {"items.$.status": "committed", "items.$.ref": ref,
                                                                                        "items.$.confirmed_by": member["user_id"], "items.$.edits": ci.edits}})
+            if merged.get("billable") and merged["type"] not in ("task_update", "task_cancel", "service_completed", "note"):
+                try:
+                    ref["charges"] = len(await flag_charges(member, merged, pid, p))
+                except Exception as e:
+                    log.error("charge flag failed: %s", e)
             await audit(member["user_id"], "proposal.confirm", "proposal", pid, {"idx": ci.idx, "ref": ref, "edited": list(ci.edits)})
             results.append({"idx": ci.idx, "ok": True, "ref": ref})
         except HTTPException as e:

@@ -54,7 +54,13 @@ export default function You() {
     <div className="max-w-[720px] mx-auto pb-safe" data-testid="you-page">
       <div className="px-4 pt-6"><h1 className="text-4xl font-extrabold tracking-tight">You</h1>
         <p className="mt-1 text-sm" data-testid="you-identity"><b>{me.name}</b> · {me.role_label}</p>
-        <p className="text-xs text-[#92400e] mt-1">Demonstration environment — all horses, staff, charges and trips are fictional.</p></div>
+        <p className="text-xs text-[#92400e] mt-1">Demonstration environment — all horses, staff, charges and trips are fictional.</p>
+        {me.view_as_roles?.length > 0 && <label className="mt-3 flex items-center gap-2 rounded-2xl border-2 border-[#0a3b1e] px-3 py-2" data-testid="view-as">
+          <span className="text-sm font-semibold text-[#0a3b1e] whitespace-nowrap">View app as</span>
+          <select className="flex-1 min-w-0 bg-transparent text-sm font-medium" value={me.role} data-testid="view-as-select"
+            onChange={(e) => api.post("/preview-role", { role: e.target.value }).then(() => window.location.reload())}>
+            {me.view_as_roles.map((r) => <option key={r.role} value={r.role}>{r.label}{r.role === "trainer" ? " (Henry)" : r.role === "accounts" ? " (Heather)" : ""}</option>)}
+          </select></label>}</div>
       <Section title="Modules">
         <div className="rounded-2xl border divide-y">
           {MODULES.filter((m) => !m.perm || can(me, m.perm)).map((m) => { const I = m.icon; return (

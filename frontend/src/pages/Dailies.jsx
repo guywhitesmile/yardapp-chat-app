@@ -43,7 +43,7 @@ function Cat({ c, defaultOpen }) {
 }
 
 const DONE = { approve: "approved", decline: "declined", query: "queried", defer: "deferred", amend: "amended", resolve_query: "query resolved", reverse: "reversal created" };
-const BY_STATUS = { pending: ["approve", "decline", "query", "defer", "amend"], needs_information: ["approve", "decline", "query", "defer", "amend"],
+const BY_STATUS = { potential: ["approve", "decline", "query", "defer", "amend"], pending: ["approve", "decline", "query", "defer", "amend"], needs_information: ["approve", "decline", "query", "defer", "amend"],
   deferred: ["approve", "decline", "query", "amend"], queried: ["resolve_query", "decline", "amend"], approved: ["amend", "decline"],
   exported: ["reverse"], posted: ["reverse"], reconciled: ["reverse"], transfer_uncertain: ["reverse"] };
 
@@ -60,12 +60,12 @@ export function ChargeRow({ c, reload, rights }) {
       <button className="w-full text-left flex items-start gap-3" onClick={() => setOpen(!open)}>
         <div className="flex-1">
           <p className="text-[15px]"><b>{c.horse_name}</b> — {c.description}</p>
-          <p className="text-xs text-[#6b7280]">Service {c.service_date} · {c.account_name}{c.share && c.share !== "1" ? ` (${Number(c.share) * 100}%)` : ""} · rule {c.rule_id === "no_rule" || !c.rule_version ? "none" : `v${c.rule_version}`} · source {Object.keys(c.source || {})[0] || "—"}</p>
+          <p className="text-xs text-[#6b7280]">Service {c.service_date} · {c.account_name}{c.share && c.share !== "1" ? ` (${Number(c.share) * 100}%)` : ""} · rule {c.rule_id === "no_rule" || !c.rule_version ? "none" : `v${c.rule_version}`} · {c.from_chat || c.source?.message_id ? "from chat" : c.source?.invoice_id ? "from invoice" : "from yard record"}</p>
           {c.note && <p className="text-xs text-[#92400e]">{c.note}</p>}
         </div>
         <div className="flex flex-col items-end gap-1">
           <span className="font-bold tnum" data-testid="charge-amount">{"amount" in c ? eur(c.amount) : "—"}</span>
-          <Badge status={c.status} />{c.dup_status && c.dup_status !== "ready" && <Badge status={c.dup_status} />}
+          <Badge status={c.status} tone={c.status === "potential" ? "amber" : undefined}>{c.status === "potential" ? "to check" : undefined}</Badge>{c.dup_status && c.dup_status !== "ready" && <Badge status={c.dup_status} />}
           {c.changed_since_review && <span className="text-[10px] font-bold text-[#d97706]">changed</span>}
         </div>
       </button>
@@ -101,6 +101,11 @@ function AccountsSection({ acc, reload }) {
         <ChevronRight className={`h-5 w-5 transition-transform ${open ? "rotate-90 text-white" : "text-[#9ca3af]"}`} />
       </CollapsibleTrigger>
       <CollapsibleContent className="px-4 pb-3">
+        {acc.from_chats?.length > 0 && <div className="mt-2 mb-3 rounded-xl border-2 border-[#0a3b1e]/20 bg-[#f2f8f4] px-3 pt-2" data-testid="accounts-from-chats">
+          <p className="text-sm font-bold text-[#0a3b1e]">Flagged from chats — to check ({acc.from_chats.length})</p>
+          <p className="text-[11px] text-[#6b7280]">Possible owner charges picked up in the chats. Nothing goes to Yardman until it is approved.</p>
+          {acc.from_chats.map((c) => <ChargeRow key={c.id} c={c} reload={reload} rights={mine} />)}</div>}
+        <p className="text-xs font-bold uppercase text-[#6b7280] mt-2">Charges for this day</p>
         {acc.rows.length ? acc.rows.map((c) => <ChargeRow key={c.id} c={c} reload={reload} rights={mine} />) : <p className="text-sm text-[#6b7280] py-2">No charges with this service date.</p>}
         <button className="mt-3 text-sm font-semibold text-[#146c36]" onClick={() => setOutOpen(!outOpen)} data-testid="outstanding-queue-toggle">
           {outOpen ? "Hide" : "Show"} all outstanding across dates ({acc.all_outstanding_count})</button>
