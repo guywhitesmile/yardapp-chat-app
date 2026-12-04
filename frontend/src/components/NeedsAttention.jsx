@@ -42,7 +42,7 @@ export function Reply({ x, reload }) {
   };
   return (
     <div className="flex items-end gap-2 mt-2">
-      <textarea rows={Math.min(4, Math.max(1, Math.ceil(text.length / 32)))} value={text} onChange={(e) => setText(e.target.value)} placeholder="Just reply as you would in the chat…"
+      <textarea rows={Math.min(4, Math.max(1, Math.ceil(text.length / 32)))} value={text} onChange={(e) => setText(e.target.value)} placeholder="Reply…"
         className="flex-1 min-w-0 resize-none rounded-2xl border border-[#d1d5db] px-3 py-2 text-sm" data-testid={`attention-reply-input-${x.proposal.id}-${it.idx}`} />
       <button type="button" onClick={voice.on ? voice.stop : voice.start} aria-label={voice.on ? "Stop recording" : "Reply by voice"}
         className={`h-9 w-9 shrink-0 grid place-items-center rounded-full ${voice.on ? "bg-[#dc2626] text-white" : "bg-[#f3f4f6] text-[#0a3b1e]"}`}

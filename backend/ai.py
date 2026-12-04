@@ -185,7 +185,7 @@ async def process_message(member: dict, msg: dict, force: bool = False):
                 continue
             v = await validate_item(member, i, it, text, idx, staff, open_tasks)
             same = next((a for a in answered if _same_as_answered(v, it, a)), None)
-            if same and v["type"] in ("treatment_instruction", "administration"):
+            if same and v["type"] in ("treatment_instruction", "administration") and not _restates_answer(it, same[3]):
                 v["questions"] = [f"Is this a new instruction, or the same one as earlier (“{same[2]}”)?"] + (v.get("questions") or [])
                 v["flags"] = v["flags"] + ["possible repeat of an earlier instruction"]
                 v["possible_repeat_of"] = same[2]
@@ -390,6 +390,16 @@ def _same_as_answered(v: dict, raw: dict, a: tuple) -> bool:
             return False
         return True
     return bool(raw.get("answer_only")) or not raw.get("title") or (raw.get("title") or "").lower() in (orig.get("title") or "").lower()
+
+
+def _restates_answer(raw: dict, orig: dict) -> bool:
+    """A medication item that only carries the answered details (no new dose, frequency or duration) is the answer itself."""
+    for f in ("dose", "frequency", "duration", "end_date"):
+        if raw.get(f) and orig.get(f) and str(raw[f]).strip().lower() != str(orig[f]).strip().lower():
+            return False
+        if raw.get(f) and not orig.get(f) and f in ("dose",):
+            return False
+    return True
 
 
 async def _plausible_answer(msg: dict, text: str, p: dict, it: dict) -> bool:

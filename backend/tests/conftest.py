@@ -151,11 +151,15 @@ def _revoke_test_sessions():
 
 
 def _drop_orphan_operations():
-    """Operations whose every linked record was removed by test cleanup (test-created only; real data has its records)."""
-    for o in DB.operations.find({}, {"_id": 0, "id": 1, "links": 1}):
+    """Test-created operations only: every linked record removed by test cleanup, or only TEST_ horses; plus their journal entries."""
+    for o in DB.operations.find({}, {"_id": 0, "id": 1, "links": 1, "horse_ids": 1}):
         recs = [ln for ln in o.get("links") or [] if ln["collection"] not in ("charge_candidates", "invoice_lines", "administrations")]
-        if recs and not any(DB[ln["collection"]].find_one({"id": ln["id"]}, {"_id": 1}) for ln in recs):
+        test_only = o.get("horse_ids") and all(str(h).startswith("TEST_") for h in o["horse_ids"])
+        if test_only or (recs and not any(DB[ln["collection"]].find_one({"id": ln["id"]}, {"_id": 1}) for ln in recs)):
             DB.operations.delete_one({"id": o["id"]})
+    for j in DB.write_journal.find({"at": {"$gte": _SESSION_T0[0]}}, {"_id": 0, "id": 1, "collection": 1, "record_id": 1}):
+        if not DB[j["collection"]].find_one({"id": j["record_id"]}, {"_id": 1}):
+            DB.write_journal.delete_one({"id": j["id"]})
 
 
 def pytest_sessionfinish(session, exitstatus):

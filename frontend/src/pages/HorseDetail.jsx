@@ -58,7 +58,8 @@ export default function HorseDetail() {
   const { data: ops } = useFetch(`/operations?horse_id=${id}`, [id]);
   if (loading && !h) return <Spinner />;
   if (!h) return <ErrorNote error={error} />;
-  const all = [...(ops || [])].sort((a, b) => ((b.occurred_at || b.occurred_date || b.reported_at || "") > (a.occurred_at || a.occurred_date || a.reported_at || "") ? 1 : -1));
+  const key = (o) => `${o.occurred_at || o.occurred_date || ""}|${(o.history || []).slice(-1)[0]?.at || o.reported_at || ""}`;
+  const all = [...(ops || [])].sort((a, b) => key(b).localeCompare(key(a)));
   return (
     <Page testid="horse-detail">
       <Back label="Horses" />

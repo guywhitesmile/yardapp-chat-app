@@ -575,11 +575,12 @@ async def accounts_daily(date: str, member: dict = Depends(require_perm("account
     """Henry's simple view: the same charge records and the same bucket rules as the Dailies summary, so totals always agree."""
     from accounts import decorate, OUTSTANDING
     from datetime import timedelta
-    from core import now_dt
     s = await accounts_summary(member, date, with_rows=True)
     ids = s.pop("ids")
     allowed = await allowed_horse_ids(member)
-    rq = {"status": {"$nin": OUTSTANDING}, "updated_at": {"$gte": (now_dt() - timedelta(days=7)).isoformat()}}
+    from datetime import date as _d
+    start = (_d.fromisoformat(date) - timedelta(days=6)).isoformat()
+    rq = {"status": {"$nin": OUTSTANDING}, "service_date": {"$gte": start, "$lte": date}}
     if allowed is not None:
         rq["horse_id"] = {"$in": list(allowed)}
     reviewed = await find_all("charge_candidates", rq, sort=[("updated_at", -1)], limit=50)

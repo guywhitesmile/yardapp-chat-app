@@ -78,7 +78,7 @@ export function OpSheet({ id, onClose }) {
           <Sec>Messages</Sec>
           {o.evidence.length ? o.evidence.filter((e, i, a) => e.hidden || a.findIndex((x) => x.message_id === e.message_id) === i).map((e, i) => <Bubble key={i} who={e.hidden ? "From a group you're not in" : `${e.who || "Someone"} · ${e.where || ""} · ${fmtDT(e.at)}`}>{e.hidden ? "Message hidden" : e.text}</Bubble>)
             : <p className="text-[14px] text-[#6B7280]">Recorded directly, not from a chat message.</p>}
-          {o.charges?.length > 0 && <><Sec>Charges</Sec>{o.charges.map((c) => <Link key={c.id} to={`/dailies/charges/${c.id}`} className="block py-2 text-[15px] border-b border-[#ECEEF0]">{c.description} · {c.amount ? `€${c.amount}` : "amount unknown"} · {c.status}</Link>)}</>}
+          {o.charges?.length > 0 && <><Sec>Charges</Sec>{o.charges.map((c) => <Link key={c.id} to={`/dailies/charges/${c.id}`} className="block py-2 text-[15px] border-b border-[#ECEEF0]">{c.description} · {c.amount ? `€${c.amount}` : "amount unknown"} · {(c.status || "").replaceAll("_", " ")}</Link>)}</>}
           <Sec>History</Sec>
           {o.history.map((h, i) => <p key={i} className="text-[13px] text-[#374151] py-1" data-testid="op-history-row">{fmtDT(h.at)} · {h.correction ? "Corrected" : h.merge ? "Combined with a duplicate record" : STATE_LABEL[h.state] || h.state}{h.who ? ` · ${h.who}` : ""}</p>)}
         </div>}

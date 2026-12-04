@@ -199,8 +199,10 @@ async def attention(member: dict = Depends(active_member)):
             elif it["status"] == "needs_verification" and has_perm(member, PERM_FOR.get(it["type"], "treat.authorise")) and allowed_r:
                 out.append({"kind": "verify_proposal", "proposal": {**p, "items": [it]}, "reason": it.get("attention_reason"), "plain": {**plain(p, it), "for": route}})
     pus = await users_by_id({x["proposal"]["author_id"] for x in out})
+    mt = {m["id"]: m.get("created_at") for m in await find_all("messages", {"id": {"$in": [x["proposal"]["message_id"] for x in out]}}, proj={"_id": 0, "id": 1, "created_at": 1})}
     for x in out:
         x["plain"]["author"] = pus.get(x["proposal"]["author_id"], {}).get("name")
+        x["plain"]["at"] = mt.get(x["proposal"]["message_id"]) or x["plain"]["at"]
     if has_perm(member, "treat.authorise"):
         acts = await find_all("plans", {"subtype": "activity", "needs_verification": True, "status": "reported_completed"}, sort=[("completed_at", -1)], limit=50)
         acts += [a for a in await find_all("plans", {"subtype": "activity", "category": {"$in": list(MEDICAL)}, "status": {"$in": list(PLANNED)}}, limit=100)

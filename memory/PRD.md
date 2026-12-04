@@ -85,6 +85,22 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - Suite: 101 passed / 3 failed / 27 skipped (2 known replay-date failures, B1; 1 AI-flaky reschedule test that passed on rerun)
 - Wireframes for approval: /wireframes/consolidation-v2.html (frontend/public, fictional data)
 
+## Phase 3 + architecture corrections (2026-12-04), details in memory/PHASE3_REPORT.md
+- V3 screens built: Dailies (Accounts card pinned at the top, summaries built from records, exceptions, as-of view for past days), category pages with an evidence sheet, Henry's Accounts (Today / Earlier / Held / Reviewed, totals that add up), charge detail, horse profile with cards that appear only when there is data, and conversational Needs Attention (correct medication wording). "Already in Yardman" is in Heather's module.
+- Ledger corrections:
+  - write journal plus recover() at startup and via `POST /api/admin/recover`;
+  - a charge is ready only after its link is confirmed and the required fields are present;
+  - merge decides status per horse from the order of evidence and keeps any disagreement as a conflict;
+  - corrections update the linked records and charges;
+  - permission filter is always AND-ed in, and other horses, messages and money are hidden;
+  - historical `state_on_day`.
+- Ask: several horses per question, no silent widening of searches, invoice and Yardman reference lookups, true totals, medication stages kept separate, date ranges, `as_of`.
+- AI: every message is always analysed in full; a deterministic guard stops a message about other horses answering an open question; medication is never dropped (a possible repeat is flagged instead); rule for bare hours (8–11 morning, 1–6 afternoon).
+- New endpoints: `/api/operations/{id}`, `/api/accounts/daily`, `/api/admin/recover`. `ledger.dailies2` now includes summaries, exceptions and accounts buckets.
+- Tests: 7 full runs; the last 2 had 141 passed, 0 failed, 25 skipped. New suite: `tests/test_phase3_corrections.py`. Tests and replay still share one preview database (separate test database is in Phase 4).
+- Fictional day re-replayed (batch 11c33423). Audit ZIP v3 is available through a signed link that expires after 24h.
+- Next (needs approval): Phase 4 (processing queue, outbox, database validation, separate test and replay databases), then Phase 5 (clarification v2, cross-group linking, AI model tiers with measured costs, permission review).
+
 ## Phase 0 + Phase 1/2 (2026-12-04), details in memory/PHASE1_2_REPORT.md
 - Phase 0 security work: the public audit ZIP and the local package are deleted; demo sessions revoked; scripts guarded (--yes --confirm-db); real replay blocked until the security checkpoint; CORS narrowed; Knockeen Accidents excluded from AI; scripts/backup_db.py added (drill passed; backups are manual).
 - Phase 1: `operations` ledger (backend/ledger.py) is the single source of current status. Specialist records keep the detail. Covers per-horse outcomes, multiple charge lines, correct/merge endpoints, separate occurrence/reported/processed times, an integrity endpoint, and an idempotent migration (scripts/migrate_ledger.py).

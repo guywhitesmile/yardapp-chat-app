@@ -60,7 +60,7 @@ export function ChargeRow({ c, reload, rights, canManage }) {
           <input className={inputCls} placeholder="Reason (required to decline, query or defer)" value={reason} onChange={(e) => setReason(e.target.value)} data-testid="charge-reason-input" />
           {rights.includes("amend") && <input className={inputCls} placeholder="Amended amount €" value={amount} onChange={(e) => setAmount(e.target.value)} data-testid="charge-amount-input" />}
           <div className="flex flex-wrap gap-2">
-            {(BY_STATUS[c.status] || []).filter((a) => rights.includes(a)).map((a) => (
+            {(BY_STATUS[c.status] || []).filter((a) => rights.includes(a) && !(a === "approve" && (c.amount === null || c.amount === undefined || c.ready === false))).map((a) => (
               <Btn key={a} variant={a === "approve" ? "primary" : a === "decline" ? "danger" : "ghost"} onClick={() => act(a)} data-testid={`charge-${a}-btn`}>{a.replace("_", " ")}</Btn>
             ))}
           </div>

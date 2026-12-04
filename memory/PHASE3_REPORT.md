@@ -52,8 +52,22 @@ Farrier work on Knockeen Lantern from the fictional replay day (2 Dec), operatio
 All five read the same operation record and the same charge record (screenshots are in the package).
 
 ## 4. Test results
-- Full suite runs: see `testing/suite_phase3_run*.log`.
-- Results by run: [see summary table in the chat report].
+- Seven full-suite runs today (166 tests each: 141 run + 25 skipped):
+
+| Run | When | Passed | Failed | Failures |
+|---|---|---|---|---|
+| 1 | after the Phase 3 changes | 140 | 0 | — |
+| 2 | " | 139 | 1 | AI: medication item lost (iter5 `test_medication_not_auto`) |
+| 3 | " (code reloaded mid-run) | 138 | 2 | AI: medication item lost; same root cause in `test_message_about_other_horse_does_not_answer` |
+| 4 | after the first fix | 140 | 1 | AI: the fix created a duplicate attention item for a plain answer (iter6 `test_06`) |
+| 5 | " | 139 | 2 | iter6 `test_06` (same); one AI result not back within 150 s under load ("no proposal") |
+| 6 | after the final fix | 141 | 0 | — |
+| 7 | " | 141 | 0 | — |
+
+- Root cause of the run 2–5 failures: an open bute question for the same horse in the same group (posted by another test running in parallel) was matched as the "answer", and the new instruction was dropped. Final fix: medication is never dropped. It is only treated as the same record when it adds no new dose, frequency or duration. Otherwise it is kept, with the question "Is this a new instruction, or the same one as earlier?".
+- **Deterministic tests: 0 failures in all 7 runs.**
+- **AI-dependent tests (those that post chat messages and wait for the AI):** 0 failures in the last 2 runs. One timeout under load remains a latency risk until the Phase 4 queue (retries) is built.
+- **Not yet done:** AI accuracy measured against independently labelled messages.
 - **Deterministic tests and AI-dependent tests are counted separately.** AI-dependent tests are those that post a chat message and wait for the AI. Every failure of an AI-dependent test is treated as a product reliability issue.
 - **Skipped tests:**
   - 9 because tasks are disabled (by design).
