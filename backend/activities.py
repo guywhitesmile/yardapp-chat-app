@@ -17,6 +17,9 @@ KEYWORDS = (("vet", r"\bvet|scan|scope|x-?ray|ultrasound|physio|chiro|dentist|te
             ("movements", r"\bbox(ed)?\b|lorry|travel|arriv|depart|move[ds]? to|ship"), ("feed", r"feed|supplement|hay|oats|electrolyte"),
             ("exercise", r"trot|canter|gallop|easy day|walk|lunge|swim|school|work|lead|exercise|hack|horse ?walker"))
 MEDICAL = ("vet", "treatments")
+# Who answers which clarifications (configurable via config key `clarification_routing`); entries are roles, permissions or "author".
+ROUTING_DEFAULT = {"medication": ["treat.authorise", "vet"], "accounts": ["accounts.manage"], "general": ["author", "barn_manager", "admin"],
+                   "trainer_only": ["trainer"]}
 
 
 def category_for(it: dict) -> str:
@@ -44,7 +47,7 @@ def when_fields(local: str | None) -> dict:
 def effective_status(a: dict, as_of: str | None = None) -> str:
     """as_of = local day being viewed (historical Dailies show the status as it stood that day)."""
     if as_of and a.get("history"):
-        hist = [h for h in a["history"] if h.get("status") and local_date(h.get("at")) <= as_of]
+        hist = [h for h in a["history"] if h.get("status") and local_date((h.get("source") or {}).get("at") or h.get("at")) <= as_of]
         if hist:
             a = {**a, "status": hist[-1]["status"]}
     if a["status"] in PLANNED:
@@ -79,17 +82,22 @@ async def _event(member, a, summary, status, at=None):
 async def create_activity(member, it: dict, hids: list, source: dict, completed: bool = False) -> dict:
     w = when_fields(it.get("due_local"))
     ref_at = source.get("at") or now_iso()
-    occurred = local_to_utc(it["occurred_local"]) if completed and it.get("occurred_local") and len(it["occurred_local"]) > 10 else (ref_at if completed else None)
+    ol = it.get("occurred_local") or ""
+    occurred = local_to_utc(ol) if completed and len(ol) > 10 else (ref_at if completed and not ol else None)
+    occ_date = (ol[:10] or local_date(occurred)) if completed and (ol or occurred) else None
+    precision = (it.get("occurred_precision") or ("time" if len(ol) > 10 else "date" if ol else "reported")) if completed else None
     cat = category_for(it)
     a = {"id": uid(), "kind": "plans", "subtype": "activity", "origin_type": it.get("type"), "category": cat, "horse_ids": hids,
          "horse_id": hids[0] if hids else None, "text": it.get("title") or it.get("notes"), "notes": it.get("notes"),
-         "status": "reported_completed" if completed else "planned", "completed_at": occurred, **w,
+         "status": "reported_completed" if completed else "planned", "completed_at": occurred, "occurred_date": occ_date, "occurred_precision": precision, **w,
          "verification": "source_reported", "needs_verification": bool(completed and cat in MEDICAL), "why": it.get("why"),
          "confidence": it.get("confidence"), "source": {**source, "author_id": member["user_id"], "at": ref_at},
-         "occurred_at": now_iso(), "created_at": now_iso(), "updated_at": now_iso(), "created_by": member["user_id"], "version": 1,
-         "day_keys": _day_keys(w["planned_date"], local_date(occurred) if occurred else None, local_date(ref_at)),
+         "occurred_at": occurred or ref_at, "created_at": now_iso(), "updated_at": now_iso(), "created_by": member["user_id"], "version": 1,
+         "day_keys": _day_keys(w["planned_date"], occ_date, local_date(ref_at)),
          "history": [{"at": ref_at, "by": member["user_id"], "status": "reported_completed" if completed else "planned", "source": source}]}
     await db.plans.insert_one(a)
+    import ledger
+    await ledger.sync(member["user_id"], "plans", a, a["source"])
     await _event(member, a, ("Reported done: " if completed else "Planned: ") + (a["text"] or cat) + (f" ({view(a)['when_label']})" if w["planned_date"] else ""),
                  a["status"], at=occurred or ref_at)
     return a
@@ -109,14 +117,19 @@ async def change_activity(member, aid: str, action: str, it: dict, source: dict)
         ch["day_keys"] = _day_keys(*(a.get("day_keys") or []), ch["planned_date"])
         summary = f"Rescheduled: {a['text']} → {local_fmt(ch['planned_for']) if ch['time_specified'] else ch['planned_date'] or 'unspecified'}"
     elif action == "complete":
-        occ = local_to_utc(it["occurred_local"]) if it.get("occurred_local") and len(it["occurred_local"]) > 10 else (source.get("at") or now_iso())
-        ch.update({"status": "reported_completed", "completed_at": occ, "needs_verification": a.get("category") in MEDICAL,
-                   "completion_source": {**source, "author_id": member["user_id"], "at": source.get("at") or now_iso()}, "day_keys": _day_keys(*(a.get("day_keys") or []), local_date(occ))})
+        ol = it.get("occurred_local") or ""
+        occ = local_to_utc(ol) if len(ol) > 10 else (source.get("at") or now_iso())
+        ch.update({"status": "reported_completed", "completed_at": occ if len(ol) > 10 or not ol else None, "needs_verification": a.get("category") in MEDICAL,
+                   "occurred_date": ol[:10] or local_date(occ), "occurred_precision": it.get("occurred_precision") or ("time" if len(ol) > 10 else "date" if ol else "reported"),
+                   "completion_source": {**source, "author_id": member["user_id"], "at": source.get("at") or now_iso()}, "day_keys": _day_keys(*(a.get("day_keys") or []), ol[:10] or local_date(occ))})
         summary = f"Reported done: {a['text']}" + (f" — {it.get('title')}" if it.get("title") and it["title"] != a["text"] else "")
     await db.plans.update_one({"id": aid}, {"$set": ch, "$inc": {"version": 1},
                                             "$push": {"history": {"at": source.get("at") or now_iso(), "by": member["user_id"], "status": ch.get("status"),
                                                                   "change": {k: v for k, v in ch.items() if k not in ("updated_at", "day_keys")}, "source": source}}})
     a = await db.plans.find_one({"id": aid}, {"_id": 0})
+    import ledger
+    await ledger.sync(member["user_id"], "plans", a, {**source, "author_id": source.get("author_id") or member["user_id"]},
+                      role={"cancel": "cancellation", "reschedule": "reschedule", "complete": "completion"}[action])
     await _event(member, a, summary, a["status"], at=source.get("at"))
     return a
 
@@ -140,6 +153,8 @@ async def verify(aid: str, member: dict = Depends(active_member)):
           "needs_verification": False, "updated_at": now_iso()}
     await db.plans.update_one({"id": aid}, {"$set": ch, "$inc": {"version": 1}, "$push": {"history": {"at": now_iso(), "by": member["user_id"], "status": "verified_completed"}}})
     await _event(member, {**a, **ch}, f"Verified: {a['text']}", "verified_completed")
+    import ledger
+    await ledger.sync(member["user_id"], "plans", {**a, **ch}, {"at": now_iso(), "author_id": member["user_id"]}, role="verification")
     await audit(member["user_id"], "activity.verify", "plans", aid, {})
     return view({**a, **ch})
 
@@ -159,6 +174,8 @@ def plain(p: dict, it: dict) -> dict:
 async def attention(member: dict = Depends(active_member)):
     """Only genuinely unresolved items: clarifications, verifications, unconfirmed vet work."""
     from ai import PERM_FOR
+    from core import get_config
+    routing = await get_config("clarification_routing", ROUTING_DEFAULT)
     since = (now_dt() - timedelta(days=14)).isoformat()
     out = []
     my_ch = [m["channel_id"] async for m in db.memberships.find({"user_id": member["user_id"]}, {"channel_id": 1})]
@@ -166,10 +183,13 @@ async def attention(member: dict = Depends(active_member)):
                             sort=[("created_at", -1)], limit=100):
         mine = p["author_id"] == member["user_id"]
         for it in p["items"]:
-            if it["status"] == "needs_clarification" and (mine or has_perm(member, "tasks.manage_all")):
-                out.append({"kind": "clarify", "proposal": {**p, "items": [it]}, "reason": it.get("attention_reason"), "plain": plain(p, it)})
-            elif it["status"] == "needs_verification" and has_perm(member, PERM_FOR.get(it["type"], "treat.authorise")):
-                out.append({"kind": "verify_proposal", "proposal": {**p, "items": [it]}, "reason": it.get("attention_reason"), "plain": plain(p, it)})
+            route = "medication" if it["type"] in ("treatment_instruction", "administration") or it.get("category") in MEDICAL else "general"
+            who = routing.get(route) or []
+            allowed_r = (mine and "author" in who) or member["role"] in who or any(has_perm(member, w) for w in who if "." in w)
+            if it["status"] == "needs_clarification" and allowed_r:
+                out.append({"kind": "clarify", "proposal": {**p, "items": [it]}, "reason": it.get("attention_reason"), "plain": {**plain(p, it), "for": route}})
+            elif it["status"] == "needs_verification" and has_perm(member, PERM_FOR.get(it["type"], "treat.authorise")) and allowed_r:
+                out.append({"kind": "verify_proposal", "proposal": {**p, "items": [it]}, "reason": it.get("attention_reason"), "plain": {**plain(p, it), "for": route}})
     pus = await users_by_id({x["proposal"]["author_id"] for x in out})
     for x in out:
         x["plain"]["author"] = pus.get(x["proposal"]["author_id"], {}).get("name")

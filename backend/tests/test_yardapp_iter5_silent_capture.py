@@ -165,10 +165,10 @@ class TestAsk:
         lines = r.json()["lines"]
         txt = " ".join(lines)
         print("ASK", "\n".join(lines)[:2500])
-        if txt.startswith("Nothing recorded"):
+        if txt.startswith("I can't find a record"):
             return
-        assert "PLANNED" in txt or "REPORTED DONE" in txt or "VERIFIED" in txt or "CANCELLED" in txt or "UNKNOWN" in txt
-        assert "source:" in txt
+        assert any(w in txt for w in ("planned", "reported by staff", "verified", "cancelled", "nobody has reported", "observed"))
+        assert r.json().get("evidence"), "answers must carry source evidence"
         assert "task" not in txt.lower()
 
 

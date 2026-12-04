@@ -85,8 +85,16 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - Suite: 101 passed / 3 failed / 27 skipped (2 known replay-date failures, B1; 1 AI-flaky reschedule test that passed on rerun)
 - Wireframes for approval: /wireframes/consolidation-v2.html (frontend/public, fictional data)
 
-## Audit package 2026-12-04 (no app code changed)
-- Built /app/audit_package/YardApp_Audit_2026-12-04(.zip), with a copy served at /audit/YardApp_Audit_2026-12-04_d01783aefd20.zip (frontend/public/audit). Contents: source, architecture, feature status, AI docs and prompts, screenshots, testing and known bugs, outstanding work.
+## Phase 0 + Phase 1/2 (2026-12-04), details in memory/PHASE1_2_REPORT.md
+- Phase 0 security work: the public audit ZIP and the local package are deleted; demo sessions revoked; scripts guarded (--yes --confirm-db); real replay blocked until the security checkpoint; CORS narrowed; Knockeen Accidents excluded from AI; scripts/backup_db.py added (drill passed; backups are manual).
+- Phase 1: `operations` ledger (backend/ledger.py) is the single source of current status. Specialist records keep the detail. Covers per-horse outcomes, multiple charge lines, correct/merge endpoints, separate occurrence/reported/processed times, an integrity endpoint, and an idempotent migration (scripts/migrate_ledger.py).
+- Phase 2: Ask rebuilt on the ledger with evidence-based status wording. /api/dailies2 provides ledger-based Dailies data; the visible UI still uses the old Dailies until the Phase 3 design is approved.
+- Accounts: manual "already in Yardman" mark (backend only); invoice matching sends ambiguous matches to the office and never creates charges.
+- Final suite: 116 passed, 3 failed (all AI variability or latency), 27 skipped. Replay-case tests: 19/19 pass after re-replay (batch 109bd318).
+- Audit ZIP v2 is stored privately in object storage and served only through a signed link that expires after 24h. The design proposal is at /wireframes/design-v3.html (awaiting approval).
+
+## Audit package 2026-12-04 (superseded, deleted)
+- The first audit package and its public link have been deleted. Contents: source, architecture, feature status, AI docs and prompts, screenshots, testing and known bugs, outstanding work.
 - Full suite 2026-12-04: 102 passed, 2 failed (replay date stamping on already-replayed data), 27 skipped. Open bugs B1–B14 are listed in the package's 06_testing/TESTING_REPORT.md (notably: Ask ignores service completions; no cross-group linking; scripts/.t holds a stored demo Clerk token; reset script has no environment guard).
 
 ## MOCKED / not live (explicit)

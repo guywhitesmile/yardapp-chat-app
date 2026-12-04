@@ -85,6 +85,7 @@ async def generate_candidates(actor_id: str, service_code: str, horse_id: str, s
                      service_date=service_date, quantity=str(qty), rule_id=rule_id, rule_version=(rule or {}).get("version"),
                      unit_price=(rule or {}).get("unit_price"), vat_rate=(rule or {}).get("vat_rate"), currency="EUR", amount=amount,
                      status=status, note=note, event_ids=[event_id], source=source, received_at=now_iso(), approved_at=None,
+                     op_id=source.get("op_id"), ready=not source.get("op_id"),
                      posted_at=None, history=[{"at": now_iso(), "by": actor_id, "action": "generated", "note": note}])
         try:
             await db.charge_candidates.insert_one(c)
@@ -93,6 +94,8 @@ async def generate_candidates(actor_id: str, service_code: str, horse_id: str, s
             continue
         c.update(await dup_check(c))
         await db.charge_candidates.update_one({"id": c["id"]}, {"$set": {"dup_status": c["dup_status"], "dup_matches": c["dup_matches"]}})
+        import ledger
+        await ledger.attach_charge(actor_id, source.get("op_id"), c)
         await audit(actor_id, "charge.generate", "charge_candidate", c["id"], {"key": key})
         out.append(clean(c))
     if out:
@@ -151,7 +154,7 @@ async def potential_charges(actor_id: str, horse_ids: list, service_code: str, d
                          rule_id=(rule or {}).get("id", "no_rule"), rule_version=(rule or {}).get("version"),
                          unit_price=(rule or {}).get("unit_price"), vat_rate=(rule or {}).get("vat_rate"), currency="EUR", amount=est,
                          status="potential", note=note, event_ids=[], source=source, from_chat=True, received_at=now_iso(),
-                         service_request_id=(request_ids or {}).get(hid),
+                         service_request_id=(request_ids or {}).get(hid), op_id=source.get("op_id"), ready=not source.get("op_id"),
                          approved_at=None, posted_at=None, history=[{"at": now_iso(), "by": actor_id, "action": "flagged_from_chat", "note": note}])
             try:
                 await db.charge_candidates.insert_one(c)
@@ -161,6 +164,8 @@ async def potential_charges(actor_id: str, horse_ids: list, service_code: str, d
                 c.update(await dup_check(c))
                 await db.charge_candidates.update_one({"id": c["id"]}, {"$set": {"dup_status": c["dup_status"], "dup_matches": c["dup_matches"]}})
             await audit(actor_id, "charge.flag_from_chat", "charge_candidate", c["id"], {"key": key})
+            import ledger
+            await ledger.attach_charge(actor_id, source.get("op_id"), c)
             out.append(clean(c))
     if out:
         for u in await find_all("users", {"role": {"$in": ["trainer", "accounts"]}, "active": True}):
@@ -264,10 +269,14 @@ async def decide(member, cid, action, reason="", amount=None, version=None):
     if action in ("decline", "query", "defer") and not reason.strip():
         raise HTTPException(400, "A reason is required")
     ch, hist = {}, {"at": now_iso(), "by": member["user_id"], "action": action, "note": reason}
-    if c["status"] in ("exported", "transfer_pending", "posted", "reconciled", "transfer_uncertain"):
+    if c["status"] in ("exported", "transfer_pending", "posted", "reconciled", "transfer_uncertain", "recorded_in_yardman_manual"):
         if action != "reverse":
-            raise HTTPException(409, "Already exported — use adjustment/reversal, not overwrite")
+            raise HTTPException(409, "Already exported or entered in Yardman — use adjustment/reversal, not overwrite")
     if action == "approve":
+        if c.get("ready") is False:
+            raise HTTPException(409, "This charge isn't fully linked to its activity yet — it can't be approved until processing completes")
+        if c.get("dup_status") == "duplicate_after_merge":
+            raise HTTPException(409, "Duplicate of another charge for the same work — review in Accounts")
         if c.get("amount") is None:
             raise HTTPException(409, "Amount unknown — amend with a confirmed amount first")
         if c.get("dup_status") in ("already_in_yardman", "possible_duplicate") and "duplicate" not in reason.lower():
@@ -317,6 +326,30 @@ async def decide(member, cid, action, reason="", amount=None, version=None):
 @router.post("/accounts/candidates/{cid}/decision")
 async def api_decide(cid: str, body: DecisionIn, member: dict = Depends(require_perm("accounts.decide"))):
     return strip_rates(member, await decide(member, cid, body.action, body.reason, body.amount, body.version))
+
+
+class ManualYmIn(BaseModel):
+    reference: str = ""
+    note: str = ""
+
+
+@router.post("/accounts/candidates/{cid}/already-in-yardman")
+async def mark_in_yardman(cid: str, body: ManualYmIn, member: dict = Depends(require_perm("accounts.manage"))):
+    """Heather reports she already entered this charge in Yardman by hand. Reported, NOT independently reconciled; blocks any transfer."""
+    c = await db.charge_candidates.find_one({"id": cid}, {"_id": 0})
+    if not c:
+        raise HTTPException(404, "Not found")
+    if c["status"] in ("exported", "transfer_pending", "posted", "reconciled", "transfer_uncertain", "rejected", "reversed", "converted"):
+        raise HTTPException(409, f"Can't mark a {c['status']} charge")
+    mark = {"by": member["user_id"], "at": now_iso(), "reference": body.reference.strip() or None, "note": body.note.strip() or None,
+            "verification": "manually_reported_not_reconciled"}
+    await db.charge_candidates.update_one({"id": cid}, {"$set": {"status": "recorded_in_yardman_manual", "yardman_manual": mark, "previous_status": c["status"],
+                                                                 "updated_at": now_iso()}, "$inc": {"version": 1},
+                                                        "$push": {"history": {"at": now_iso(), "by": member["user_id"], "action": "marked_in_yardman_manually",
+                                                                              "note": body.reference or body.note}}})
+    await audit(member["user_id"], "charge.yardman_manual", "charge_candidate", cid, mark)
+    return strip_rates(member, await db.charge_candidates.find_one({"id": cid}, {"_id": 0}))
+
 
 
 @router.post("/accounts/candidates/batch")

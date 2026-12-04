@@ -33,11 +33,13 @@ async def create_service_requests(member, data: dict, source=None) -> list:
         except ValueError:
             raise HTTPException(422, "requested_for must be an ISO date/time")
     out = []
+    import ledger
     for h in data["horse_ids"]:
         r = base_doc(member["user_id"], service=data["service"], horse_id=h, priority=data.get("priority", "normal"), notes=data.get("notes", ""),
                      detail=data.get("detail", ""), provider=data.get("provider", ""), requested_for=data.get("requested_for"),
                      status="requested", appointment_id=None, source=source or {})
         await db.service_requests.insert_one(r)
+        r["op_id"] = await ledger.sync(member["user_id"], "service_requests", r, {**(source or {}), "author_id": (source or {}).get("author_id") or member["user_id"]}, role="request")
         await record_event(member["user_id"], f"service.{data['service']}.requested", [h], (source or {}).get("at") or now_iso(), f"{data['service'].title()} requested {data.get('detail', '')}",
                            ref={"collection": "service_requests", "id": r["id"]}, source=source, status="planned")
         out.append(clean(r))
@@ -45,7 +47,8 @@ async def create_service_requests(member, data: dict, source=None) -> list:
     return out
 
 
-async def complete_service_request(member, rid: str, outcome: str = "", completed_at: str | None = None):
+async def complete_service_request(member, rid: str, outcome: str = "", completed_at: str | None = None, source: dict | None = None,
+                                   occurred_date: str | None = None):
     r = await db.service_requests.find_one({"id": rid}, {"_id": 0})
     if not r:
         raise HTTPException(404, "Not found")
@@ -57,17 +60,23 @@ async def complete_service_request(member, rid: str, outcome: str = "", complete
         parse_dt(completed_at)
     except ValueError:
         raise HTTPException(422, "completed_at must be an ISO date-time")
-    at = completed_at or now_iso()
+    at = completed_at or (source or {}).get("at") or now_iso()
     r = await db.service_requests.find_one_and_update({"id": rid, "status": {"$in": ["requested", "scheduled"]}},
                                                       {"$set": {"status": "completed", "completed_at": at, "outcome": outcome, "completed_by": member["user_id"],
-                                                                "updated_at": now_iso()}, "$inc": {"version": 1}}, projection={"_id": 0}, return_document=True)
+                                                                "occurred_date": occurred_date or local_date(at),
+                                                                "occurred_precision": "time" if completed_at else ("date" if occurred_date else "reported"),
+                                                                "completion_source": source or {}, "updated_at": now_iso()}, "$inc": {"version": 1}}, projection={"_id": 0}, return_document=True)
     if not r:
         return await db.service_requests.find_one({"id": rid}, {"_id": 0})
+    import ledger
+    op_id = await ledger.sync(member["user_id"], "service_requests", r, {**(source or {}), "author_id": (source or {}).get("author_id") or member["user_id"]},
+                              role="completion")
     ev = await record_event(member["user_id"], f"service.{r['service']}.completed", [r["horse_id"]], at,
-                            f"{r['service'].title()} completed" + (f": {outcome}" if outcome else ""), ref={"collection": "service_requests", "id": rid})
+                            f"{r['service'].title()} completed" + (f": {outcome}" if outcome else ""), ref={"collection": "service_requests", "id": rid},
+                            source=source, status="reported_completed")
     # sedation is never inferred: it is a separate authorised medication workflow
-    await generate_candidates(member["user_id"], SERVICE_CODES[r["service"]], r["horse_id"], local_date(at), 1, ev["id"],
-                              {"service_request_id": rid}, description=f"{r['service'].title()}")
+    await generate_candidates(member["user_id"], SERVICE_CODES[r["service"]], r["horse_id"], occurred_date or local_date(at), 1, ev["id"],
+                              {"service_request_id": rid, "op_id": op_id}, description=f"{r['service'].title()}")
     return r
 
 
@@ -97,7 +106,10 @@ async def req_action(rid: str, action: str, body: dict, member: dict = Depends(r
     if action == "cancel":
         if not body.get("reason"):
             raise HTTPException(400, "Reason required")
-        return await update_versioned("service_requests", rid, None, {"status": "cancelled", "cancel_reason": body["reason"]}, member["user_id"])
+        r = await update_versioned("service_requests", rid, None, {"status": "cancelled", "cancel_reason": body["reason"]}, member["user_id"])
+        import ledger
+        await ledger.sync(member["user_id"], "service_requests", r, {"at": now_iso(), "author_id": member["user_id"]}, role="cancellation")
+        return r
     if action == "prioritise":
         return await update_versioned("service_requests", rid, None, {"priority": body.get("priority", "high")}, member["user_id"])
     raise HTTPException(400, "Unknown action")

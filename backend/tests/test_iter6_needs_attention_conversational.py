@@ -10,7 +10,7 @@ import requests
 from conftest import BASE_URL, DB, HID
 
 WORK = DB.channels.find_one({"name": "Work"})["id"]
-HORSE = DB.horses.find_one({"name": "Copper Tide"})["id"]
+HORSE = DB.horses.find_one({"aliases": "Ardmore Flyer"})["id"]  # TEST_ fixture horse — never a replay horse
 TZ = ZoneInfo("Europe/Dublin")
 TODAY = datetime.now(TZ).date()
 MON = TODAY + timedelta(days=(7 - TODAY.weekday()) % 7 or 7)
@@ -71,14 +71,14 @@ def reply(pid, idx, text):
 
 class TestConversationalAttention:
     def test_01_incomplete_med_appears_plain(self):
-        m, p = post("TEST_ Copper Tide to have 2g bute twice a day for 5 days")
+        m, p = post("TEST_ Ardmore Flyer to have 2g bute twice a day for 5 days")
         it = med_item(p)
         assert it["status"] == "needs_clarification", it["status"]
         S["a"] = (p["id"], it["idx"])
         xs = att_for(p["id"])
         assert xs, "not in /api/attention"
         pl = xs[0]["plain"]
-        assert pl["message"].startswith("TEST_ Copper Tide") and pl["horses"] and "Copper" in pl["horses"][0]
+        assert pl["message"].startswith("TEST_ Ardmore Flyer") and pl["horses"] and "Ardmore" in pl["horses"][0]
         assert pl["still_needed"] and pl["summary"]
         blob = " ".join([pl["summary"], *pl["still_needed"]])
         assert not TECH.search(blob), blob
@@ -104,7 +104,7 @@ class TestConversationalAttention:
         assert att_for(pid) == []
 
     def test_04_single_reply_start_and_route(self):
-        m, p = post("TEST_ Copper Tide to have 2g bute twice a day for 5 days")
+        m, p = post("TEST_ Ardmore Flyer to have 2g bute twice a day for 5 days")
         it = med_item(p)
         assert it["status"] == "needs_clarification"
         r = reply(p["id"], it["idx"], "start Monday morning, in his feed")
@@ -120,11 +120,11 @@ class TestConversationalAttention:
         assert A.post(f"{BASE_URL}/api/attention/nonexistent/0/reply", json={"text": "x"}, timeout=30).status_code == 404
 
     def test_06_group_chat_answer_resolves_no_duplicate(self):
-        m, p = post("TEST_ Copper Tide to have 2g bute once a day for 3 days")
+        m, p = post("TEST_ Ardmore Flyer to have 2g bute once a day for 3 days")
         it = med_item(p)
         assert it["status"] == "needs_clarification"
         assert att_for(p["id"])
-        m2, _ = post("TEST_ Copper Tide bute starts tomorrow morning, oral", wait_proposal=False)
+        m2, _ = post("TEST_ Ardmore Flyer bute starts tomorrow morning, oral", wait_proposal=False)
         ok = False
         for _ in range(20):
             time.sleep(3)
@@ -136,7 +136,7 @@ class TestConversationalAttention:
         print("AFTER CHAT", i2["status"], i2.get("conversation"), i2.get("route"), i2.get("start_date"))
         assert ok, "not resolved by group chat answer within 60s"
         assert i2["status"] == "auto_captured", i2["status"]
-        assert i2["conversation"][-1].get("text", "").startswith("TEST_ Copper Tide bute starts")
+        assert i2["conversation"][-1].get("text", "").startswith("TEST_ Ardmore Flyer bute starts")
         assert att_for(p["id"]) == []
         self._check_draft(p["id"], TOM, 3)
         time.sleep(15)  # let any second extraction of the answer message finish

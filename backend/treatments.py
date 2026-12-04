@@ -76,6 +76,8 @@ async def create_instruction(member: dict, data: dict, source: dict | None = Non
     ins = base_doc(member["user_id"], **{**data, "withdrawal_info": wd}, status="draft", source=source or {},
                    missing=missing_fields(data), authorised_by=None)
     await db.treatment_instructions.insert_one(ins)
+    import ledger
+    ins["op_id"] = await ledger.sync(member["user_id"], "treatment_instructions", ins, {**(source or {}), "author_id": (source or {}).get("author_id") or member["user_id"]}, role="instruction")
     await audit(member["user_id"], "treatment.instruction.create", "treatment_instruction", ins["id"])
     await record_event(member["user_id"], "treatment.instructed", [data["horse_id"]], now_iso(),
                        f"Instruction (draft): {data.get('product') or '?'} {data.get('dose') or '?'}{data.get('unit') or ''}",
@@ -123,6 +125,7 @@ async def activate(member: dict, ins_id: str, version: int | None = None) -> dic
             n += 1
         d += timedelta(days=1)
     await audit(member["user_id"], "treatment.activate", "treatment_instruction", ins_id, {"occurrences": n})
+    await _sync_ins(member, ins_id, "activation")
     return {**ins, "occurrences_created": n}
 
 
@@ -175,7 +178,15 @@ async def stop_course(member, ins_id, reason):
         await db.task_transitions.insert_one({"id": uid(), "task_id": o.get("task_id"), "to": "cancelled", "actor": member["user_id"], "at": now_iso(), "reason": f"course stopped: {reason}"})
         await cancel_jobs(o.get("task_id"), "course stopped")
     await audit(member["user_id"], "treatment.stop", "treatment_instruction", ins_id, {"reason": reason, "cancelled": len(future)})
+    await _sync_ins(member, ins_id, "stop")
     return {**ins, "cancelled_occurrences": len(future)}
+
+
+async def _sync_ins(member, ins_id, role):
+    import ledger
+    ins = await db.treatment_instructions.find_one({"id": ins_id}, {"_id": 0})
+    if ins:
+        await ledger.sync(member["user_id"], "treatment_instructions", ins, {"at": now_iso(), "author_id": member["user_id"]}, role=role)
 
 
 class AdminIn(BaseModel):
@@ -223,6 +234,14 @@ async def record_administration(member: dict, occ_id: str, body: AdminIn, source
                                       {"administration_id": occ_id, **(source or {})},
                                       course_key=f"course:{ins['id']}" if ins.get("billing_basis") == "per_course" else None,
                                       description=f"{o['product']} administration")
+    ins = await db.treatment_instructions.find_one({"id": o.get("instruction_id")}, {"_id": 0, "op_id": 1})
+    if ins and ins.get("op_id"):
+        await db.operations.update_one({"id": ins["op_id"]}, {"$addToSet": {"links": {"collection": "administrations", "id": occ_id, "role": "administration"}},
+                                                              "$push": {"history": {"at": body.administered_at or now_iso(), "processed_at": now_iso(), "by": member["user_id"],
+                                                                                    "administration": {"id": occ_id, "status": body.status, "dose": body.actual_dose,
+                                                                                                       "unit": body.unit or o["unit"], "route": body.route}}},
+                                                              "$set": {"updated_at": now_iso()}})
+        await db.administrations.update_one({"id": occ_id}, {"$set": {"op_id": ins["op_id"]}})
     return o2
 
 
@@ -337,6 +356,8 @@ async def add_measurement(member, m: dict, source=None):
     doc = base_doc(member["user_id"], **m, occurred_at=occ, recorder_id=member["user_id"],
                    flag="above yard threshold" if flag else None, source=source or {}, local_date=local_date(occ))
     await db.measurements.insert_one(doc)
+    import ledger
+    await ledger.sync(member["user_id"], "measurements", doc, {**(source or {}), "author_id": (source or {}).get("author_id") or member["user_id"]}, role="reading")
     await record_event(member["user_id"], f"measurement.{m['type']}", [m["horse_id"]], doc["occurred_at"],
                        f"{m['type'].title()} {m['value']}{m['unit']}" + (" — above yard threshold" if flag else ""),
                        ref={"collection": "measurements", "id": doc["id"]}, source=source)

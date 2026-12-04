@@ -6,9 +6,10 @@ import pytest
 import requests
 from conftest import BASE_URL, DB, token
 
-BATCH = "6bd0a7d9-8ed3-4784-a3dc-88f0c4d4b1fd"
 DAY = "2026-12-02"
-REP = "/app/test_reports/replay_2026-12-02_6bd0a7d9"
+_latest = DB.messages.find_one({"replay_batch": {"$ne": None}, "created_at": {"$regex": "^2026-12-0[12]"}}, sort=[("_id", -1)])
+BATCH = (_latest or {}).get("replay_batch") or "none"
+REP = f"/app/test_reports/replay_{DAY}_{BATCH[:8]}"
 H = {h["name"]: h["id"] for h in DB.horses.find({"replay_batch": BATCH}, {"name": 1, "id": 1})}
 pytestmark = pytest.mark.skipif(not H, reason="replay batch 6bd0a7d9 not present")
 
@@ -116,7 +117,7 @@ class TestHorseAndAsk:
         assert r.status_code == 200, r.text
         s = json.dumps(r.json())
         print("ASK", s[:1500])
-        assert "PLANNED" in s and ("REPORTED" in s or "UNKNOWN" in s)
+        assert "planned" in s.lower() and ("reported by staff" in s or "nobody has reported" in s or "cancelled" in s)
         assert "Give Copper Tide two easy days" in s or "easy days" in s
 
 
@@ -127,7 +128,7 @@ class TestRestricted:
         import ai
 
         async def run():
-            m = {"user_id": "wa_pdraigkelly_b320cc", "role": "yard_staff", "barn_ids": []}
+            m = {"user_id": (DB.users.find_one({"whatsapp_name": "Pádraig Kelly", "replay_batch": BATCH}) or {}).get("user_id"), "role": "yard_staff", "barn_ids": []}
             idx = await ai.horse_index(None)
             amb = await ai.resolve_horse("Minella", None, idx)
             v_amb = await ai.validate_item(m, 0, {"type": "observation", "horse_mentions": ["Minella"], "notes": "x"}, "Minella is lame", idx, [], [])
@@ -142,7 +143,7 @@ class TestRestricted:
 
     def test_padraig_message_resolved(self):
         m, p = msg("Knockeen Lantern lost")
-        assert m["author_id"] == "wa_pdraigkelly_b320cc"
+        assert m["author_id"].startswith("wa_pdraigkelly_")
         assert H["Knockeen Lantern"] in json.dumps(p["items"])
 
 

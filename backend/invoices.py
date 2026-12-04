@@ -115,10 +115,18 @@ async def process_invoice(inv_id: str):
             owners = await owners_on(line["horse_id"], line["service_date"])
             if len(owners) > 1:
                 line["suggested_split"] = [{"account_id": o["account_id"], "share": o["share"]} for o in owners]
-            await match_line(line)
+            await match_line(line, data.get("supplier") or "")
         lines.append(line)
     if lines:
         await db.invoice_lines.insert_many([dict(l) for l in lines])
+        for l in lines:
+            if l.get("matched_candidate_id"):
+                await db.charge_candidates.update_one({"id": l["matched_candidate_id"]}, {"$set": {"matched_invoice_line_id": l["id"]},
+                                                                                         "$push": {"history": {"at": now_iso(), "by": "invoice", "action": "invoice_matched", "note": l["id"]}}})
+            if l.get("op_id"):
+                await db.operations.update_one({"id": l["op_id"]}, {"$addToSet": {"links": {"collection": "invoice_lines", "id": l["id"], "role": "invoice"},
+                                                                                  "evidence": {"role": "invoice", "invoice_id": inv_id, "invoice_line_id": l["id"],
+                                                                                               "at": now_iso(), "text": f"{data.get('supplier') or 'Supplier'} invoice line: {l.get('description', '')}"}}})
     for k, s in (("net", sum_net), ("vat", sum_vat), ("gross", sum_gross)):
         if D(data.get(k)) is not None and abs(D(data[k]) - s) > ROUNDING:
             flags.append(f"invoice {k} {data[k]} ≠ sum of lines {money(s)}")
@@ -129,19 +137,33 @@ async def process_invoice(inv_id: str):
         "flags": flags, "line_count": len(lines), "references_invoice": data.get("references_invoice")}})
 
 
-async def match_line(line: dict):
-    """Link to existing confirmed activity / candidate. Never creates a charge."""
-    if not line.get("service_code"):
+async def match_line(line: dict, supplier: str = ""):
+    """Link to existing activity / candidate using date, service, supplier and amount evidence. Never creates a charge;
+    several plausible matches go to the office for review."""
+    if not line.get("service_code") or line.get("classification") in ("yard_overhead", "credit_adjustment"):
         return
     d = date.fromisoformat(line["service_date"])
     lo, hi = (d - timedelta(days=3)).isoformat(), (d + timedelta(days=3)).isoformat()
     cands = await find_all("charge_candidates", {"horse_id": line["horse_id"], "service_code": line["service_code"],
-                                                 "service_date": {"$gte": lo, "$lte": hi}, "status": {"$ne": "rejected"}})
-    if len(cands) == 1:
-        line.update(status="matched_candidate", matched_candidate_id=cands[0]["id"])
+                                                 "service_date": {"$gte": lo, "$lte": hi}, "status": {"$nin": ["rejected", "converted", "reversed"]}})
+
+    def score(c):
+        s = 3 - abs((date.fromisoformat(c["service_date"]) - d).days)
+        if c.get("amount") is not None and line.get("net") is not None and str(c["amount"]) == str(line.get("net")):
+            s += 2
+        if supplier and supplier.lower() in f"{c.get('description', '')} {c.get('provider', '')}".lower():
+            s += 1
+        if c.get("matched_invoice_line_id"):
+            s -= 5
+        return s
+    ranked = sorted(cands, key=score, reverse=True)
+    if ranked and score(ranked[0]) >= 2 and (len(ranked) == 1 or score(ranked[0]) - score(ranked[1]) >= 2):
+        line.update(status="matched_candidate", matched_candidate_id=ranked[0]["id"], match_score=score(ranked[0]))
+        if ranked[0].get("op_id"):
+            line["op_id"] = ranked[0]["op_id"]
         return
-    if len(cands) > 1:
-        line.update(status="ambiguous_match", match_options=[c["id"] for c in cands])
+    if ranked:
+        line.update(status="ambiguous_match", match_options=[c["id"] for c in ranked], review="office")
         return
     svc = {"CLIP": "clipping", "FARR": "farrier", "CHIRO": "chiropractor"}[line["service_code"]]
     evs = await find_all("events", {"horse_ids": line["horse_id"], "type": f"service.{svc}.completed", "local_date": {"$gte": lo, "$lte": hi}})

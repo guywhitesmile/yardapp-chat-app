@@ -93,7 +93,7 @@ async def stand_in(name, roles, batch):
     u = await db.users.find_one({"whatsapp_name": name}, {"_id": 0})
     if u:
         return u
-    role = roles.get(name) or ("trainer" if "henry" in name.lower() else "yard_staff")
+    role = roles.get(name) or "yard_staff"  # roles only from the approved roster file, never inferred from names
     u = {"user_id": f"wa_{re.sub(r'[^a-z0-9]', '', name.lower())[:24]}_{uid()[:6]}", "name": name, "whatsapp_name": name, "role": role,
          "barn_ids": [], "active": True, "demo": False, "stand_in": True, "replay_batch": batch, "created_at": now_iso(), "yard_id": "knockeen"}
     u["id"] = u["user_id"]
@@ -251,6 +251,7 @@ async def cleanup(batch):
                                                                   "observations", "treatment_instructions", "requests", "proposals", "horses")}
     for c in ("messages", "memberships", "users"):
         n[c] = (await db[c].delete_many({"replay_batch": batch})).deleted_count
+    n["operations"] = (await db.operations.delete_many({"evidence.message_id": {"$in": mids}})).deleted_count
     print(n)
 
 
@@ -263,6 +264,8 @@ if __name__ == "__main__":
     ap.add_argument("--score")
     ap.add_argument("--reviewed")
     ap.add_argument("--cleanup")
+    ap.add_argument("--yes", action="store_true")
+    ap.add_argument("--confirm-db")
     a = ap.parse_args()
     from safety import require_preview
     if not a.score:

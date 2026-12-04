@@ -149,9 +149,19 @@ def _revoke_test_sessions():
             pass
 
 
+def _drop_orphan_operations():
+    """Operations whose every linked record was removed by test cleanup (test-created only; real data has its records)."""
+    for o in DB.operations.find({}, {"_id": 0, "id": 1, "links": 1}):
+        recs = [ln for ln in o.get("links") or [] if ln["collection"] not in ("charge_candidates", "invoice_lines", "administrations")]
+        if recs and not any(DB[ln["collection"]].find_one({"id": ln["id"]}, {"_id": 1}) for ln in recs):
+            DB.operations.delete_one({"id": o["id"]})
+
+
 def pytest_sessionfinish(session, exitstatus):
     _cleanup_created()  # every process (xdist workers track their own ids)
     _revoke_test_sessions()
+    if not hasattr(session.config, "workerinput"):
+        _drop_orphan_operations()
     if not hasattr(session.config, "workerinput") and os.environ.get("KEEP_TEST_FIXTURES") != "1":
         _teardown_fixtures()
 

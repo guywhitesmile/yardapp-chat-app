@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core import (db, uid, now_iso, now_dt, TZ, find_all, active_member, has_perm, audit, horse_index, resolve_horse,
-                  local_to_utc, local_fmt, clean, log, users_by_id, record_event, today_local, tasks_enabled, allowed_horse_ids)
+                  local_to_utc, local_fmt, local_date, clean, log, users_by_id, record_event, today_local, tasks_enabled, allowed_horse_ids)
 from storage import get_bytes
 
 router = APIRouter(prefix="/api")
@@ -31,7 +31,7 @@ Return ONLY JSON matching:
    "task_ref": id from OPEN_TASKS or null, "new_due_local": "YYYY-MM-DDTHH:MM" or null,
    "product": str|null, "dose": str|null, "unit": str|null, "route": str|null, "frequency": str|null, "start_date": "YYYY-MM-DD"|null, "end_date": "YYYY-MM-DD"|null,
    "measure_type": "temperature"|"weight"|null, "value": str|null, "value_unit": "C"|"kg"|null,
-   "service": "clipping"|"farrier"|"chiropractor"|null, "occurred_local": "YYYY-MM-DDTHH:MM"|null,
+   "service": "clipping"|"farrier"|"chiropractor"|null, "occurred_local": "YYYY-MM-DDTHH:MM" if the time it happened is stated, "YYYY-MM-DD" if only the day is known ("yesterday", "on Monday"), else null — never invent a time,
    "billable": bool, "charge_hint": short description of what an owner might be charged for, or null,
    "confidence": 0..1, "questions": [targeted clarification questions]}}]}}
 Rules: never invent doses, dates, times, horse names or completion. Leave unknown fields null and add a question.
@@ -84,17 +84,31 @@ def _json(text: str) -> dict:
     return json.loads(m.group(0))
 
 
-async def llm_json(system: str, prompt: str, images_b64: list | None = None, kind: str = "extraction") -> dict:
+async def llm_json(system: str, prompt: str, images_b64: list | None = None, kind: str = "extraction", tier: str = "advanced") -> dict:
+    """Model-independent call: model per tier from config `ai_models` (defaults to the current model until benchmarked);
+    identical requests are served from `ai_cache`; usage logged with estimated tokens."""
+    import hashlib
     from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
-    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=uid(), system_message=system).with_model(*MODEL)
+    from core import get_config
+    models = await get_config("ai_models", {}) or {}
+    model = tuple(models.get(tier) or MODEL)
+    key = hashlib.sha256("\x00".join([model[1], system, prompt, *(hashlib.sha256(b.encode()).hexdigest() for b in images_b64 or [])]).encode()).hexdigest()
+    hit = await db.ai_cache.find_one({"key": key}, {"_id": 0, "data": 1})
+    if hit:
+        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": kind, "ok": True, "model": model[1], "tier": tier, "cache_hit": True})
+        return hit["data"]
+    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=uid(), system_message=system).with_model(*model)
     files = [ImageContent(image_base64=b) for b in (images_b64 or [])]
     try:
         out = await chat.send_message(UserMessage(text=prompt, file_contents=files) if files else UserMessage(text=prompt))
-        data = _json(out if isinstance(out, str) else str(out))
-        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": kind, "ok": True, "model": MODEL[1], "chars": len(prompt)})
+        raw = out if isinstance(out, str) else str(out)
+        data = _json(raw)
+        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": kind, "ok": True, "model": model[1], "tier": tier, "chars": len(prompt),
+                                      "est_input_tokens": (len(system) + len(prompt)) // 4, "est_output_tokens": len(raw) // 4, "images": len(files)})
+        await db.ai_cache.update_one({"key": key}, {"$set": {"key": key, "data": data, "model": model[1], "at": now_iso()}}, upsert=True)
         return data
     except Exception as e:
-        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": kind, "ok": False, "model": MODEL[1], "error": str(e)[:200]})
+        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": kind, "ok": False, "model": model[1], "tier": tier, "error": str(e)[:200]})
         raise
 
 
@@ -110,8 +124,13 @@ async def process_message(member: dict, msg: dict, force: bool = False):
             images.append({"id": aid, "b64": base64.b64encode(await get_bytes(a["path"])).decode()})
     if not text and not images:
         return
-    if not images and QUICK_SKIP.match(text):
-        return
+    if not images and QUICK_SKIP.match(text) and not msg.get("reply_to"):
+        recent = (now_dt() - timedelta(hours=3)).isoformat()
+        live = await db.proposals.find_one({"channel_id": msg.get("channel_id"), "created_at": {"$gte": recent},
+                                            "items.status": {"$in": ["needs_clarification", "needs_verification", "auto_captured", "committed"]}}, {"_id": 1})
+        if not live:
+            await db.messages.update_one({"id": msg["id"]}, {"$set": {"ai_skipped": "chit-chat, no open context"}})
+            return
     if not force and await db.proposals.find_one({"message_id": msg["id"]}):
         return
     answered = []
@@ -210,6 +229,7 @@ async def auto_handle(member, pid: str, msg: dict):
         if st == "auto":
             if it["type"] in ("activity_completed", "service_completed", "observation", "measurement", "administration") and not it.get("occurred_local"):
                 it["occurred_local"] = datetime.fromisoformat(msg["created_at"]).astimezone(TZ).strftime("%Y-%m-%dT%H:%M")
+                it["occurred_precision"] = "reported"
             try:
                 ref = await commit_item(member, it, src)
                 if it["type"] == "service_completed" and ref.get("ids"):
@@ -416,8 +436,11 @@ async def flag_charges(member, it: dict, pid: str, p: dict, ref: dict) -> list:
     req_ids = {}
     if ref.get("collection") == "service_requests":
         req_ids = {r["horse_id"]: r["id"] for r in await find_all("service_requests", {"id": {"$in": ref.get("ids") or []}}, proj={"_id": 0, "id": 1, "horse_id": 1})}
+    coll = ref.get("collection")
+    rid = ref.get("id") or (ref.get("ids") or [None])[0]
+    op_id = ((await db[coll].find_one({"id": rid}, {"_id": 0, "op_id": 1})) or {}).get("op_id") if coll and rid and coll != "events" else None
     return await potential_charges(member["user_id"], hids, code, desc, when,
-                                   {"message_id": p["message_id"], "proposal_id": pid, "channel_id": p["channel_id"]}, f"{pid}|{it['idx']}", req_ids)
+                                   {"message_id": p["message_id"], "proposal_id": pid, "channel_id": p["channel_id"], "op_id": op_id}, f"{pid}|{it['idx']}", req_ids)
 
 
 async def commit_item(member, it: dict, source: dict) -> dict:
@@ -425,6 +448,7 @@ async def commit_item(member, it: dict, source: dict) -> dict:
     from treatments import create_instruction, add_measurement
     from ops import create_service_requests, complete_service_request
     t = it["type"]
+    source = {**source, "item_idx": it.get("idx"), "author_id": source.get("author_id") or member["user_id"]}
     hids = [h["horse_id"] for h in it["horses"] if h.get("horse_id")]
     if len(hids) != len(it["horses"]):
         raise HTTPException(422, "Select every horse before confirming")
@@ -515,20 +539,26 @@ async def commit_item(member, it: dict, source: dict) -> dict:
             req = await db.service_requests.find_one({"horse_id": h, "service": it["service"], "status": {"$in": ["requested", "scheduled"]}}, {"_id": 0})
             if not req:
                 (req,) = await create_service_requests(member, {"service": it["service"], "horse_ids": [h]}, source)
-            await complete_service_request(member, req["id"], it.get("notes", ""), local_to_utc(it["occurred_local"]) if it.get("occurred_local") else None)
+            await complete_service_request(member, req["id"], it.get("notes", ""), local_to_utc(it["occurred_local"]) if it.get("occurred_local") and len(it["occurred_local"]) > 10 else None,
+                                           source=source, occurred_date=(it.get("occurred_local") or "")[:10] or None)
             ids.append(req["id"])
         return {"collection": "service_requests", "ids": ids}
     if t == "administration":
         raise HTTPException(422, "Record administrations against the scheduled occurrence in Treatments (dose, route and time are verified there)")
     kind = {"observation": "observations", "exercise_plan": "plans", "feed_change": "plans", "equipment_request": "requests", "movement": "plans"}.get(t)
     if kind:
-        occurred = local_to_utc(it["occurred_local"]) if it.get("occurred_local") else now_iso()
-        doc = {"id": uid(), "kind": kind, "subtype": t, "horse_id": hids[0] if hids else None, "text": it.get("title") or it.get("notes"),
+        occurred = local_to_utc(it["occurred_local"]) if it.get("occurred_local") and len(it["occurred_local"]) > 10 else (source.get("at") or now_iso())
+        doc = {"id": uid(), "kind": kind, "subtype": t, "horse_id": hids[0] if hids else None, "horse_ids": hids, "text": it.get("title") or it.get("notes"),
                "notes": it.get("notes"), "status": "planned" if kind == "plans" else "open", "occurred_at": occurred, "created_at": now_iso(),
+               "occurred_precision": it.get("occurred_precision") or ("time" if it.get("occurred_local") and len(it["occurred_local"]) > 10 else ("date" if it.get("occurred_local") else "reported")),
+               "occurred_date": (it.get("occurred_local") or "")[:10] or local_date(occurred),
                "created_by": member["user_id"], "version": 1, "source": source, "planned_for": due}
         await db[kind].insert_one(doc)
         await record_event(member["user_id"], f"{kind}.created", hids, occurred, doc["text"] or t, ref={"collection": kind, "id": doc["id"]},
-                           source=source, status="planned" if kind == "plans" else "confirmed")
+                           source=source, status="planned" if kind == "plans" else "observed")
+        if kind in ("observations", "plans"):
+            import ledger
+            await ledger.sync(member["user_id"], kind, doc, source)
         return {"collection": kind, "id": doc["id"]}
     ev = await record_event(member["user_id"], "note", hids, now_iso(), it.get("title") or it.get("notes") or "Note", source=source)
     return {"collection": "events", "id": ev["id"]}
