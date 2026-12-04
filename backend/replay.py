@@ -222,7 +222,9 @@ def selection(start: str, end: str, groups: list) -> dict:
 
 async def estimate(start: str, end: str, groups: list, media: dict) -> dict:
     q = selection(start, end, groups)
-    items = await find_all("replay_items", q, limit=200000, proj={"_id": 0, "text": 1, "attachments": 1, "group": 1, "status": 1})
+    items = await find_all("replay_items", q, limit=200000, proj={"_id": 0, "text": 1, "attachments": 1, "group": 1, "status": 1, "sample": 1})
+    done = sum(1 for i in items if i["status"] != "pending")
+    items = [i for i in items if i["status"] == "pending"]  # cost and counts only for what would actually be replayed
     ai_items = [i for i in items if i["group"] != "Knockeen Accidents"]
     n_text = sum(1 for i in ai_items if i["text"])
     att = [a for i in ai_items for a in i["attachments"] if not a.get("missing")]
@@ -234,10 +236,10 @@ async def estimate(start: str, end: str, groups: list, media: dict) -> dict:
     cost += (n["voice"] * c["voice_avg_min"] * (c["voice_minute"] + c["text"]) if media.get("voice", True) else 0)
     if c.get("per_message"):
         cost = max(cost, c["per_message"] * (n_text + n["photo"] + n["voice"] + n["document"]))
-    return {"messages": len(items), "pending": sum(1 for i in items if i["status"] == "pending"), "excluded_confidential": len(items) - len(ai_items),
+    return {"messages": len(items) + done, "already_replayed": done, "pending": len(items), "excluded_confidential": len(items) - len(ai_items),
             "text_messages": n_text, "attachments": n, "missing_attachments": sum(1 for i in items for a in i["attachments"] if a.get("missing")),
             "videos_not_processed": n["video"], "estimated_cost_usd": round(cost * 1.15, 2), "includes": "text + escalation + vision + voice + documents, +15% retries/Ask",
-            "unit_costs": u, "sample_only": all(i.get("sample") for i in await find_all("replay_items", q, limit=200000, proj={"_id": 0, "sample": 1}))}
+            "unit_costs": u, "sample_only": all(i.get("sample") for i in items)}
 
 
 async def stand_in(who: str) -> dict:

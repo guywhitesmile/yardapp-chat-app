@@ -138,3 +138,13 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Tests: 173 passed, 25 skipped, twice in a row (run9, run10).
 - Next (needs approval): security checkpoint, invoice intelligence, independently labelled benchmark, one-day real replay. Phase 6/7 not started.
 
+## 2026-12-04: Phase 6 + 7 (implemented on fictional data; awaiting review). Full report: memory/PHASE6_7_REPORT.md
+- User choices: security checkpoint "Build the technical parts now"; replay controls "Small admin screen under You".
+- Processing: recovery at any age every 5 min (shown in Admin), attempt tokens on leases, at most 5 attempts, original author identity, horse-aware chronological ordering (same group, plus the same horse across groups within 30 min).
+- Invoice intelligence (`invoices.py`): one intake for uploads, chat attachments, photos, scanned PDFs and email (email not connected). Conservative matching to existing charges; approved or Yardman charges are never altered; duplicates, credits and ambiguity go to Heather.
+- Historical replay (`replay.py`, You → Historical replay): separate `<DB>_replay`, Europe/Dublin DST handling, simulated clock, staged day/week/month/6-month runs with cost approval, pause/resume/retry/reset, fictional sample pack only. Real exports are refused until the checkpoint is signed off.
+- Security (`security.py`): checkpoint card, backup and restore test, nightly backup cron (`.emergent/crons.yml`).
+- Costs: provider-reported tokens recorded. The benchmark has an e2e mode; fictional e2e passed 20/20.
+- Tests: 190 passed, 25 skipped, twice in a row. Frontend iteration_8 passed.
+- MOCKED: Yardman, email inbox. Next: user sign-off of the checkpoint, then a one-day real replay (needs approval).
+

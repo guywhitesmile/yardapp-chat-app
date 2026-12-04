@@ -54,7 +54,8 @@ function Plan({ o, reload }) {
       <div className="flex flex-wrap gap-1.5">{o.groups.map((g) => <label key={g} className="text-xs flex gap-1 items-center"><input type="checkbox" checked={f.groups.includes(g)} onChange={() => tog(g)} />{g}</label>)}</div>
       <div className="flex gap-3">{["photos", "voice", "documents"].map((k) => <label key={k} className="text-xs flex gap-1"><input type="checkbox" checked={f.media[k]} onChange={(e) => setF({ ...f, media: { ...f.media, [k]: e.target.checked } })} data-testid={`media-${k}`} />{k}</label>)}</div>
       <Btn variant="ghost" disabled={!f.start || !f.end} onClick={async () => setEst(await call(() => api.post("/admin/replay/estimate", f)))} data-testid="replay-estimate-btn">Estimate</Btn>
-      {est && <div className="text-xs space-y-0.5" data-testid="replay-estimate">
+      {est && est.pending === 0 && <p className="text-xs text-[#6b7280]" data-testid="replay-estimate-empty">Nothing pending in this range ({est.already_replayed} already replayed). Import exports, or reset to replay again.</p>}
+      {est && est.pending > 0 && <div className="text-xs space-y-0.5" data-testid="replay-estimate">
         <p><b>{est.pending}</b> messages to replay ({est.excluded_confidential} confidential, never sent to AI) · photos {est.attachments.photo} · voice {est.attachments.voice} · documents {est.attachments.document} · videos kept, not interpreted {est.videos_not_processed} · missing files {est.missing_attachments}</p>
         <p>Estimated cost <b>${est.estimated_cost_usd}</b> ({est.includes}). Basis: {Object.values(est.unit_costs.basis).join("; ")}</p>
         <div className="flex gap-2 items-center"><input className={`${inputCls} w-32`} placeholder="Approve $" value={cost} onChange={(e) => setCost(e.target.value)} data-testid="replay-approve-cost-input" />
@@ -84,8 +85,9 @@ function Run({ id, reload }) {
 }
 
 export default function Replay() {
-  const { data: o, reload } = useFetch("/admin/replay");
+  const { data: o, error, reload } = useFetch("/admin/replay");
   const [confirm, setConfirm] = useState("");
+  if (error) return <p className="p-6 text-sm text-[#991b1b]" data-testid="replay-not-allowed">Historical replay is only available to administrators.</p>;
   if (!o) return <Spinner />;
   return (
     <div className="max-w-[900px] mx-auto pb-safe" data-testid="replay-page">

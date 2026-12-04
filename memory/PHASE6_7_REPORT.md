@@ -1,4 +1,4 @@
-# YardApp: Phase 6 + 7 and reliability corrections — implementation report (2026-12-05)
+# YardApp: Phase 6 + 7 and reliability corrections — implementation report (2026-12-04)
 
 Only fictional data was used. No real WhatsApp messages, attachments or records were imported. Nothing was deployed. Yardman and email ingestion are still **MOCKED / not connected**.
 
@@ -8,7 +8,7 @@ Only fictional data was used. No real WhatsApp messages, attachments or records 
 |---|---|---|---|
 | 1 | Preserve product | **KEPT** | Chats, seven groups, four tabs, V3 Dailies/Accounts/charges/horses/Needs Attention are unchanged. New screens are admin-only (You → Historical replay; Admin → health → Message processing). Henry's Dailies view is unchanged apart from invoice evidence on existing charges. |
 | 2a | Missing-job recovery at any age | **DONE+TESTED** | Every message records `job_id`. A recovery scan runs every 5 minutes (`PROCESSING_RECOVERY_S`) with no age limit. It backfills older messages from existing jobs or proposals. Each run is recorded (`processing_recovery_runs`) and shown in Admin. Harness: a message 10 days old with no job gets one; a second scan creates none. |
-| 2b | Chronological processing | **DONE+TESTED** | A job waits while an earlier message in the same group is unfinished, or while any earlier message posted within 30 minutes in another group is unfinished (`PROCESSING_DEPENDENCY_WINDOW_S`). Messages further apart still run in parallel. Harness: same-group order, cross-group waiting inside the window and parallel running outside it. Live AI test: two rapid related messages; the second started only after the first finished. |
+| 2b | Chronological processing | **DONE+TESTED** | Each job records the horses named in it. It waits for an earlier unfinished message in the same group unless both name different horses from different authors (a message naming no horse, like "cancel that", always waits for everything earlier in its group). Across groups it waits for an earlier message within 30 minutes that names the same horse (`PROCESSING_DEPENDENCY_WINDOW_S`). Everything else runs in parallel. Older jobs without a timestamp are still claimed (this stalled the queue once in testing and is fixed). Harness: same-group order, different-horse parallelism, cross-group waiting, legacy jobs. Live AI test: two rapid related messages; the second started only after the first finished. |
 | 2c | Worker leases | **DONE+TESTED** | Each claim issues an attempt token. Finish, retry and failure writes only succeed with the current token, so an expired worker's result is discarded and logged. An expired lease counts as an attempt, and after 5 the job becomes `failed_permanent` ("lease expired repeatedly"). At startup, only jobs held by this host's previous process are requeued; other instances keep their leases. All of this is tested. |
 | 2d | Original reporting identity | **DONE+TESTED** | The posting author's identity and role are stored in a separate `message_identity` record that readers never see. Recovered jobs use it. If it is missing, the job is marked `current_role_fallback (original not recorded)` and counted in Admin rather than substituted silently. Permissions for reading are still checked against current access when each request is made. |
 | 2e | Reprocessing identity | **DONE+TESTED** | The old check ("same type and same horses") was replaced by an item fingerprint: type, exact horse set, distinguishing fields (service, product, dose, route, frequency, dates and times, value) and title words. Each earlier item is consumed only once. Two bute doses at different times stay as two items. |
@@ -45,8 +45,9 @@ Only fictional data was used. No real WhatsApp messages, attachments or records 
   - The replay estimator now uses the measured cost per message once 10 or more exist.
 
 ## Test results
-- **Deterministic:** see `phase67_suite_run1.log` and `run2.log` (full suite, run twice).
-- **AI-dependent:** marked `ai` in the same runs, reported separately in the chat summary. Passing synthetic tests does not show accuracy on real conversations.
+- **Full suite (deterministic + live AI):** 190 passed, 25 skipped, twice in a row (`phase67_suite_run3.log`, `run4.log`). Processing harness 13/13.
+- **Frontend:** testing report `iteration_8.json`: replay screen, checkpoint, processing card, Dailies accounts and trainer gating all passed on a 390 px phone. Its two minor findings (estimate counting already-replayed items; endless loading for non-admins) are fixed and rechecked.
+- AI-dependent tests use live calls. Passing synthetic tests does not show accuracy on real conversations.
 
 ## Security checkpoint (must be completed before any real data)
 Built and checked automatically (You → Historical replay → Security checkpoint):
@@ -95,7 +96,7 @@ Built and checked automatically (You → Historical replay → Security checkpoi
   - Video.
   - HEIC photos.
   - Scanned PDFs on a server without `pdftoppm`.
-- **Ordering:** dependencies across groups are handled by a 30-minute window, not by understanding the content. A late reply hours later in another group runs in parallel; the ledger's retrospective consolidation then links it.
+- **Ordering:** dependencies are judged from horse names and timing, not full understanding. A message referring to a horse only by a nickname not in the register, or a late reply hours later in another group, may run in parallel; the ledger's retrospective consolidation then links it. Within one group, a burst of messages naming no horse is processed one at a time (about 5–10 s each).
 - **Scheduled backups:** the cron runs only after the scheduler picks up `crons.yml`. In production, `mongodump` must exist in the runtime image; this has not been verified.
 - **Billed cost:** not available from the provider; costs are calculated from list prices.
 - **Mobile walkthrough:** screenshots were taken on this build. A real-device session on staff phones is still to do.
