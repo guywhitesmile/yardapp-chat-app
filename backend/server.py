@@ -13,7 +13,7 @@ import os
 
 from core import db, client, log
 from clerk_auth import clerk_router
-import notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs
+import notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs, replay, security
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
@@ -22,7 +22,7 @@ I = lambda *f: IndexModel([(x, ASCENDING) for x in f])
 INDEXES = {
     "users": [U("user_id")], "horses": [U("id"), I("name"), I("barn_id", "status"), U("external_yardman_id", partialFilterExpression={"external_yardman_id": {"$gt": ""}})],
     "channels": [U("id"), U("dm_key", partialFilterExpression={"dm_key": {"$type": "string"}})], "memberships": [U("channel_id", "user_id"), I("user_id")],
-    "messages": [U("id"), I("channel_id", "created_at"), U("author_id", "client_id")], "attachments": [U("id"), I("hash")],
+    "messages": [U("id"), I("channel_id", "created_at"), U("author_id", "client_id"), I("job_id")], "attachments": [U("id"), I("hash")],
     "proposals": [U("message_id"), I("status")], "events": [U("id"), I("horse_ids", "occurred_at"), I("local_date")],
     "tasks": [U("id"), I("assignee_id", "status"), I("due_at"), U("occurrence_key", partialFilterExpression={"occurrence_key": {"$type": "string"}})],
     "task_transitions": [I("task_id")], "jobs": [U("dedupe_key"), I("status", "run_at"), I("payload.task_id")],
@@ -34,7 +34,9 @@ INDEXES = {
     "mailbox_ingestions": [U("message_id")], "staff_assignments": [I("barn_id", "shift")],
     "import_batches": [U("committed_checksum", partialFilterExpression={"committed_checksum": {"$type": "string"}})],
     "operations": [U("id"), I("horse_ids", "occurred_date"), I("group", "occurred_date"), I("needs_review")],
-    "processing_jobs": [U("key"), I("status", "run_at"), I("message_id")], "write_journal": [I("status", "at"), I("collection", "record_id")],
+    "processing_jobs": [U("key"), I("status", "run_at"), I("message_id"), I("status", "msg_at"), I("channel_id", "msg_at")], "message_identity": [U("message_id")],
+    "replay_items": [U("key"), I("status", "occurred_at"), I("local_date", "group"), I("run_id", "status")], "replay_files": [U("hash")],
+    "replay_runs": [I("status")], "processing_recovery_runs": [I("started_at")], "write_journal": [I("status", "at"), I("collection", "record_id")],
     "plans": [U("id")], "observations": [U("id")], "ai_cache": [U("key")],
 }
 DEC = {"bsonType": ["string", "null"], "pattern": r"^-?\d+(\.\d{1,2})?$"}
@@ -106,7 +108,7 @@ async def health():
 
 
 app.include_router(clerk_router)
-for m in (notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs):
+for m in (notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs, replay, security):
     app.include_router(m.router)
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
@@ -126,6 +128,8 @@ async def startup():
         await ensure_validation()
         with suppress(Exception):
             await ledger.recover()
+        if env == "replay":
+            await replay.resume_runs()
         await jobs.run_workers(env, app.state.stop)
     for env in (ENVS if env_switch_allowed() else ["main"]):
         app.state.bg.append(asyncio.create_task(per_env(env)))

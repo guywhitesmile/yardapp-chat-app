@@ -28,6 +28,18 @@ function Health() {
     <p>Dead letters: {data.dead_letters.length}</p><p className="text-xs text-[#6b7280]">{data.backup}</p></Card></Section>);
 }
 
+function Processing() {
+  const { data, reload } = useFetch("/admin/processing");
+  if (!data) return <Spinner />;
+  const last = data.recovery_runs[0];
+  return (<Section title="Message processing" right={<Btn variant="ghost" onClick={reload}>Refresh</Btn>}><Card className="text-sm space-y-1" data-testid="processing-card">
+    <p>{Object.entries(data.counts).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")} · {data.workers} workers</p>
+    <p data-testid="processing-recovery">Missing-job scan every {Math.round(data.recovery_interval_s / 60)} min, any age. Last: {last ? `${fmtDT(last.finished_at)} — ${last.created} created, ${last.remaining} remaining` : "not yet"}</p>
+    {data.identity_fallback_jobs > 0 && <p className="text-[#B45309]">{data.identity_fallback_jobs} job(s) processed with the author's current role (original not recorded)</p>}
+    {data.failed.map((j) => <p key={j.id} className="text-xs text-[#991b1b]" data-testid={`failed-job-${j.id}`}>{fmtDT(j.finished_at)} · {j.error} <button className="underline" onClick={async () => { await api.post(`/admin/processing/${j.id}/retry`); reload(); }}>retry</button></p>)}
+  </Card></Section>);
+}
+
 function Config() {
   const { data, reload } = useFetch("/admin/config");
   const [edit, setEdit] = useState({});
@@ -50,7 +62,7 @@ export default function Admin() {
     <div className="max-w-[900px] mx-auto pb-safe" data-testid="admin-page">
       <PageHeader title="Administration" subtitle="Technical admin rights do not include owner rates or confidential incidents." />
       <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{["users", "health", "config", "audit", "demo"].map((k) => <Btn key={k} variant={tab === k ? "primary" : "ghost"} onClick={() => setTab(k)} data-testid={`admin-tab-${k}`}>{k}</Btn>)}</div>
-      {tab === "users" && <Users />}{tab === "health" && <Health />}{tab === "config" && <Config />}{tab === "audit" && <Audit />}
+      {tab === "users" && <Users />}{tab === "health" && <><Health /><Processing /></>}{tab === "config" && <Config />}{tab === "audit" && <Audit />}
       {tab === "demo" && <Section title="Reset synthetic demo dataset"><Card className="space-y-2"><p className="text-sm">Deletes all operational demo records and recreates the fictional dataset. Your own account is kept.</p>
         <input className={inputCls} placeholder="Type RESET DEMO DATA" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="demo-reset-confirm" />
         <Btn variant="danger" disabled={confirm !== "RESET DEMO DATA"} onClick={async () => { try { await api.post("/admin/demo-reset", { confirm }); toast.success("Demo data reset"); } catch (e) { toast.error(errMsg(e)); } }} data-testid="demo-reset-btn">Reset</Btn></Card></Section>}

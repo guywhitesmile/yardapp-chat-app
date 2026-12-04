@@ -1,0 +1,102 @@
+import { useState } from "react";
+import { toast } from "sonner";
+import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
+import { PageHeader, Spinner, Section, Btn, Card, Badge, inputCls } from "@/components/Shell";
+
+const call = async (fn, ok) => { try { const r = await fn(); if (ok) toast.success(ok); return r.data; } catch (e) { toast.error(errMsg(e)); return null; } };
+
+function Checkpoint() {
+  const { data, reload } = useFetch("/admin/security/checkpoint");
+  const [busy, setBusy] = useState(false);
+  if (!data) return <Spinner />;
+  const backup = async () => { setBusy(true); const b = await call(() => api.post("/admin/security/backup", { env: "replay" }), "Backup stored"); if (b) await call(() => api.post("/admin/security/restore-test", { backup_id: b.id }), "Restore test finished"); setBusy(false); reload(); };
+  return (<Section title="Security checkpoint" right={<Badge status={data.status.passed ? "ready" : "pending"}>{data.status.passed ? `signed off by ${data.status.signed_by}` : "not signed off"}</Badge>}>
+    <Card className="space-y-1.5 text-sm" data-testid="checkpoint-card">
+      {data.automated.map((c) => <p key={c.key} data-testid={`check-${c.key}`}><b className={c.ok ? "text-[#166534]" : "text-[#B45309]"}>{c.ok ? "✓" : "•"}</b> {c.detail}</p>)}
+      <p className="text-xs text-[#6b7280] pt-1">To be confirmed by you: {Object.values(data.manual).join(" · ")}</p>
+      {!data.can_sign_off_here && <p className="text-xs text-[#B45309]" data-testid="checkpoint-preview-note">Sign-off needs a real sign-in. It can't be done through preview auto-login.</p>}
+      <Btn variant="ghost" disabled={busy} onClick={backup} data-testid="backup-now-btn">{busy ? "Backing up…" : "Back up replay data and test the restore"}</Btn>
+    </Card></Section>);
+}
+
+function Setup({ o, reload }) {
+  const [group, setGroup] = useState(o.groups[0]);
+  const [file, setFile] = useState(null);
+  const sampleGroup = (n) => o.groups.find((g) => n.replace(/[^a-z]/gi, "").toLowerCase().includes(g.replace(/[^a-z]/gi, "").toLowerCase())) || "Work";
+  return (<Section title="1 · Reference data and exports">
+    <Card className="space-y-2 text-sm" data-testid="replay-setup-card">
+      <p data-testid="replay-reference-status">Reference pack: {o.reference.approved ? `approved by ${o.reference.approved_by}${o.reference.sample ? " (fictional sample)" : ""} · ${o.reference.horses} horses · ${o.reference.staff} staff` : "not loaded"}</p>
+      <Btn variant="ghost" onClick={async () => { await call(() => api.post("/admin/replay/reference/sample"), "Fictional reference loaded"); reload(); }} data-testid="load-sample-reference-btn">Load fictional sample reference</Btn>
+      <p className="text-xs text-[#6b7280] pt-2">Fictional sample exports:</p>
+      <div className="flex flex-wrap gap-1.5">{o.samples.map((n) => <Btn key={n} variant="ghost" onClick={async () => { const r = await call(() => api.post("/admin/replay/imports/sample", { name: n, group: sampleGroup(n) })); if (r) toast.success(`${r.group}: ${r.added} added, ${r.duplicates_skipped} already imported`); reload(); }} data-testid={`import-sample-${sampleGroup(n).replace(/\W/g, "")}`}>{sampleGroup(n)}</Btn>)}</div>
+      <div className="flex flex-wrap gap-2 items-center pt-2 border-t">
+        <select className={`${inputCls} w-48`} value={group} onChange={(e) => setGroup(e.target.value)} data-testid="import-group-select">{o.groups.map((g) => <option key={g}>{g}</option>)}</select>
+        <input type="file" accept=".zip,.txt" onChange={(e) => setFile(e.target.files[0])} data-testid="import-file-input" />
+        <Btn disabled={!file} onClick={async () => { const fd = new FormData(); fd.append("file", file); fd.append("group", group); await call(() => api.post("/admin/replay/imports", fd), "Export imported"); reload(); }} data-testid="import-upload-btn">Import export</Btn>
+      </div>
+      <p className="text-xs text-[#6b7280]">Uploaded exports count as real data. They're refused until the security checkpoint is signed off.</p>
+      {o.items.length > 0 && <div className="text-xs pt-1" data-testid="replay-items-summary">{o.items.map((i) => <p key={i.group + i.status}>{i.group}: {i.count} {i.status} ({i.first} → {i.last})</p>)}</div>}
+    </Card></Section>);
+}
+
+function Plan({ o, reload }) {
+  const [f, setF] = useState({ start: "", end: "", stage: "day", groups: o.groups, media: { photos: true, voice: true, documents: true } });
+  const [est, setEst] = useState(null);
+  const [cost, setCost] = useState("");
+  const tog = (g) => setF({ ...f, groups: f.groups.includes(g) ? f.groups.filter((x) => x !== g) : [...f.groups, g] });
+  return (<Section title="2 · Choose a period, check the cost, start">
+    <Card className="space-y-2 text-sm" data-testid="replay-plan-card">
+      <div className="flex flex-wrap gap-2">
+        <select className={`${inputCls} w-32`} value={f.stage} onChange={(e) => setF({ ...f, stage: e.target.value })} data-testid="replay-stage-select">{Object.entries(o.stages).map(([k, d]) => <option key={k} value={k}>{k.replace("_", " ")} (≤{d}d)</option>)}</select>
+        <input type="date" className={`${inputCls} w-40`} value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} data-testid="replay-start-input" />
+        <input type="date" className={`${inputCls} w-40`} value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} data-testid="replay-end-input" />
+      </div>
+      <div className="flex flex-wrap gap-1.5">{o.groups.map((g) => <label key={g} className="text-xs flex gap-1 items-center"><input type="checkbox" checked={f.groups.includes(g)} onChange={() => tog(g)} />{g}</label>)}</div>
+      <div className="flex gap-3">{["photos", "voice", "documents"].map((k) => <label key={k} className="text-xs flex gap-1"><input type="checkbox" checked={f.media[k]} onChange={(e) => setF({ ...f, media: { ...f.media, [k]: e.target.checked } })} data-testid={`media-${k}`} />{k}</label>)}</div>
+      <Btn variant="ghost" disabled={!f.start || !f.end} onClick={async () => setEst(await call(() => api.post("/admin/replay/estimate", f)))} data-testid="replay-estimate-btn">Estimate</Btn>
+      {est && <div className="text-xs space-y-0.5" data-testid="replay-estimate">
+        <p><b>{est.pending}</b> messages to replay ({est.excluded_confidential} confidential, never sent to AI) · photos {est.attachments.photo} · voice {est.attachments.voice} · documents {est.attachments.document} · videos kept, not interpreted {est.videos_not_processed} · missing files {est.missing_attachments}</p>
+        <p>Estimated cost <b>${est.estimated_cost_usd}</b> ({est.includes}). Basis: {Object.values(est.unit_costs.basis).join("; ")}</p>
+        <div className="flex gap-2 items-center"><input className={`${inputCls} w-32`} placeholder="Approve $" value={cost} onChange={(e) => setCost(e.target.value)} data-testid="replay-approve-cost-input" />
+          <Btn disabled={!cost} onClick={async () => { const r = await call(() => api.post("/admin/replay/runs", { ...f, approved_cost_usd: Number(cost) }), "Replay started"); if (r) { setEst(null); reload(); } }} data-testid="replay-start-btn">Start replay</Btn></div>
+      </div>}
+      {o.clock && <p className="text-xs text-[#6b7280]">The replay clock is at {fmtDT(o.clock)}. Only later periods can be replayed without a reset.</p>}
+    </Card></Section>);
+}
+
+function Run({ id, reload }) {
+  const { data, reload: r2 } = useFetch(`/admin/replay/runs/${id}`, [id]);
+  if (!data) return <Spinner />;
+  const act = async (a) => { await call(() => api.post(`/admin/replay/runs/${id}/${a}`), "Done"); r2(); reload(); };
+  const res = data.results;
+  return (<Card className="text-sm space-y-1" data-testid={`replay-run-${id}`}>
+    <div className="flex flex-wrap items-center gap-2"><b>{data.start} → {data.end}</b><Badge status={data.status === "completed" ? "ready" : data.status === "running" ? "pending" : "failed"}>{data.status}</Badge>
+      <span className="text-xs text-[#6b7280]">{res.messages} of {data.estimate?.pending ?? res.messages} · clock {data.clock ? fmtDT(data.clock) : "—"}</span>
+      <Btn variant="ghost" onClick={r2} data-testid="replay-run-refresh">Refresh</Btn>
+      {data.status === "running" && <Btn variant="ghost" onClick={() => act("pause")} data-testid="replay-pause-btn">Pause</Btn>}
+      {data.status === "paused" && <Btn variant="ghost" onClick={() => act("resume")} data-testid="replay-resume-btn">Resume</Btn>}
+      {res.failed_items.length > 0 && <Btn variant="ghost" onClick={() => act("retry-failed")} data-testid="replay-retry-btn">Retry {res.failed_items.length} failed</Btn>}</div>
+    <p className="text-xs" data-testid="replay-run-results">{res.items} items: {Object.entries(res.items_by_handling).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")} · operations {res.operations} · treatment instructions {res.treatment_instructions} · potential charges {res.charge_candidates} · invoices {res.invoices} · questions open {res.open_clarifications}</p>
+    <p className="text-xs">AI calls {res.ai_calls} ({res.provider_reported_calls} with provider-reported tokens) · calculated cost ${res.calc_cost_usd}{data.approved_cost_usd != null ? ` of $${data.approved_cost_usd} approved` : " (benchmark run)"}</p>
+    {res.unresolved_horse_mentions.length > 0 && <p className="text-xs text-[#B45309]">Unrecognised horse names (not added to the register): {res.unresolved_horse_mentions.join(", ")}</p>}
+    {res.failed_items.map((f) => <p key={f.id} className="text-xs text-[#991b1b]">{fmtDT(f.occurred_at)} {f.group} · {f.who}: {f.error}</p>)}
+  </Card>);
+}
+
+export default function Replay() {
+  const { data: o, reload } = useFetch("/admin/replay");
+  const [confirm, setConfirm] = useState("");
+  if (!o) return <Spinner />;
+  return (
+    <div className="max-w-[900px] mx-auto pb-safe" data-testid="replay-page">
+      <PageHeader title="Historical replay" subtitle={`Isolated database ${o.database}. Nothing notifies anyone or reaches external systems.`} />
+      <Checkpoint />
+      <Setup o={o} reload={reload} />
+      <Plan o={o} reload={reload} />
+      <Section title="3 · Runs and results">{o.runs.length ? o.runs.map((r) => <Run key={r.id} id={r.id} reload={reload} />) : <p className="text-sm text-[#6b7280] px-1">No runs yet.</p>}</Section>
+      <Section title="Reset the replay"><Card className="space-y-2"><p className="text-sm">Removes every replayed record. Imports and the reference pack are kept, so the same period can be replayed again.</p>
+        <input className={inputCls} placeholder="Type RESET REPLAY" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="replay-reset-confirm" />
+        <Btn variant="danger" disabled={confirm !== "RESET REPLAY"} onClick={async () => { await call(() => api.post("/admin/replay/reset", { confirm }), "Replay reset"); setConfirm(""); reload(); }} data-testid="replay-reset-btn">Reset replay</Btn></Card></Section>
+    </div>
+  );
+}

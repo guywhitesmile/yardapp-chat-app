@@ -192,6 +192,9 @@ async def post_message(member, cid, body: MsgIn, transcript: str | None = None):
     msg = {"id": uid(), "channel_id": cid, "author_id": member["user_id"], "text": body.text, "kind": body.kind, "client_id": body.client_id,
            "reply_to": body.reply_to, "attachment_ids": body.attachment_ids, "mentions": mentions, "reactions": {}, "acks": [],
            "transcript": transcript, "transcript_edited": False, "created_at": now_iso(), "server_received_at": now_iso(), "yard_id": "knockeen"}
+    # reporting authority at posting time, kept apart from the message so it is never sent to readers
+    await db.message_identity.update_one({"message_id": msg["id"]}, {"$setOnInsert": {"message_id": msg["id"], "at": msg["created_at"],
+                                         "snapshot": {k: v for k, v in member.items() if k != "_id"}}}, upsert=True)
     try:
         await db.messages.insert_one(msg)
     except DuplicateKeyError:
@@ -285,18 +288,32 @@ async def voice(cid: str, file: UploadFile = File(...), client_id: str = Form(..
     return {**msg, "transcription_status": status, "transcript": transcript}
 
 
+async def transcribe_bytes(raw: bytes, name: str, meta: dict | None = None) -> str:
+    """Speech-to-text (whisper-1). Usage is logged with the audio size; the provider bills per audio minute."""
+    import io
+    import time as _t
+    from emergentintegrations.llm.openai import OpenAISpeechToText
+    f = io.BytesIO(raw)
+    f.name = name
+    t0 = _t.time()
+    try:
+        r = await OpenAISpeechToText(api_key=os.environ["EMERGENT_LLM_KEY"]).transcribe(file=f, model="whisper-1", response_format="json", language="en")
+        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": "transcription", "model": "whisper-1", "ok": True, "bytes": len(raw),
+                                      "duration_s": round(_t.time() - t0, 2), "tokens_actual": None, "cost_basis": "per audio minute (duration not reported)",
+                                      **(meta or {})})
+        return r.text
+    except Exception as e:
+        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": "transcription", "model": "whisper-1", "ok": False, "error": str(e)[:200], **(meta or {})})
+        raise
+
+
 @router.post("/transcribe")
 async def transcribe(file: UploadFile = File(...), member: dict = Depends(active_member)):
-    import io
     raw = await file.read()
     if len(raw) > MAX_BYTES:
         raise HTTPException(413, "Too large")
     try:
-        from emergentintegrations.llm.openai import OpenAISpeechToText
-        f = io.BytesIO(raw)
-        f.name = file.filename or "q.webm"
-        r = await OpenAISpeechToText(api_key=os.environ["EMERGENT_LLM_KEY"]).transcribe(file=f, model="whisper-1", response_format="json", language="en")
-        return {"text": r.text}
+        return {"text": await transcribe_bytes(raw, file.filename or "q.webm")}
     except Exception as e:
         log.error("transcribe failed: %s", e)
         raise HTTPException(503, "Transcription unavailable — please type instead")

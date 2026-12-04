@@ -97,4 +97,8 @@ frontend/node_modules/.cache/default-development/0.pack
 # YardApp
 /backups/
 /audit_package/
+test_reports/replay_*
+/replay/
+/scripts/replay_real/
+
 scripts/.t

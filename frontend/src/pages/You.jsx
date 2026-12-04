@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useClerk } from "@clerk/react";
-import { Pill, Scissors, Trophy, Truck, ShieldAlert, Receipt, FileInput, Settings, Upload, Bell, LogOut, ChevronRight } from "lucide-react";
+import { Pill, Scissors, Trophy, Truck, ShieldAlert, Receipt, FileInput, Settings, Upload, Bell, LogOut, ChevronRight, History } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT, clearAppData } from "@/lib/api";
 import { Section, Btn, Badge, Card } from "@/components/Shell";
@@ -17,6 +17,7 @@ const MODULES = [
   { to: "/invoices", label: "Invoice inbox", icon: FileInput, perm: "accounts.view" },
   { to: "/imports", label: "Roster import (CSV)", icon: Upload, perm: "import.roster" },
   { to: "/admin", label: "Administration", icon: Settings, perm: "users.manage" },
+  { to: "/replay", label: "Historical replay", icon: History, perm: "users.manage" },
 ];
 
 const b64 = (s) => { const p = "=".repeat((4 - (s.length % 4)) % 4); const r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };

@@ -1,0 +1,127 @@
+{
+ "approved_by": "FICTIONAL sample pack (developer) — not real yard data",
+ "approved_at": "2026-12-05T00:00:00+00:00",
+ "notes": "Invented horses, staff, owners and prices for testing the replay only.",
+ "horses": [
+  {
+   "id": "fx-kq",
+   "name": "Kilmeadan Quest",
+   "aliases": [
+    "Quest"
+   ]
+  },
+  {
+   "id": "fx-hd",
+   "name": "Helvick Dancer",
+   "aliases": [
+    "Dancer"
+   ]
+  },
+  {
+   "id": "fx-cw",
+   "name": "Clonea Whisper",
+   "aliases": []
+  },
+  {
+   "id": "fx-ct",
+   "name": "Copper Tide",
+   "aliases": [
+    "Copper"
+   ]
+  }
+ ],
+ "staff": [
+  {
+   "whatsapp_name": "Henry dB",
+   "name": "Henry (fictional)",
+   "role": "trainer"
+  },
+  {
+   "whatsapp_name": "Siobhan B",
+   "name": "Siobhán (fictional)",
+   "role": "barn_manager",
+   "grants": [
+    "horses.read_all"
+   ]
+  },
+  {
+   "whatsapp_name": "Sean Racing",
+   "name": "Seán (fictional)",
+   "role": "racing_office"
+  },
+  {
+   "whatsapp_name": "Ted Chiro",
+   "name": "Ted (fictional chiropractor)",
+   "role": "yard_staff"
+  },
+  {
+   "whatsapp_name": "Aoife M",
+   "name": "Aoife (fictional)",
+   "role": "yard_staff"
+  }
+ ],
+ "accounts": [
+  {
+   "id": "fx-acc1",
+   "name": "Fictional Owner One"
+  },
+  {
+   "id": "fx-acc2",
+   "name": "Fictional Owner Two"
+  }
+ ],
+ "horse_owners": [
+  {
+   "horse_id": "fx-kq",
+   "account_id": "fx-acc1",
+   "share": "1",
+   "from": "2020-01-01",
+   "to": null
+  },
+  {
+   "horse_id": "fx-ct",
+   "account_id": "fx-acc1",
+   "share": "1",
+   "from": "2020-01-01",
+   "to": null
+  },
+  {
+   "horse_id": "fx-hd",
+   "account_id": "fx-acc1",
+   "share": "0.5",
+   "from": "2020-01-01",
+   "to": null
+  },
+  {
+   "horse_id": "fx-hd",
+   "account_id": "fx-acc2",
+   "share": "0.5",
+   "from": "2020-01-01",
+   "to": null
+  }
+ ],
+ "charge_rules": [
+  {
+   "code": "CLIP",
+   "unit_price": "45.00",
+   "vat_rate": "0.23",
+   "basis": "per_service",
+   "office_signed_off": true,
+   "status": "active",
+   "effective_from": "2020-01-01",
+   "effective_to": null,
+   "version": 1
+  },
+  {
+   "code": "CHIRO",
+   "unit_price": "60.00",
+   "vat_rate": "0.23",
+   "basis": "per_service",
+   "office_signed_off": true,
+   "status": "active",
+   "effective_from": "2020-01-01",
+   "effective_to": null,
+   "version": 1
+  }
+ ]
+}

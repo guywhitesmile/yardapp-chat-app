@@ -26,6 +26,7 @@ import Accounts from "@/pages/Accounts";
 import Invoices from "@/pages/Invoices";
 import Admin from "@/pages/Admin";
 import Imports from "@/pages/Imports";
+import Replay from "@/pages/Replay";
 
 const MeCtx = createContext(null);
 export const useMe = () => useContext(MeCtx);
@@ -103,6 +104,7 @@ function Signed() {
           <Route path="/invoices" element={<Invoices />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/imports" element={<Imports />} />
+          <Route path="/replay" element={<Replay />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         {!loc.pathname.startsWith("/chat/") && <BottomNav features={me.features} />}

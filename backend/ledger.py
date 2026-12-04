@@ -7,7 +7,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core import db, uid, now_iso, local_date, has_perm, active_member, require_perm, allowed_horse_ids, audit, find_all, log
+from core import db, uid, now_iso, real_now_iso, local_date, has_perm, active_member, require_perm, allowed_horse_ids, audit, find_all, log
 
 router = APIRouter(prefix="/api")
 STATES = ("observed", "instructed", "planned", "rescheduled", "cancelled", "reported_completed", "verified_completed", "confirmed_not_done")
@@ -134,7 +134,7 @@ async def sync(actor_id: str, collection: str, r: dict, source: dict | None = No
         if role == "completion" or state in DONE and source.get("author_id"):
             st.setdefault("completed_reported_by", source.get("author_id"))
         if not op or op.get("state") != agg:
-            push["history"] = {"at": source.get("at") or now, "reported_at": source.get("at"), "processed_at": now, "by": actor_id,
+            push["history"] = {"at": source.get("at") or now, "reported_at": source.get("at"), "processed_at": real_now_iso(), "by": actor_id,
                                "state": agg, "horse_states": {h: state for h in hids}, "collection": collection, "record_id": r["id"],
                                "message_id": source.get("message_id")}
     ins = {"id": oid, "created_at": now, "created_by": actor_id, "reported_at": source.get("at") or now, "reported_by": source.get("author_id") or actor_id,
@@ -231,7 +231,7 @@ async def correct(actor_id: str, op_id: str, changes: dict, source: dict, expect
         if "title" not in allowed:
             st.pop("corrected.title", None)
     res = await db.operations.update_one({"id": op_id, "version": op.get("version")}, {"$set": st, "$inc": {"version": 1},
-                                                   "$push": {"history": {"at": source.get("at") or now_iso(), "processed_at": now_iso(), "by": actor_id,
+                                                   "$push": {"history": {"at": source.get("at") or now_iso(), "processed_at": real_now_iso(), "by": actor_id,
                                                                          "state": op.get("state"), "correction": {"before": before, "after": allowed, "reason": source.get("reason")},
                                                                          "message_id": source.get("message_id")}}})
     if res.matched_count != 1:
@@ -312,7 +312,7 @@ async def merge(actor_id: str, keep_id: str, dup_id: str, reason: str) -> dict:
     for hh in set(keep.get("horse_ids") or []) | set(dup.get("horse_ids") or []):
         outcomes.setdefault(hh, (keep.get("horse_outcomes") or {}).get(hh) or (dup.get("horse_outcomes") or {}).get(hh) or keep.get("state"))
     state = next(iter(set(outcomes.values()))) if len(set(outcomes.values())) == 1 else "mixed"
-    hist.append({"at": now_iso(), "processed_at": now_iso(), "by": actor_id, "state": state, "merge": {"from": dup_id, "reason": reason, "conflicts": len(conflicts)}})
+    hist.append({"at": now_iso(), "processed_at": real_now_iso(), "by": actor_id, "state": state, "merge": {"from": dup_id, "reason": reason, "conflicts": len(conflicts)}})
     st = {"state": state, "history": hist, "updated_at": now_iso(), "horse_outcomes": outcomes, "conflicts": conflicts, "needs_review": bool(conflicts),
           "confidential": bool(keep.get("confidential") or dup.get("confidential"))}
     await db.operations.update_one({"id": keep_id}, {"$set": st,

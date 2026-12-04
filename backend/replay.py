@@ -1,0 +1,518 @@
+"""Historical replay (Phase 7). WhatsApp exports from the seven groups are imported into the isolated replay database as
+pending items (not messages), then replayed strictly in chronological order across groups with a simulated clock: each
+message only becomes visible, and is interpreted, at its original Europe/Dublin time. Nothing notifies anyone, nothing is
+written to external systems. Real (non-sample) exports and their AI interpretation are refused until the security
+checkpoint is signed off and the caller is signed in for real (not preview auto-login)."""
+import asyncio
+import hashlib
+import io
+import json
+import os
+import re
+import zipfile
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from pymongo.errors import DuplicateKeyError
+
+from core import (db, uid, now_iso, real_now_iso, find_all, require_perm, audit, log, TZ, CURRENT_ENV, SIM_NOW, get_config, ENVS, clean)
+from storage import put_bytes, get_bytes
+
+router = APIRouter(prefix="/api/admin/replay")
+SAMPLE_DIR = "/app/scripts/replay_samples"
+GROUPS = ["Work", "Racing", "Horses for clipping", "Ted / Chiropractor", "Gallops and Entries", "H de B Travel", "Knockeen Accidents"]
+STAGES = {"day": 1, "week": 7, "month": 31, "six_months": 183}
+LINE = [re.compile(r"^\[(\d{1,2})/(\d{1,2})/(\d{2,4}),? (\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?\] ([^:]+): (.*)$"),
+        re.compile(r"^(\d{1,2})/(\d{1,2})/(\d{2,4}),? (\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])? - ([^:]+): (.*)$")]
+ATTACHED = [re.compile(r"<attached: ([^>]+)>"), re.compile(r"^(\S+\.\w{2,5}) \(file attached\)", re.M)]
+OMITTED = re.compile(r"<Media omitted>|(image|video|audio|document|sticker|GIF) omitted", re.I)
+SYSTEMLINE = re.compile(r"end-to-end encrypted|created group|added |left$|changed the subject|changed this group|joined using|security code", re.I)
+DELETED = re.compile(r"^(This message was deleted|You deleted this message)$", re.I)
+KIND = {"photo": ("jpg", "jpeg", "png", "webp", "heic"), "voice": ("opus", "m4a", "mp3", "ogg", "aac", "wav"),
+        "video": ("mp4", "mov", "3gp", "avi"), "document": ("pdf", "xlsx", "xls", "csv", "docx", "doc", "txt")}
+MIME = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "heic": "image/heic", "opus": "audio/ogg",
+        "ogg": "audio/ogg", "m4a": "audio/mp4", "mp3": "audio/mpeg", "aac": "audio/aac", "wav": "audio/wav", "mp4": "video/mp4", "mov": "video/quicktime",
+        "pdf": "application/pdf", "csv": "text/csv", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "txt": "text/plain"}
+# unit costs used ONLY when no measured average exists yet (USD; calculated, not billed)
+DEFAULT_UNIT = {"text": 0.0023, "escalation_rate": 0.3, "advanced": 0.0137, "photo": 0.02, "voice_minute": 0.006, "document": 0.01, "voice_avg_min": 0.5}
+_tasks: dict = {}
+
+
+def use_replay():
+    if CURRENT_ENV.get() != "autotest":  # automated tests stay in their own database
+        CURRENT_ENV.set("replay")
+
+
+def kind_of(fn: str) -> str:
+    ext = fn.rsplit(".", 1)[-1].lower() if "." in fn else ""
+    return next((k for k, exts in KIND.items() if ext in exts), "document")
+
+
+def to_utc(d, mo, y, h, mi, s, ap) -> tuple[datetime, list]:
+    """WhatsApp export times are the phone's local time (Europe/Dublin). DST: a time inside the spring-forward gap or the
+    repeated autumn hour is flagged, never silently shifted."""
+    y = int(y) + (2000 if len(y) == 2 else 0)
+    hh = (int(h) % 12 + (12 if ap.lower() == "pm" else 0)) if ap else int(h)
+    naive = datetime(y, int(mo), int(d), hh, int(mi), int(s or 0))
+    a, b = naive.replace(tzinfo=TZ, fold=0), naive.replace(tzinfo=TZ, fold=1)
+    flags = []
+    if a.astimezone(timezone.utc).astimezone(TZ).replace(tzinfo=None) != naive:
+        flags.append("non-existent local time (clocks went forward)")
+    elif a.utcoffset() != b.utcoffset():
+        flags.append("ambiguous local time (clocks went back) — earlier occurrence used")
+    return a.astimezone(timezone.utc), flags
+
+
+def parse_text(text: str) -> list[dict]:
+    out, cur = [], None
+    for n, raw in enumerate(text.splitlines(), 1):
+        raw = raw.replace("\u200e", "").replace("\u202f", " ")
+        m = next((r.match(raw) for r in LINE if r.match(raw)), None)
+        if m:
+            d, mo, y, h, mi, s, ap, who, body = m.groups()
+            at, flags = to_utc(d, mo, y, h, mi, s, ap)
+            cur = {"line": n, "at": at, "who": who.strip(), "text": body, "time_flags": flags}
+            out.append(cur)
+        elif cur:
+            cur["text"] += "\n" + raw  # multi-line message
+    keep = []
+    for m in out:
+        t = m["text"]
+        files = [f.strip() for r in ATTACHED for f in r.findall(t)]
+        m["attachments"] = [{"filename": f, "kind": kind_of(f)} for f in files]
+        if OMITTED.search(t):
+            m["attachments"].append({"filename": None, "kind": (OMITTED.search(t).group(1) or "media").lower(), "missing": "omitted from export"})
+        for r in ATTACHED:
+            t = r.sub("", t)
+        t = OMITTED.sub("", t).strip()
+        if DELETED.match(t):
+            m["deleted"] = True
+            t = ""
+        m["text"] = t
+        if not t and not m["attachments"] and not m.get("deleted"):
+            continue
+        if SYSTEMLINE.search(t) and len(t) < 80 and not m["attachments"]:
+            continue
+        keep.append(m)
+    return keep
+
+
+def read_export(filename: str, raw: bytes) -> tuple[str, dict]:
+    if filename.lower().endswith(".zip"):
+        z = zipfile.ZipFile(io.BytesIO(raw))
+        txt = next((n for n in z.namelist() if n.lower().endswith(".txt")), None)
+        if not txt:
+            raise HTTPException(422, "No chat .txt inside the export")
+        files = {os.path.basename(n): z.read(n) for n in z.namelist() if n != txt and not n.endswith("/")}
+        return z.read(txt).decode("utf-8-sig"), files
+    return raw.decode("utf-8-sig"), {}
+
+
+def item_key(group: str, m: dict, seq: int) -> str:
+    return hashlib.sha256(f"{group}|{m['at'].isoformat()}|{m['who']}|{m['text']}|{[a.get('filename') for a in m['attachments']]}|{seq}".encode()).hexdigest()
+
+
+async def import_export(member: dict, filename: str, raw: bytes, group: str, sample: bool) -> dict:
+    if group not in GROUPS:
+        raise HTTPException(422, f"Unknown group — choose one of: {', '.join(GROUPS)}")
+    text, files = read_export(filename, raw)
+    msgs = parse_text(text)
+    imp = {"id": uid(), "filename": filename, "group": group, "sample": sample, "file_hash": hashlib.sha256(raw).hexdigest(), "imported_at": real_now_iso(),
+           "imported_by": member["user_id"], "parsed": len(msgs)}
+    added = dup = missing = 0
+    seen = {}
+    for m in msgs:
+        k0 = (m["at"], m["who"], m["text"])
+        seen[k0] = seen.get(k0, -1) + 1
+        atts = []
+        for a in m["attachments"]:
+            if a.get("filename") and a["filename"] in files:
+                data = files[a["filename"]]
+                h = hashlib.sha256(data).hexdigest()
+                ext = a["filename"].rsplit(".", 1)[-1].lower()
+                if not await db.replay_files.find_one({"hash": h}):
+                    await db.replay_files.insert_one({"hash": h, "path": await put_bytes(f"replay/{h}", data, MIME.get(ext, "application/octet-stream")),
+                                                      "size": len(data), "mime": MIME.get(ext, "application/octet-stream")})
+                atts.append({**a, "hash": h, "mime": MIME.get(ext, "application/octet-stream"), "size": len(data)})
+            else:
+                missing += 1
+                atts.append({**a, "missing": a.get("missing") or "referenced but not in the export"})
+        doc = {"id": uid(), "key": item_key(group, m, seen[k0]), "import_id": imp["id"], "group": group, "sample": sample, "line": m["line"],
+               "occurred_at": m["at"].isoformat(), "local_date": m["at"].astimezone(TZ).date().isoformat(), "who": m["who"], "text": m["text"],
+               "deleted": m.get("deleted", False), "time_flags": m["time_flags"], "attachments": atts, "status": "pending"}
+        try:
+            await db.replay_items.insert_one(doc)
+            added += 1
+        except DuplicateKeyError:
+            dup += 1  # repeated import of the same export never duplicates messages
+    imp.update(added=added, duplicates_skipped=dup, missing_attachments=missing,
+               first=min((m["at"] for m in msgs), default=None), last=max((m["at"] for m in msgs), default=None))
+    await db.replay_imports.insert_one({**imp})
+    await audit(member["user_id"], "replay.import", "replay_import", imp["id"], {"group": group, "added": added, "sample": sample})
+    return clean(imp)
+
+
+async def checkpoint() -> dict:
+    from pymongo import MongoClient  # the checkpoint sign-off lives in the main database's config, not in the replay data
+    c = MongoClient(os.environ["MONGO_URL"])[ENVS["autotest" if CURRENT_ENV.get() == "autotest" else "main"]].config.find_one({"key": "security_checkpoint"}, {"_id": 0})
+    return (c or {}).get("value") or {"passed": False}
+
+
+async def reference_status() -> dict:
+    ref = await get_config("replay_reference")
+    return {"approved": bool(ref and ref.get("approved_by")), **(ref or {}),
+            "horses": await db.horses.count_documents({}), "staff": await db.users.count_documents({"roster": True})}
+
+
+async def load_reference(member: dict, pack: dict, sample: bool) -> dict:
+    """Approved reference pack: horses (+aliases), staff roster with roles, accounts, ownership, charging rules. Replaces
+    the replay database's reference data only; roles are never inferred from names."""
+    if not pack.get("approved_by"):
+        raise HTTPException(422, "The reference pack must name who approved it (approved_by)")
+    bad = [o for o in pack.get("horse_owners") or [] if not (o.get("horse_id") and o.get("account_id") and o.get("from") and o.get("share"))]
+    if bad:
+        raise HTTPException(422, f"{len(bad)} ownership row(s) need horse_id, account_id, share and from (date ownership began)")
+    if await db.replay_items.count_documents({"status": {"$ne": "pending"}}):
+        raise HTTPException(409, "Reset the replay before changing reference data")
+    if db.name not in (ENVS["replay"], ENVS["autotest"]):
+        raise HTTPException(500, "Refused: not the replay database")
+    # the replay database holds ONLY the approved pack: anything else (e.g. copied demo records) is replaced
+    for coll, key in (("horses", "horses"), ("accounts", "accounts"), ("horse_owners", "horse_owners"), ("charge_rules", "charge_rules")):
+        await db[coll].delete_many({})
+        docs = [{**d, "id": d.get("id") or uid(), "replay_reference": True, "created_at": real_now_iso(), "yard_id": "knockeen"} for d in pack.get(key) or []]
+        if coll == "horses":
+            docs = [{"status": "active", "aliases": [], "location": {"type": "yard", "label": "Knockeen (home)"}, "barn_id": None, **d,
+                     "register_source": "approved_reference"} for d in docs]
+        if docs:
+            await db[coll].insert_many(docs, bypass_document_validation=True)
+    await db.users.delete_many({})
+    await db.memberships.delete_many({})
+    for s in pack.get("staff") or []:
+        if not s.get("role"):
+            raise HTTPException(422, f"Staff '{s.get('whatsapp_name')}' has no approved role")
+        u = {"user_id": f"wa_{hashlib.sha256(s['whatsapp_name'].encode()).hexdigest()[:12]}", "name": s.get("name") or s["whatsapp_name"],
+             "whatsapp_name": s["whatsapp_name"], "role": s["role"], "grants": s.get("grants") or [], "barn_ids": [], "active": True, "roster": True,
+             "created_at": real_now_iso(), "yard_id": "knockeen"}
+        await db.users.insert_one({**u, "id": u["user_id"]})
+    if not await db.channels.count_documents({}):
+        for g in GROUPS:
+            await db.channels.insert_one({"id": uid(), "name": g, "type": "group", "confidential": g == "Knockeen Accidents", "created_at": real_now_iso()})
+    ref = {"approved_by": pack["approved_by"], "approved_at": pack.get("approved_at") or real_now_iso(), "sample": sample, "loaded_by": member["user_id"],
+           "notes": pack.get("notes"), "counts": {k: len(pack.get(k) or []) for k in ("horses", "staff", "accounts", "horse_owners", "charge_rules")}}
+    await db.config.update_one({"key": "replay_reference"}, {"$set": {"key": "replay_reference", "value": ref}}, upsert=True)
+    await audit(member["user_id"], "replay.reference", "config", "replay_reference", ref["counts"])
+    return ref
+
+
+async def unit_costs() -> dict:
+    """Measured average cost per replayed message (all calls: text, escalation, vision, voice, documents) once 10+ exist; else defaults."""
+    out, basis = dict(DEFAULT_UNIT), {}
+    agg = await db.ai_usage.aggregate([{"$match": {"message_id": {"$ne": None}, "ok": True}},
+                                       {"$group": {"_id": "$message_id", "c": {"$sum": {"$ifNull": ["$calc_cost_usd", 0]}}}}]).to_list(100000)
+    if len(agg) >= 10:
+        out["per_message"] = sum(a["c"] for a in agg) / len(agg)
+        basis["per_message"] = f"measured average over {len(agg)} interpreted messages in this database (calculated, not billed)"
+    return {"unit": out, "basis": basis or {"all": "defaults from the fictional benchmark (not measured on real data)"}}
+
+
+def selection(start: str, end: str, groups: list) -> dict:
+    return {"local_date": {"$gte": start, "$lte": end}, "group": {"$in": groups or GROUPS}}
+
+
+async def estimate(start: str, end: str, groups: list, media: dict) -> dict:
+    q = selection(start, end, groups)
+    items = await find_all("replay_items", q, limit=200000, proj={"_id": 0, "text": 1, "attachments": 1, "group": 1, "status": 1})
+    ai_items = [i for i in items if i["group"] != "Knockeen Accidents"]
+    n_text = sum(1 for i in ai_items if i["text"])
+    att = [a for i in ai_items for a in i["attachments"] if not a.get("missing")]
+    n = {k: sum(1 for a in att if a["kind"] == k) for k in ("photo", "voice", "video", "document")}
+    u = (await unit_costs())
+    c = u["unit"]
+    cost = n_text * (c["text"] + c["escalation_rate"] * c["advanced"])
+    cost += (n["photo"] * c["photo"] if media.get("photos", True) else 0) + (n["document"] * c["document"] if media.get("documents", True) else 0)
+    cost += (n["voice"] * c["voice_avg_min"] * (c["voice_minute"] + c["text"]) if media.get("voice", True) else 0)
+    if c.get("per_message"):
+        cost = max(cost, c["per_message"] * (n_text + n["photo"] + n["voice"] + n["document"]))
+    return {"messages": len(items), "pending": sum(1 for i in items if i["status"] == "pending"), "excluded_confidential": len(items) - len(ai_items),
+            "text_messages": n_text, "attachments": n, "missing_attachments": sum(1 for i in items for a in i["attachments"] if a.get("missing")),
+            "videos_not_processed": n["video"], "estimated_cost_usd": round(cost * 1.15, 2), "includes": "text + escalation + vision + voice + documents, +15% retries/Ask",
+            "unit_costs": u, "sample_only": all(i.get("sample") for i in await find_all("replay_items", q, limit=200000, proj={"_id": 0, "sample": 1}))}
+
+
+async def stand_in(who: str) -> dict:
+    u = await db.users.find_one({"whatsapp_name": who}, {"_id": 0})
+    if u:
+        return u
+    # not on the approved roster: kept as an unverified author with no role permissions (never inferred from the name)
+    u = {"user_id": f"wa_{hashlib.sha256(who.encode()).hexdigest()[:12]}", "name": who, "whatsapp_name": who, "role": "unverified", "grants": [],
+         "barn_ids": [], "active": True, "roster": False, "unverified_author": True, "created_at": real_now_iso(), "yard_id": "knockeen"}
+    await db.users.update_one({"user_id": u["user_id"]}, {"$setOnInsert": {**u, "id": u["user_id"]}}, upsert=True)
+    return u
+
+
+async def replay_item(item: dict, run: dict):
+    from ai import process_message
+    from chat import transcribe_bytes
+    from invoices import route_chat_documents
+    media = run["media"]
+    SIM_NOW.set(datetime.fromisoformat(item["occurred_at"]))
+    ch = await db.channels.find_one({"name": item["group"]}, {"_id": 0})
+    u = await stand_in(item["who"])
+    prior = await db.messages.find_one({"replay_key": item["key"]}, {"_id": 0})
+    if prior:  # retry after a partial failure: the stored message is reused, never duplicated; later steps are idempotent
+        vis = [a["id"] for a in await find_all("attachments", {"message_id": prior["id"]}, proj={"_id": 0, "id": 1, "processing_note": 1}) if not a.get("processing_note")]
+        await process_message(u, {**prior, "attachment_ids": vis})
+        if media.get("documents", True):
+            await route_chat_documents(prior)
+        return prior["id"]
+    await db.memberships.update_one({"channel_id": ch["id"], "user_id": u["user_id"]},
+                                    {"$setOnInsert": {"id": uid(), "channel_id": ch["id"], "user_id": u["user_id"], "replay_run": run["id"]}}, upsert=True)
+    mid, att_ids, transcript, notes = uid(), [], None, []
+    for a in item["attachments"]:
+        if a.get("missing"):
+            notes.append(f"{a['kind']} {a.get('filename') or ''} missing: {a['missing']}".strip())
+            continue
+        f = await db.replay_files.find_one({"hash": a["hash"]}, {"_id": 0})
+        att = {"id": uid(), "message_id": mid, "channel_id": ch["id"], "filename": a["filename"], "mime": a["mime"], "size": a["size"], "path": f["path"],
+               "hash": a["hash"], "uploaded_by": u["user_id"], "created_at": item["occurred_at"], "replay_run": run["id"], "kind": a["kind"]}
+        if a["kind"] == "video":
+            att["processing_note"] = "video is preserved but not interpreted (unsupported)"
+            notes.append(att["processing_note"])
+        if a["kind"] == "photo" and (not media.get("photos", True) or a["mime"] == "image/heic"):
+            att["processing_note"] = "photo preserved, not interpreted" + (" (HEIC not supported by the vision model)" if a["mime"] == "image/heic" else "")
+        await db.attachments.insert_one(dict(att))
+        att_ids.append(att["id"])
+        if a["kind"] == "voice" and media.get("voice", True) and ch.get("confidential") is not True:
+            try:
+                transcript = await transcribe_bytes(await get_bytes(f["path"]), a["filename"], {"message_id": mid, "replay_run": run["id"]})
+            except Exception as e:
+                notes.append(f"voice note could not be transcribed: {str(e)[:80]}")
+    msg = {"id": mid, "channel_id": ch["id"], "author_id": u["user_id"], "text": item["text"], "kind": "voice" if transcript and not item["text"] else "text",
+           "client_id": f"replay:{item['key']}", "reply_to": None, "attachment_ids": [x for x in att_ids if x], "mentions": [], "reactions": {}, "acks": [],
+           "transcript": transcript, "created_at": item["occurred_at"], "server_received_at": real_now_iso(), "yard_id": "knockeen",
+           "replay_run": run["id"], "replay_key": item["key"], "job_id": f"replay:{run['id']}", "deleted_in_source": item.get("deleted", False),
+           "source_notes": notes + item.get("time_flags", [])}
+    await db.messages.insert_one(dict(msg))
+    await db.message_identity.update_one({"message_id": mid}, {"$setOnInsert": {"message_id": mid, "at": item["occurred_at"], "snapshot": u}}, upsert=True)
+    # photos only reach the model when the run allows them; HEIC/video never do
+    vis = [x for x in att_ids if (await db.attachments.find_one({"id": x}, {"_id": 0, "processing_note": 1, "kind": 1}) or {}).get("processing_note") is None]
+    await process_message(u, {**msg, "attachment_ids": vis})
+    if media.get("documents", True):
+        await route_chat_documents(msg)
+    return mid
+
+
+async def run_loop(run_id: str):
+    use_replay()
+    while True:
+        run = await db.replay_runs.find_one({"id": run_id}, {"_id": 0})
+        if not run or run["status"] != "running":
+            return
+        item = await db.replay_items.find_one({**selection(run["start"], run["end"], run["groups"]), "status": "pending"}, {"_id": 0},
+                                              sort=[("occurred_at", 1), ("group", 1), ("line", 1)])
+        if not item:
+            await db.replay_runs.update_one({"id": run_id}, {"$set": {"status": "completed", "finished_at": real_now_iso()}})
+            await db.config.update_one({"key": "replay_clock"}, {"$set": {"key": "replay_clock", "value": run.get("clock")}}, upsert=True)
+            return
+        if await db.replay_items.find_one_and_update({"id": item["id"], "status": "pending"}, {"$set": {"status": "processing", "run_id": run_id}}) is None:
+            continue
+        try:
+            mid = await replay_item(item, run)
+            await db.replay_items.update_one({"id": item["id"]}, {"$set": {"status": "done", "message_id": mid, "processed_at": real_now_iso()}})
+            await db.replay_runs.update_one({"id": run_id}, {"$inc": {"done": 1}, "$set": {"clock": item["occurred_at"]}})
+        except Exception as e:
+            log.error("replay item %s failed: %s", item["id"], e)
+            await db.replay_items.update_one({"id": item["id"]}, {"$set": {"status": "failed", "error": str(e)[:300]}})
+            await db.replay_runs.update_one({"id": run_id}, {"$inc": {"failed": 1}})
+        finally:
+            SIM_NOW.set(None)
+
+
+def start_task(run_id: str):
+    t = _tasks.get(run_id)
+    if not t or t.done():
+        _tasks[run_id] = asyncio.create_task(run_loop(run_id))
+
+
+async def resume_runs():
+    """Server restart: items left 'processing' are retried; running runs continue where they stopped."""
+    use_replay()
+    for it in await find_all("replay_items", {"status": "processing"}, proj={"_id": 0, "id": 1, "key": 1}):
+        mid = await db.messages.find_one({"replay_key": it["key"]}, {"_id": 0, "id": 1})
+        await db.replay_items.update_one({"id": it["id"]}, {"$set": {"status": "failed", "error": "interrupted by restart" + (" after the message was stored" if mid else "")}})
+    for r in await find_all("replay_runs", {"status": "running"}, proj={"_id": 0, "id": 1}):
+        start_task(r["id"])
+
+
+async def results(run: dict) -> dict:
+    mids = [i["message_id"] for i in await find_all("replay_items", {"run_id": run["id"], "status": "done"}, limit=200000, proj={"_id": 0, "message_id": 1})]
+    props = await find_all("proposals", {"message_id": {"$in": mids}}, limit=200000, proj={"_id": 0, "items": 1})
+    items = [i for p in props for i in p.get("items") or []]
+    by = {}
+    for i in items:
+        by[i.get("status")] = by.get(i.get("status"), 0) + 1
+    unresolved = sorted({h.get("mention") for i in items for h in i.get("horses") or [] if h.get("status") != "resolved" and h.get("mention")})
+    usage = await find_all("ai_usage", {"message_id": {"$in": mids}}, limit=200000, proj={"_id": 0, "calc_cost_usd": 1, "kind": 1, "actual_input_tokens": 1})
+    return {"messages": len(mids), "items": len(items), "items_by_handling": by,
+            "operations": await db.operations.count_documents({"evidence.message_id": {"$in": mids}}),
+            "treatment_instructions": await db.treatment_instructions.count_documents({"source.message_id": {"$in": mids}}),
+            "charge_candidates": await db.charge_candidates.count_documents({"source.message_id": {"$in": mids}}),
+            "invoices": await db.invoices.count_documents({"provenance.message_id": {"$in": mids}}),
+            "open_clarifications": by.get("needs_clarification", 0),
+            "unresolved_horse_mentions": unresolved[:200],
+            "failed_items": await find_all("replay_items", {"run_id": run["id"], "status": "failed"}, limit=200, proj={"_id": 0, "id": 1, "group": 1, "occurred_at": 1, "error": 1, "who": 1}),
+            "ai_calls": len(usage), "calc_cost_usd": round(sum(u.get("calc_cost_usd") or 0 for u in usage), 4),
+            "provider_reported_calls": sum(1 for u in usage if u.get("actual_input_tokens"))}
+
+
+# ---------------- API (admin only; always acts on the isolated replay database) ----------------
+admin = require_perm("users.manage")
+
+
+async def gate_real(member: dict, sample_only: bool):
+    if sample_only:
+        return
+    cp = await checkpoint()
+    if not cp.get("passed"):
+        raise HTTPException(403, "Real (non-sample) data is blocked until the security checkpoint is signed off")
+    if member.get("preview_auto"):
+        raise HTTPException(403, "Real data needs a real sign-in (preview auto-login is not allowed)")
+
+
+@router.get("")
+async def overview(member: dict = Depends(admin)):
+    use_replay()
+    imports = await find_all("replay_imports", {}, sort=[("imported_at", -1)], limit=50)
+    agg = await db.replay_items.aggregate([{"$group": {"_id": {"g": "$group", "s": "$status"}, "n": {"$sum": 1}, "first": {"$min": "$local_date"},
+                                                        "last": {"$max": "$local_date"}}}]).to_list(200)
+    runs = await find_all("replay_runs", {}, sort=[("created_at", -1)], limit=20)
+    clock = await get_config("replay_clock")
+    return {"database": ENVS["replay"], "groups": GROUPS, "stages": STAGES, "imports": imports, "reference": await reference_status(),
+            "checkpoint": await checkpoint(), "items": [{"group": a["_id"]["g"], "status": a["_id"]["s"], "count": a["n"], "first": a["first"], "last": a["last"]} for a in agg],
+            "runs": runs, "clock": clock, "samples": sorted(f for f in os.listdir(SAMPLE_DIR) if f.endswith((".zip", ".txt")) and "FICTIONAL" in f)}
+
+
+@router.post("/reference")
+async def api_reference(file: UploadFile = File(...), member: dict = Depends(admin)):
+    use_replay()
+    await gate_real(member, False)
+    return await load_reference(member, json.loads(await file.read()), sample=False)
+
+
+@router.post("/reference/sample")
+async def api_reference_sample(member: dict = Depends(admin)):
+    use_replay()
+    return await load_reference(member, json.load(open(f"{SAMPLE_DIR}/reference_FICTIONAL.json")), sample=True)
+
+
+@router.post("/imports")
+async def api_import(file: UploadFile = File(...), group: str = Form(...), member: dict = Depends(admin)):
+    use_replay()
+    await gate_real(member, False)  # anything uploaded is treated as real data
+    raw = await file.read()
+    if len(raw) > 200 * 1024 * 1024:
+        raise HTTPException(413, "Export too large — split it by date range")
+    return await import_export(member, file.filename, raw, group, sample=False)
+
+
+@router.post("/imports/sample")
+async def api_import_sample(body: dict, member: dict = Depends(admin)):
+    use_replay()
+    name = os.path.basename(body.get("name") or "")
+    if "FICTIONAL" not in name or not os.path.exists(f"{SAMPLE_DIR}/{name}"):
+        raise HTTPException(404, "Unknown sample")
+    return await import_export(member, name, open(f"{SAMPLE_DIR}/{name}", "rb").read(), body.get("group") or "", sample=True)
+
+
+@router.post("/estimate")
+async def api_estimate(body: dict, member: dict = Depends(admin)):
+    use_replay()
+    return await estimate(body["start"], body["end"], body.get("groups") or [], body.get("media") or {})
+
+
+@router.post("/runs")
+async def api_start(body: dict, member: dict = Depends(admin)):
+    use_replay()
+    start, end, stage = body["start"], body["end"], body.get("stage") or "day"
+    days = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).days + 1
+    if stage not in STAGES or days < 1 or days > STAGES[stage]:
+        raise HTTPException(422, f"A '{stage}' replay covers at most {STAGES.get(stage, 0)} day(s); this selection is {days}")
+    if not (await reference_status())["approved"]:
+        raise HTTPException(409, "Load an approved reference pack (horses, staff roles, ownership, charging rules) first")
+    if await db.replay_runs.find_one({"status": {"$in": ["running", "paused"]}}):
+        raise HTTPException(409, "Another replay run is in progress — finish or cancel it first")
+    est = await estimate(start, end, body.get("groups") or [], body.get("media") or {})
+    if not est["pending"]:
+        raise HTTPException(409, "Nothing pending in that range (already replayed, or not imported)")
+    await gate_real(member, est["sample_only"])
+    if float(body.get("approved_cost_usd") or 0) < est["estimated_cost_usd"]:
+        raise HTTPException(402, f"Approve at least ${est['estimated_cost_usd']} (the estimate) to start")
+    clock = await get_config("replay_clock")
+    first = await db.replay_items.find_one({**selection(start, end, body.get("groups") or []), "status": "pending"}, {"_id": 0, "occurred_at": 1}, sort=[("occurred_at", 1)])
+    if clock and first["occurred_at"] < clock:
+        raise HTTPException(409, f"The replay clock is already at {clock[:16]}; earlier periods would see later information. Reset the replay first.")
+    run = {"id": uid(), "start": start, "end": end, "stage": stage, "groups": body.get("groups") or GROUPS, "media": {"photos": True, "voice": True, "documents": True, **(body.get("media") or {})},
+           "estimate": est, "approved_cost_usd": float(body["approved_cost_usd"]), "approved_by": member["user_id"], "status": "running", "done": 0, "failed": 0,
+           "created_at": real_now_iso(), "sample_only": est["sample_only"]}
+    await db.replay_runs.insert_one({**run})
+    await audit(member["user_id"], "replay.start", "replay_run", run["id"], {"start": start, "end": end, "approved_cost_usd": run["approved_cost_usd"]})
+    start_task(run["id"])
+    return clean(run)
+
+
+@router.get("/runs/{rid}")
+async def api_run(rid: str, member: dict = Depends(admin)):
+    use_replay()
+    run = await db.replay_runs.find_one({"id": rid}, {"_id": 0})
+    if not run:
+        raise HTTPException(404, "Not found")
+    return {**run, "results": await results(run)}
+
+
+@router.post("/runs/{rid}/{action}")
+async def api_run_action(rid: str, action: str, member: dict = Depends(admin)):
+    use_replay()
+    run = await db.replay_runs.find_one({"id": rid}, {"_id": 0})
+    if not run:
+        raise HTTPException(404, "Not found")
+    if action == "pause" and run["status"] == "running":
+        await db.replay_runs.update_one({"id": rid}, {"$set": {"status": "paused"}})
+    elif action == "resume" and run["status"] in ("paused", "completed"):
+        await db.replay_runs.update_one({"id": rid}, {"$set": {"status": "running"}})
+        start_task(rid)
+    elif action == "retry-failed":
+        # retried items keep their original simulated time; anything that happened later stays as recorded (ledger guards corrections)
+        failed = await find_all("replay_items", {"run_id": rid, "status": "failed"}, proj={"_id": 0, "id": 1})
+        await db.replay_items.update_many({"id": {"$in": [f["id"] for f in failed]}}, {"$set": {"status": "pending"}, "$unset": {"error": ""}})
+        await db.replay_runs.update_one({"id": rid}, {"$set": {"status": "running"}, "$inc": {"failed": -len(failed)}})
+        start_task(rid)
+    elif action == "cancel":
+        await db.replay_runs.update_one({"id": rid}, {"$set": {"status": "cancelled"}})
+    else:
+        raise HTTPException(409, f"Cannot {action} a {run['status']} run")
+    await audit(member["user_id"], f"replay.{action}", "replay_run", rid)
+    return {"ok": True}
+
+
+REPLAY_DERIVED = ("messages", "proposals", "plans", "events", "charge_candidates", "service_requests", "measurements", "observations",
+                  "treatment_instructions", "administrations", "operations", "invoices", "invoice_lines", "attachments", "memberships",
+                  "message_identity", "ai_usage", "processing_jobs", "outbox", "write_journal")
+
+
+@router.post("/reset")
+async def api_reset(body: dict, member: dict = Depends(admin)):
+    """User-triggered, replay database only: removes replayed records and returns every imported item to pending.
+    Imports, stored files and the approved reference pack are kept, so the same period can be replayed reproducibly."""
+    use_replay()
+    if body.get("confirm") != "RESET REPLAY":
+        raise HTTPException(422, "Type RESET REPLAY to confirm")
+    if db.name not in (ENVS["replay"], ENVS["autotest"]):
+        raise HTTPException(500, "Refused: not the replay database")
+    n = {c: (await db[c].delete_many({})).deleted_count for c in REPLAY_DERIVED}
+    await db.users.delete_many({"roster": False})
+    await db.replay_items.update_many({}, {"$set": {"status": "pending"}, "$unset": {"run_id": "", "message_id": "", "error": "", "processed_at": ""}})
+    await db.replay_runs.update_many({"status": {"$in": ["running", "paused"]}}, {"$set": {"status": "cancelled"}})
+    await db.config.delete_one({"key": "replay_clock"})
+    await audit(member["user_id"], "replay.reset", "replay", ENVS["replay"], n)
+    return {"removed": n}

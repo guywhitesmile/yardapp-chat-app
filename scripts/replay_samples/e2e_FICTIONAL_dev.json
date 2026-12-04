@@ -1,0 +1,37 @@
+{
+ "id": "e2e-fictional-oct-2026", "split": "dev", "labeller": "developer (NOT independent)", "reviewed_by": "developer",
+ "reference": "reference_FICTIONAL.json",
+ "exports": [
+  {"name": "WhatsApp Chat - Work FICTIONAL.zip", "group": "Work"},
+  {"name": "WhatsApp Chat - Horses for clipping FICTIONAL.zip", "group": "Horses for clipping"},
+  {"name": "WhatsApp Chat - Ted Chiropractor FICTIONAL.txt", "group": "Ted / Chiropractor"},
+  {"name": "WhatsApp Chat - Racing FICTIONAL.txt", "group": "Racing"},
+  {"name": "WhatsApp Chat - Knockeen Accidents FICTIONAL.txt", "group": "Knockeen Accidents"}
+ ],
+ "period": {"start": "2026-10-24", "end": "2026-10-26"},
+ "expected": {
+  "operations": [
+   {"title_like": "chiro", "horses": ["Kilmeadan Quest"], "state": "reported_completed", "groups": 2},
+   {"title_like": "clip", "horses": ["Copper Tide"], "state": "reported_completed", "groups": 2},
+   {"title_like": "stiff", "horses": ["Helvick Dancer"]},
+   {"title_like": "walker", "horses": ["Clonea Whisper"], "state": "planned"}
+  ],
+  "no_operations": ["bruised knee", "wash bay"],
+  "charges": [
+   {"service_code": "CHIRO", "horse": "Kilmeadan Quest", "amount": "60.00", "account": "fx-acc1"},
+   {"service_code": "CLIP", "horse": "Copper Tide", "amount": "45.00", "account": "fx-acc1", "invoice_matched": true},
+   {"service_code": "MISC", "horse": "Helvick Dancer", "count": 2}
+  ],
+  "no_charges_for": [{"horse": "Clonea Whisper"}],
+  "treatment_instructions": 0,
+  "max_open_clarifications": 3,
+  "ask": [
+   {"question": "Has Copper Tide been clipped?", "as_of": "2026-10-24", "must_not_include": ["clipped this morning", "reported_completed"]},
+   {"question": "Has Copper Tide been clipped?", "as_of": "2026-10-26", "must_include": ["clip"]}
+  ],
+  "dailies": [
+   {"date": "2026-10-24", "must_include": ["Chiropractor"], "must_not_include": ["walker"]},
+   {"date": "2026-10-26", "must_include": ["Clipping"]}
+  ]
+ }
+}

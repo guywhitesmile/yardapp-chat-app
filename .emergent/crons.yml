@@ -1,0 +1,9 @@
+crons:
+  - name: nightly-backup
+    description: "Backs up the replay and main databases at 03:15 Dublin time and verifies the replay backup restores"
+    cron: "15 3 * * *"
+    timezone: "Europe/Dublin"
+    endpoint: "{{BASE_URL}}/api/cron/backup"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

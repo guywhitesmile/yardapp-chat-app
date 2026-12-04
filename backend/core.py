@@ -30,6 +30,8 @@ import contextvars  # noqa: E402
 # automated tests and historical replay each get their own database. Only selectable in preview (never with live auth keys).
 ENVS = {"main": os.environ["DB_NAME"], "autotest": os.environ["DB_NAME"] + "_autotest", "replay": os.environ["DB_NAME"] + "_replay"}
 CURRENT_ENV = contextvars.ContextVar("yard_env", default="main")
+# historical replay: the simulated clock (occurrence time of the message being processed); real time stays available
+SIM_NOW = contextvars.ContextVar("sim_now", default=None)
 SPECIALIST = ("plans", "service_requests", "observations", "measurements", "treatment_instructions")
 
 
@@ -103,7 +105,11 @@ def uid() -> str:
 
 
 def now_dt() -> datetime:
-    return datetime.now(timezone.utc)
+    return SIM_NOW.get() or datetime.now(timezone.utc)
+
+
+def real_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 def now_iso() -> str:
@@ -280,7 +286,7 @@ def _clerk_user(user_id: str) -> dict:
 async def resolve_user(request: Request) -> dict:
     if request.headers.get("authorization") or request.cookies.get("__session"):
         return require_user(request)
-    em = preview_auto_email()
+    em = preview_auto_email() if CURRENT_ENV.get() != "replay" else None  # the real-data environment never auto-signs-in
     if em:
         u = await db.users.find_one({"email": em}, {"_id": 0, "user_id": 1})
         if u:

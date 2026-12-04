@@ -1,0 +1,171 @@
+{
+ "kind": "end_to_end",
+ "scenario": "scripts/replay_samples/e2e_FICTIONAL_dev.json",
+ "independent": false,
+ "label_note": "NOT independent \u2014 developer-written scenario, indicative only",
+ "seconds": 15,
+ "passed": 18,
+ "failed": 1,
+ "by_kind": {
+  "operation": {
+   "pass": 4,
+   "fail": 0
+  },
+  "cross_group_link": {
+   "pass": 2,
+   "fail": 0
+  },
+  "incorrect_merge_or_extra": {
+   "pass": 2,
+   "fail": 0
+  },
+  "charge": {
+   "pass": 2,
+   "fail": 0
+  },
+  "invoice_reconciliation": {
+   "pass": 1,
+   "fail": 0
+  },
+  "rechargeable_decision": {
+   "pass": 0,
+   "fail": 1
+  },
+  "open_clarifications": {
+   "pass": 1,
+   "fail": 0
+  },
+  "treatment_instructions": {
+   "pass": 1,
+   "fail": 0
+  },
+  "confidential_excluded": {
+   "pass": 1,
+   "fail": 0
+  },
+  "ask": {
+   "pass": 2,
+   "fail": 0
+  },
+  "dailies": {
+   "pass": 2,
+   "fail": 0
+  }
+ },
+ "checks": [
+  {
+   "kind": "operation",
+   "ok": true,
+   "detail": "chiro ['Kilmeadan Quest'] \u2192 [('Chiropractor', 'reported_completed')]"
+  },
+  {
+   "kind": "cross_group_link",
+   "ok": true,
+   "detail": "chiro: evidence from 2 group(s), expected 2"
+  },
+  {
+   "kind": "operation",
+   "ok": true,
+   "detail": "clip ['Copper Tide'] \u2192 [('Clipping', 'reported_completed')]"
+  },
+  {
+   "kind": "cross_group_link",
+   "ok": true,
+   "detail": "clip: evidence from 2 group(s), expected 2"
+  },
+  {
+   "kind": "operation",
+   "ok": true,
+   "detail": "stiff ['Helvick Dancer'] \u2192 [('Note Helvick Dancer was stiff coming out this morning', 'observed')]"
+  },
+  {
+   "kind": "operation",
+   "ok": true,
+   "detail": "walker ['Clonea Whisper'] \u2192 [('Put Clonea Whisper on the walker tomorrow', 'planned')]"
+  },
+  {
+   "kind": "incorrect_merge_or_extra",
+   "ok": true,
+   "detail": "unexpected operation like 'bruised knee': []"
+  },
+  {
+   "kind": "incorrect_merge_or_extra",
+   "ok": true,
+   "detail": "unexpected operation like 'wash bay': []"
+  },
+  {
+   "kind": "charge",
+   "ok": true,
+   "detail": "CHIRO Kilmeadan Quest: [('60.00', 'fx-acc1', 'pending')]"
+  },
+  {
+   "kind": "charge",
+   "ok": true,
+   "detail": "CLIP Copper Tide: [('45.00', 'fx-acc1', 'pending')]"
+  },
+  {
+   "kind": "invoice_reconciliation",
+   "ok": true,
+   "detail": "CLIP Copper Tide invoice evidence attached: [True]"
+  },
+  {
+   "kind": "rechargeable_decision",
+   "ok": false,
+   "detail": "no charge expected for {'horse': 'Helvick Dancer'}: [('MISC', 'potential'), ('MISC', 'potential')]"
+  },
+  {
+   "kind": "open_clarifications",
+   "ok": true,
+   "detail": "3 open (max 3)"
+  },
+  {
+   "kind": "treatment_instructions",
+   "ok": true,
+   "detail": "0 (expected 0)"
+  },
+  {
+   "kind": "confidential_excluded",
+   "ok": true,
+   "detail": "AI calls on confidential messages: 0"
+  },
+  {
+   "kind": "ask",
+   "ok": true,
+   "detail": "Has Copper Tide been clipped? @ 2026-10-24: include None exclude ['clipped this morning', 'reported_completed']"
+  },
+  {
+   "kind": "ask",
+   "ok": true,
+   "detail": "Has Copper Tide been clipped? @ 2026-10-26: include ['clip'] exclude None"
+  },
+  {
+   "kind": "dailies",
+   "ok": true,
+   "detail": "Dailies 2026-10-24: include ['Chiropractor'] exclude ['walker']"
+  },
+  {
+   "kind": "dailies",
+   "ok": true,
+   "detail": "Dailies 2026-10-26: include ['Clipping'] exclude None"
+  }
+ ],
+ "pipeline_results": {
+  "messages": 11,
+  "items": 13,
+  "items_by_handling": {
+   "auto_captured": 9,
+   "ignored": 1,
+   "needs_clarification": 3
+  },
+  "operations": 7,
+  "treatment_instructions": 0,
+  "charge_candidates": 4,
+  "invoices": 1,
+  "open_clarifications": 3,
+  "unresolved_horse_mentions": [],
+  "failed_items": [],
+  "ai_calls": 16,
+  "calc_cost_usd": 0,
+  "provider_reported_calls": 0
+ }
+}

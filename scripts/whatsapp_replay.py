@@ -269,6 +269,9 @@ if __name__ == "__main__":
     ap.add_argument("--target", choices=["replay", "main"], default="replay",
                     help="replay = isolated <DB_NAME>_replay database (default); main = the demonstration database")
     a = ap.parse_args()
+    if a.files or a.cleanup:
+        sys.exit("Replays now run from You → Historical replay (API /api/admin/replay): approved reference pack, chronological "
+                 "multi-group replay with a simulated clock, no horse auto-discovery. This script only scores reviewed CSVs (--score).")
     from core import CURRENT_ENV, env_switch_allowed
     if a.target == "replay":
         if not env_switch_allowed():

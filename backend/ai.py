@@ -1,6 +1,7 @@
 import os
 import re
 import json
+from collections import Counter
 import base64
 from datetime import datetime, date, timedelta
 from typing import Optional
@@ -113,14 +114,19 @@ async def llm_json(system: str, prompt: str, images_b64: list | None = None, kin
     files = [ImageContent(image_base64=b) for b in (images_b64 or [])]
     t0 = _t.monotonic()
     try:
-        out = await chat.send_message(UserMessage(text=prompt, file_contents=files) if files else UserMessage(text=prompt))
-        raw = out if isinstance(out, str) else str(out)
+        resp = await chat.send_message_with_tools(UserMessage(text=prompt, file_contents=files) if files else UserMessage(text=prompt))
+        raw = resp.content or ""
         data = _json(raw)
         tin, tout = (len(system) + len(prompt)) // 4 + 1500 * len(files), len(raw) // 4
+        ain, aout = (resp.usage.input_tokens or None), (resp.usage.output_tokens or None)  # provider-reported, when the provider returns it
         pin, pout = prices.get(model[1], [0, 0])
+        cin, cout = (ain or tin), (aout or tout)
         await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), **base, "ok": True, "chars": len(prompt), "est_input_tokens": tin, "est_output_tokens": tout,
-                                      "token_basis": "estimated (characters/4; images ~1500 each)", "calc_cost_usd": round((tin * pin + tout * pout) / 1e6, 6),
-                                      "cost_basis": "calculated from list prices, not provider-billed", "duration_s": round(_t.monotonic() - t0, 2),
+                                      "actual_input_tokens": ain, "actual_output_tokens": aout,
+                                      "token_basis": "provider-reported" if ain else "estimated (characters/4; images ~1500 each)",
+                                      "calc_cost_usd": round((cin * pin + cout * pout) / 1e6, 6), "billed_cost_usd": None,
+                                      "cost_basis": "calculated from configured list prices x tokens; billed cost not available from the provider",
+                                      "duration_s": round(_t.monotonic() - t0, 2),
                                       "images": len(files), "outcome_items": len(data.get("items") or []) if isinstance(data, dict) else None})
         await db.ai_cache.update_one({"key": key}, {"$set": {"key": key, "data": data, "model": model[1], "prompt_version": PROMPT_VERSION, "at": now_iso()}}, upsert=True)
         return data
@@ -233,11 +239,14 @@ async def process_message(member: dict, msg: dict, force: bool = False, job_id: 
         await db.proposals.update_one({"id": pid}, {"$set": {"ai_tiers": tiers}})
         items = list(prior)
         off = max([p["idx"] for p in prior] + [-1]) + 1
+        pool = Counter(item_fp(p) for p in prior)
         for i, it in enumerate(data.get("items") or []):
             if it.get("type") not in (TYPES if tasks_enabled() else TYPES_V1):
                 continue
             v = await validate_item(member, i + off, it, text, idx, staff, open_tasks)
-            if any(p["type"] == v["type"] and {h.get("horse_id") for h in p.get("horses") or []} == {h.get("horse_id") for h in v.get("horses") or []} for p in prior):
+            fp = item_fp(v)
+            if pool[fp] > 0:  # same item already committed on an earlier attempt; each prior item is consumed once
+                pool[fp] -= 1
                 continue
             same = next((a for a in answered if _same_as_answered(v, it, a)), None)
             if same and v["type"] in ("treatment_instruction", "administration") and not _restates_answer(it, same[3]):
@@ -525,6 +534,18 @@ async def validate_item(member, i, it, text, idx, staff, open_tasks) -> dict:
     return {"idx": i, **it, "horses": res, "missing": sorted(set(missing)), "flags": flags, "assignee_id": assignee,
             "assignee_name": names.get(assignee, {}).get("name"), "routing": routing, "status": "pending",
             "ref_task": next(({**x, "due": local_fmt(x.get("due_at"))} for x in open_tasks if x["id"] == it.get("task_ref")), None)}
+
+
+FP_KEYS = ("service", "category", "product", "dose", "unit", "route", "frequency", "due_local", "occurred_local", "start_date", "end_date",
+           "metric", "value", "amount")
+
+
+def item_fp(v: dict) -> str:
+    """Identity of an extracted item: type, exact horse set, the distinguishing fields and the normalised title words.
+    Two bute doses at different times, or two different services for one horse, stay distinct."""
+    words = sorted(set(re.findall(r"[a-z0-9]+", str(v.get("title") or v.get("text") or "").lower())))
+    return json.dumps([v.get("type"), sorted(h.get("horse_id") or h.get("mention") or "" for h in v.get("horses") or []),
+                       {k: str(v.get(k) or "").strip().lower() for k in FP_KEYS}, words])
 
 
 PERM_FOR = {"treatment_instruction": "treat.record", "administration": "treat.record", "measurement": "monitor.record",
