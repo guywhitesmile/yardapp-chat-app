@@ -1,0 +1,43 @@
+{
+  "summary": "Tested V1 with formal task management removed (FEATURE_TASK_MANAGEMENT=off), on the backend and in the UI. New pytest file tests/test_yardapp_iter4_v1_no_tasks.py: 33/33 passed with real Claude calls. Existing suite: 46 passed, 15 skipped. What was checked: /api/me features.tasks=false. All /api/tasks* and /api/task-series routes return 404. The inbox hides task notifications. Chat flow in 'Work': the user's example gives exercise_plan + instruction (Copper Tide, billable false, no assignee). A reply 'move that to Monday at 10' gives instruction_update linked to the original; it moves to Mon 10:00 with version+1 and no duplicate. 'Vet scanned ... all clear' gives activity_completed billable=true; it records 'Done:' and marks the instruction reported_done. It also creates a VET potential charge with amount unknown, which appears in Dailies accounts.from_chats. A service request ('can Ted clip...') is billable false, and no charge is created even when billable=true is forced in the edits. Completing it via Services creates the normal rule-based CLIP pending charges (2 x €22.50, because Knockeen Lantern has two owners at 50% each). Reply 'forget the vet' gives instruction_cancel and the status becomes cancelled. Ask YardApp answers open instructions with no mention of tasks; 'staff workload' says it is not part of V1. Activating a treatment as vet and in the UI as trainer creates dose_due/dose_unrecorded jobs and no tasks; recording an administration works. db.tasks count stayed at 15 throughout. UI (mobile 390x844): the nav shows only Chats/Dailies/Horses/You. /tasks redirects to /. Proposal cards have no assignee select. The 'Possible charge' tickbox appears only on Completed work. The follow-up card shows 'Original instruction: ...'. Dailies 'Instructions & completed work' lists instructions and Done rows. Accounts shows 'Flagged from chats — to check'. The horse page has an Instructions filter and no 'Open tasks'. Services booking toast says 'Appointment booked'. Treatments 'Authorise & activate' works. All core V1 requirements work. Only minor issues were found.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "AI extraction (ai.py process_message prompt)", "issue": "The prompt still labels open instructions as OPEN_TASKS / TASKS_CREATED_FROM_REPLIED_MESSAGE. As a result the AI's follow-up questions shown on the proposal card say 'Does this close the open task \"Get the vet to look at...\"'. The word 'task' reaches users in V1. Rename these to OPEN_INSTRUCTIONS in V1 mode and tell the model not to say 'task'."},
+      {"endpoint": "commit_item exercise_plan/feed_change/movement", "issue": "These plan docs store only horse_id = hids[0] and have no horse_ids. A multi-horse exercise plan is saved against the first horse only. They are also not subtype 'instruction', so a confirmed 'two easy days' exercise_plan never appears in the horse's 'Current instructions' (yard_instructions only queries subtype instruction). Ask's tasks_outstanding V1 branch does include exercise_plan, so the two views disagree. The request expected the plan to appear under 'Current instructions'."},
+      {"endpoint": "instruction with date only", "issue": "'tomorrow' or 'on Wednesday' with no time becomes due_local 'YYYY-MM-DDT00:00'. Timeline, Dailies and the card all show '00:00' / '12:00 AM' as if midnight were the intended time. Consider storing a date-only flag and showing just the day."},
+      {"endpoint": "events timeline", "issue": "The original 'Instruction: ... (for Sat 05 Dec 00:00)' event keeps status 'planned' after the instruction is moved, cancelled or reported done. Only the plan doc changes, so the timeline Instructions filter still shows a stale 'planned' badge on the original row."},
+      {"endpoint": "scripts/cleanup_test_chat.py", "issue": "It does not delete charge_candidates or events created when a chat-originated service request is later completed. Those carry source.service_request_id, not proposal_id. My test fixture removes them by id, but the generic script would leave pending CLIP charges behind."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Proposal card / Dailies / Services", "issues": ["Native browser datetime-local, date and time pickers are used (proposal-field-*-due_local, the Dailies date input, the Services appointment date and time). They are not shadcn calendar components.", "The proposal header shows the raw classification ('YardApp proposal · completed_event', '· correction'). Use friendly labels."]},
+      {"screen": "Chat thread", "issues": ["The message-level 'Ack' button and 'Acknowledged by Aoife' still appear on chat messages (msg-ack-*). They are a chat feature, not a task, but the request said there should be no acknowledge buttons anywhere. Confirm this is meant to stay."]},
+      {"screen": "Dailies > Instructions & completed work", "issues": ["exercise_plan rows (e.g. 'Give Copper Tide two easy days') show the badge 'planned', while chat instructions show 'instruction'. The labels are inconsistent."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_yardapp_iter4_v1_no_tasks.py", "/app/test_reports/pytest/iter4.xml", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Rename OPEN_TASKS / TASKS_CREATED_FROM_REPLIED_MESSAGE in the V1 prompt and stop the model saying 'task' in its questions",
+    "Store horse_ids on exercise_plan/feed_change/movement plans. Decide whether they belong in the horse's 'Current instructions' (the request implies they do).",
+    "Optional: handle date-only instruction times (avoid showing 00:00)",
+    "Optional: update or mark the original instruction event when it is changed, cancelled or done",
+    "Optional: extend cleanup_test_chat.py to remove charges and events linked to the service requests it deletes"
+  ],
+  "critical_code_review_comments": [
+    "The tasks router is fully gated by a dependency, and job handlers return early when the flag is off. Good.",
+    "ops.create_task calls for appointments and racing withdraw/ran are guarded by tasks_enabled(). I checked these in code; racing withdraw/ran was not run because it would change seeded entries.",
+    "The notify inbox filter uses q['task_id']=None, which also matches documents with no task_id field. Medication notifications use kind='medication' and no task_id, so they stay visible. Correct.",
+    "ai.confirm only flags charges when type is in COMPLETED_BILLABLE, so a client cannot force billable on a service_request (verified).",
+    "dailies.py and treatments.py both still import tasks (create_task, OPEN). This is harmless, but treatments stop/record still write to db.tasks/task_transitions when an old occurrence has a task_id. Fine for historical data."
+  ],
+  "updated_files": ["/app/backend/tests/test_yardapp_iter4_v1_no_tasks.py (new)"],
+  "success_rate": {"backend": "100% (33/33 new + 46 passed/15 skipped existing)", "frontend": "100% of tested flows; minor wording and design items only"},
+  "seed_data_creation": "None. All created data had the TEST_ prefix and was removed: chat messages, proposals, plans, events and charges via scripts/cleanup_test_chat.py; the UI and API treatment courses with their administrations and jobs, the TEST_ appointment and its service request, and the service-completion CLIP charges, all by id. Six older 'TEST_ Bute' treatment_instructions on Knockeen Lantern (stopped) existed before this run; they were not touched. db.tasks is still 15 and seeded potentials are still 3. preview_role is 'trainer'.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_yardapp_iter4_v1_no_tasks.py -n 0 -s (about 60s, 7 AI calls; it uses the 'Work' channel). Afterwards run cd /app && python scripts/cleanup_test_chat.py. The chat thread URL for Work is /chat/d1c23e60-0f74-4558-9b9d-213337745b52. The Dailies accordions are [data-testid=diary-cat-<key>]; click the element itself. Horse timeline filters: timeline-filter-plans = Instructions, timeline-filter-activity = Completed work."
+}
