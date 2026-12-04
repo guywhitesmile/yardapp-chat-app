@@ -7,7 +7,7 @@ import { Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
 import { useMe, can } from "@/App";
 
-function useVoice(onText) {
+export function useVoice(onText) {
   const rec = useRef(null);
   const [on, setOn] = useState(false);
   const start = async () => {
@@ -27,7 +27,7 @@ function useVoice(onText) {
   return { on, start, stop };
 }
 
-function Reply({ x, reload }) {
+export function Reply({ x, reload }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const voice = useVoice((t) => setText((v) => (v ? v + " " : "") + t));

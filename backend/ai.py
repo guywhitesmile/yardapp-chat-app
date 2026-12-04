@@ -14,7 +14,7 @@ from storage import get_bytes
 
 router = APIRouter(prefix="/api")
 MODEL = ("anthropic", os.environ.get("AI_MODEL", "claude-opus-5-5"))
-PROMPT_VERSION = "extract-v1.5"
+PROMPT_VERSION = "extract-v1.6"
 TYPES = ["task", "task_update", "task_cancel", "treatment_instruction", "administration", "measurement", "observation",
          "service_request", "service_completed", "activity_completed", "movement", "exercise_plan", "feed_change", "equipment_request", "note"]
 TYPES_V1 = ["instruction", "instruction_update", "instruction_cancel", "activity_completed", "treatment_instruction", "administration", "measurement",
@@ -35,7 +35,8 @@ Return ONLY JSON matching:
    "billable": bool, "charge_hint": short description of what an owner might be charged for, or null,
    "confidence": 0..1, "questions": [targeted clarification questions]}}]}}
 Rules: never invent doses, dates, times, horse names or completion. Leave unknown fields null and add a question.
-Relative dates/times ("4pm", "half four" = 16:30, "tomorrow") resolve from MESSAGE_TIME in Europe/Dublin. If AM/PM unclear set date_ambiguous.
+Relative dates/times ("4pm", "half four" = 16:30, "tomorrow") resolve from MESSAGE_TIME in Europe/Dublin. Yard working hours apply to a bare
+hour: "at 8" to "at 11" mean morning, "at 1" to "at 6" mean afternoon; set date_ambiguous only when both readings are realistic (e.g. "at 7", "at 12").
 Distinguish instructions (future) from completed events (past tense "was clipped", "gave"). "Move it to half four" -> task_update with task_ref.
 Requests to see a horse trot, or do work, are tasks. Clipping requests are service_request (sedation is NEVER inferred).
 For photos of lists/whiteboards produce one item per row. General chat -> classification conversation and items [].
@@ -136,9 +137,7 @@ async def process_message(member: dict, msg: dict, force: bool = False):
     answered = []
     if not tasks_enabled() and text:
         try:
-            only, answered = await match_open_questions(member, {**msg, "text": text})
-            if only:
-                return
+            _, answered = await match_open_questions(member, {**msg, "text": text})
         except Exception as e:
             log.error("clarification match failed: %s", e)
     ch = await db.channels.find_one({"id": msg["channel_id"]}, {"_id": 0})
@@ -147,7 +146,7 @@ async def process_message(member: dict, msg: dict, force: bool = False):
     pid = uid()
     await db.proposals.update_one({"message_id": msg["id"]}, {"$set": {"id": pid, "message_id": msg["id"], "channel_id": msg["channel_id"],
                                   "author_id": member["user_id"], "status": "processing", "items": [], "created_at": now_iso(),
-                                  "model": MODEL[1], "prompt_version": PROMPT_VERSION, "source_text": text,
+                                  "model": MODEL[1], "prompt_version": PROMPT_VERSION, "source_text": text, "replay_batch": msg.get("replay_batch"),
                                   "source_attachment_ids": [i["id"] for i in images]}}, upsert=True)
     try:
         idx = await horse_index(None)  # central register for identification; reads stay permission-scoped
@@ -175,7 +174,9 @@ async def process_message(member: dict, msg: dict, force: bool = False):
                   f"{lbl_open}: {json.dumps([{'id': t['id'], 'title': t['title'], 'due': local_fmt(t.get('due_at')) if t.get('due_at') and len(str(t['due_at'])) > 10 else t.get('due_at')} for t in open_tasks])}\n"
                   f"RECENT_THREAD (context only, do not extract from it): {thread}\n"
                   + (f"REPLYING_TO: {(reply or {}).get('text', '')[:200]}\n" if reply else "")
-                  + (f"{lbl_rep} (prefer these for 'it'/'that'): {json.dumps(replied_tasks)}\n" if replied_tasks else "") +
+                  + (f"{lbl_rep} (prefer these for 'it'/'that'): {json.dumps(replied_tasks)}\n" if replied_tasks else "")
+                  + (f"ALREADY_ANSWERED (this message also answered these open questions; set \"answer_only\": true ONLY on an item that merely restates "
+                     f"that answer — every NEW instruction, report or correction must still be its own item): {json.dumps([a[2] for a in answered])}\n" if answered else "") +
                   f"<message>\n{text}\n</message>" + ("\n(Attached photo(s): extract each row.)" if images else ""))
         data = await llm_json(system_prompt(), prompt, [i["b64"] for i in images])
         items = []
@@ -183,10 +184,16 @@ async def process_message(member: dict, msg: dict, force: bool = False):
             if it.get("type") not in (TYPES if tasks_enabled() else TYPES_V1):
                 continue
             v = await validate_item(member, i, it, text, idx, staff, open_tasks)
-            if any(v["type"] == t and hs & {h.get("horse_id") for h in v.get("horses") or []} for t, hs in answered):
+            same = next((a for a in answered if _same_as_answered(v, it, a)), None)
+            if same and v["type"] in ("treatment_instruction", "administration"):
+                v["questions"] = [f"Is this a new instruction, or the same one as earlier (“{same[2]}”)?"] + (v.get("questions") or [])
+                v["flags"] = v["flags"] + ["possible repeat of an earlier instruction"]
+                v["possible_repeat_of"] = same[2]
+            elif same:
                 continue
             items.append(v)
         status = "pending_review" if items else "no_action"
+        log.info("extract msg=%s raw=%d kept=%d answered=%d class=%s", msg["id"], len(data.get("items") or []), len(items), len(answered), data.get("classification"))
         await db.proposals.update_one({"id": pid}, {"$set": {"status": status, "classification": data.get("classification"), "items": items}})
         await db.messages.update_one({"id": msg["id"]}, {"$set": {"classification": data.get("classification")}})
         if items and not tasks_enabled():
@@ -260,8 +267,11 @@ NEVER assume or default doses, units, routes, start dates, durations, times or p
 Durations: "for 5 days" -> put "duration": "5 days"; set end_date only when the start date is known (start + days - 1).
 Dates: resolve "tomorrow", "Monday" from REPLY_TIME (Europe/Dublin) as YYYY-MM-DD; times as YYYY-MM-DDTHH:MM only if a time is said."""
 MATCH_SYS = """A new yard group-chat message arrived. OPEN_QUESTIONS are things the yard is still waiting to hear.
-Return JSON {"answers": [{"key": "<key>", "only_answer": true|false}]} for questions this message clearly answers
-(only_answer=true if the message contains nothing else worth recording). Return {"answers": []} if unsure."""
+Return JSON {"answers": [{"key": "<key>"}]} for questions this message clearly ANSWERS. Return {"answers": []} if unsure.
+A message answers a question only if it supplies what that question is waiting for, about the SAME horse and the SAME subject.
+A new instruction for the same horse (for example a fresh medication, dose or course) is NOT an answer unless it explicitly fills in the
+missing details of that earlier item (REPLYING_TO that message is strong evidence; mere same group or same horse is not).
+Being in the same group or about a similar topic is never enough."""
 CORE_FIELDS = ("type", "title", "notes", "product", "dose", "unit", "route", "frequency", "start_date", "end_date", "duration", "due_local",
                "new_due_local", "occurred_local", "service", "task_ref", "category", "summary", "billable")
 
@@ -340,14 +350,17 @@ async def attention_reply(pid: str, idx: int, body: ReplyIn, member: dict = Depe
 async def match_open_questions(member, msg: dict) -> bool:
     """A normal group message that answers an open clarification resolves it. Returns True if the message was only an answer."""
     since = (now_dt() - timedelta(days=7)).isoformat()
+    text = msg.get("text") or msg.get("transcript") or ""
     open_ = [(p, i) for p in await find_all("proposals", {"channel_id": msg["channel_id"], "created_at": {"$gte": since, "$lt": msg["created_at"]},
-                                                          "items.status": "needs_clarification"}, limit=20)
+                                                          "replay_batch": msg.get("replay_batch"), "items.status": "needs_clarification"}, limit=20)
              for i in p["items"] if i["status"] == "needs_clarification"]
-    if not open_ or not (msg.get("text") or msg.get("transcript")):
+    open_ = [(p, i) for p, i in open_ if await _plausible_answer(msg, text, p, i)]
+    if not open_ or not text:
         return False, []
-    qs = [{"key": f"{p['id']}:{i['idx']}", "about": i.get("summary") or i.get("title"), "original": p["source_text"][:200],
-           "waiting_for": still_needed(i)} for p, i in open_]
-    data = await llm_json(MATCH_SYS, f"OPEN_QUESTIONS: {json.dumps(qs)}\nNEW_MESSAGE from {member['name']}: {msg.get('text') or msg.get('transcript')}", kind="clarification_match")
+    qs = [{"key": f"{p['id']}:{i['idx']}", "horses": [h.get("name") or h.get("mention") for h in i.get("horses") or []],
+           "about": i.get("summary") or i.get("title"), "original": p["source_text"][:200], "waiting_for": still_needed(i),
+           "new_message_replies_to_it": msg.get("reply_to") == p["message_id"]} for p, i in open_]
+    data = await llm_json(MATCH_SYS, f"OPEN_QUESTIONS: {json.dumps(qs)}\nNEW_MESSAGE from {member['name']}: {text}", kind="clarification_match")
     only, answered = False, []
     for a in data.get("answers") or []:
         pid, _, ix = str(a.get("key", "")).partition(":")
@@ -357,10 +370,42 @@ async def match_open_questions(member, msg: dict) -> bool:
             await apply_answer(member, pid, int(ix), msg.get("text") or msg.get("transcript"), {"at": msg["created_at"], "reply_message_id": msg["id"]})
             only = only or bool(a.get("only_answer"))
             orig = next(i for p, i in open_ if p["id"] == pid and i["idx"] == int(ix))
-            answered.append((orig["type"], {h.get("horse_id") for h in orig.get("horses") or []}))
+            answered.append((orig["type"], {h.get("horse_id") for h in orig.get("horses") or []}, orig.get("summary") or orig.get("title"), orig))
         except HTTPException:
             pass
     return only, answered
+
+
+def _same_as_answered(v: dict, raw: dict, a: tuple) -> bool:
+    """An extracted item is dropped only when it is the answered record itself (same type and horse; for medication also the
+    same product and no conflicting dose). A different medication, dose or subject is always kept as its own record."""
+    t, hs, _, orig = a
+    if v["type"] != t or not hs & {h.get("horse_id") for h in v.get("horses") or []}:
+        return False
+    if t in ("treatment_instruction", "administration"):
+        p1, p2 = (raw.get("product") or "").lower(), (orig.get("product") or "").lower()
+        if p1 and p2 and p1 not in p2 and p2 not in p1:
+            return False
+        if raw.get("dose") and orig.get("dose") and re.sub(r"[^0-9.]", "", str(raw["dose"])) != re.sub(r"[^0-9.]", "", str(orig["dose"])):
+            return False
+        return True
+    return bool(raw.get("answer_only")) or not raw.get("title") or (raw.get("title") or "").lower() in (orig.get("title") or "").lower()
+
+
+async def _plausible_answer(msg: dict, text: str, p: dict, it: dict) -> bool:
+    """Deterministic guard before the AI match: a reply to the original message, or a message naming this item's horse
+    (or no horse at all), can answer it; a message about other horses only never can."""
+    if msg.get("reply_to") == p["message_id"]:
+        return True
+    hids = [h.get("horse_id") for h in it.get("horses") or [] if h.get("horse_id")]
+    if not hids:
+        return True
+    tl = text.lower()
+    names = {h["id"]: [n for n in [h.get("name"), h.get("stable_name"), *(h.get("aliases") or [])] if n]
+             for h in await find_all("horses", {}, proj={"_id": 0, "id": 1, "name": 1, "stable_name": 1, "aliases": 1}, limit=2000)}
+    mentions_this = any(n.lower() in tl for h in hids for n in names.get(h, []))
+    mentions_other = any(n.lower() in tl for h, ns in names.items() if h not in hids for n in ns if len(n) > 2)
+    return mentions_this or not mentions_other
 
 
 def _num_in_source(val, text):

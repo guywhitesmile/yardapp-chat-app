@@ -3,10 +3,11 @@ import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT, eur, BACKEND } from "@/lib/api";
 import { PageHeader, Badge, Spinner, Section, Btn, Card, Field, inputCls } from "@/components/Shell";
-import { ChargeRow } from "@/pages/Dailies";
+import { ChargeRow } from "@/components/ChargeRow";
 import { useMe, can } from "@/App";
 
 function Queue() {
+  const me = useMe();
   const [status, setStatus] = useState("pending,needs_information,queried,deferred");
   const { data, loading, reload } = useFetch(`/accounts/candidates?status=${status}`, [status]);
   const rights = useFetch("/accounts/rights");
@@ -14,7 +15,7 @@ function Queue() {
   return (<>
     <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{groups.map(([k, l]) => <Btn key={k} variant={status === k ? "primary" : "ghost"} onClick={() => setStatus(k)} data-testid={`acc-status-${l.toLowerCase()}`}>{l}</Btn>)}</div>
     {data && <p className="px-4 pt-2 text-sm" data-testid="acc-totals">{data.totals.count} items · known {eur(data.totals.known_total)} · {data.totals.unknown_count} unknown amount(s)</p>}
-    <Section title="">{loading && !data ? <Spinner /> : (data?.items || []).map((c) => <ChargeRow key={c.id} c={c} reload={reload} rights={rights.data?.mine || []} />)}</Section>
+    <Section title="">{loading && !data ? <Spinner /> : (data?.items || []).map((c) => <ChargeRow key={c.id} c={c} reload={reload} rights={rights.data?.mine || []} canManage={can(me, "accounts.manage")} />)}</Section>
   </>);
 }
 
@@ -45,6 +46,7 @@ function Yardman() {
     <Section title="Yardman adapter">{!s ? <Spinner /> : <Card className="space-y-2 text-sm" data-testid="yardman-status">
       <p className="rounded-lg bg-[#fef2f2] border border-[#fecaca] px-3 py-2 text-xs font-semibold text-[#991b1b]" data-testid="yardman-mock-banner">
         SIMULATED (MOCK) — YardApp is not connected to Yardman. Nothing is posted to Yardman; duplicate checks run only against mock or manually entered transactions.</p>
+      <p className="rounded-lg bg-[#f3f4f6] px-3 py-2 text-xs text-[#374151]" data-testid="yardman-manual-note">If you have already entered a charge in Yardman yourself, open it in the Queue and tap “Already in Yardman…”. That records who, when and the reference — it is a manual report, not a verified reconciliation.</p>
       <p className="font-bold text-[#991b1b]">{s.adapter}</p><p>{s.automatic_posting}</p>
       <p>Snapshot: {s.snapshot_source} · last sync {fmtDT(s.last_sync)} {s.stale && <Badge tone="red">stale — export blocked</Badge>} · {s.snapshot_count} transactions</p>
       <div className="flex flex-wrap gap-2">

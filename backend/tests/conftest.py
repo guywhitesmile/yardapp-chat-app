@@ -132,6 +132,7 @@ _SESSION_T0 = [None]
 
 
 def pytest_configure(config):
+    config.addinivalue_line("markers", "ai: depends on live AI interpretation (reported separately from deterministic results)")
     _SESSION_T0[0] = _now()
     if not hasattr(config, "workerinput"):  # controller (or -n 0) only; runs before xdist workers start collecting
         _setup_fixtures()

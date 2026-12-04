@@ -196,18 +196,6 @@ class TestServices:
 
 # ---------- Accounts ----------
 class TestAccounts:
-    @pytest.mark.skip(reason="Requires the removed demo seed charge marked already_in_yardman (demo data deleted 2026-12-04)")
-    def test_dup_block_and_decisions(self, api):
-        items = api("accounts").get("/api/accounts/candidates").json()["items"]
-        dup = [c for c in items if c.get("dup_status") == "already_in_yardman"]
-        assert dup, "seeded duplicate expected"
-        assert api("accounts").post(f"/api/accounts/candidates/{dup[0]['id']}/decision", json={"action": "approve"}).status_code == 409
-        unk = [c for c in items if c["amount"] is None]
-        if unk:
-            assert api("accounts").post(f"/api/accounts/candidates/{unk[0]['id']}/decision", json={"action": "approve"}).status_code == 409
-        for a in ("decline", "query", "defer"):
-            assert api("accounts").post(f"/api/accounts/candidates/{dup[0]['id']}/decision", json={"action": a}).status_code == 400
-
     def test_staff_cannot_decide(self, api):
         items = api("accounts").get("/api/accounts/candidates").json()["items"]
         assert api("staff_a").post(f"/api/accounts/candidates/{items[0]['id']}/decision", json={"action": "approve"}).status_code == 403
@@ -267,17 +255,6 @@ class TestInvoices:
 
 # ---------- Racing / Travel / Incidents ----------
 class TestOps:
-    @pytest.mark.skip(reason="Requires removed demo seed race entries (demo data deleted 2026-12-04); race creation is covered in iter2 TestRacing")
-    def test_racing_validate_gate(self, api):
-        races = api("racing").get("/api/racing/races").json()
-        entries = [e for r in races for e in r.get("entries", [])]
-        assert entries, races[:1]
-        e = entries[0]
-        r = api("trainer").post(f"/api/racing/entries/{e['id']}/enter", json={})
-        if not e.get("validated_by_office"):
-            assert r.status_code == 409
-        assert api("racing").post(f"/api/racing/entries/{e['id']}/withdraw", json={}).status_code == 400
-
     def test_trip_lifecycle(self, api):
         hs = horses(api)
         hid = hs["Ardmore Flyer"]["id"]

@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from core import (db, uid, now_iso, now_dt, find_all, active_member, has_perm, record_event, local_to_utc, local_fmt, local_date,
+from core import (db, uid, now_iso, now_dt, find_all, active_member, has_perm, allowed_horse_ids, record_event, local_to_utc, local_fmt, local_date,
                   today_local, users_by_id, audit)
 
 router = APIRouter(prefix="/api")
@@ -164,7 +164,12 @@ def plain(p: dict, it: dict) -> dict:
     need = still_needed(it)
     if it["status"] == "needs_verification" and not need:
         need = ["Needs a vet or trainer to confirm before it becomes a medication record."]
+    med = it["type"] in ("treatment_instruction", "administration")
+    reported = ", ".join(str(x) for x in [" ".join(str(v) for v in (it.get("dose"), it.get("unit"), it.get("product")) if v), it.get("route"), it.get("frequency"),
+                                           it.get("duration"), it.get("start_date") and f"from {it['start_date']}"] if x)
     return {"horses": [h.get("name") or h.get("mention") for h in it.get("horses") or []] or ["(no horse named)"],
+            "label": ("Administration reported in chat" if it["type"] == "administration" else "Treatment instruction reported in chat") if med else None,
+            "stage": "Awaiting authorised verification" if med else None, "reported": reported if med else None, "medical": med,
             "message": p.get("source_text"), "author": p.get("author_name"), "at": p.get("created_at"),
             "summary": it.get("summary") or it.get("title") or "", "still_needed": need,
             "conversation": [{"name": c.get("name"), "text": c.get("text")} for c in it.get("conversation") or []]}
@@ -179,10 +184,13 @@ async def attention(member: dict = Depends(active_member)):
     since = (now_dt() - timedelta(days=14)).isoformat()
     out = []
     my_ch = [m["channel_id"] async for m in db.memberships.find({"user_id": member["user_id"]}, {"channel_id": 1})]
+    scope = await allowed_horse_ids(member)
     for p in await find_all("proposals", {"created_at": {"$gte": since}, "channel_id": {"$in": my_ch}, "items.status": {"$in": ["needs_clarification", "needs_verification"]}},
                             sort=[("created_at", -1)], limit=100):
         mine = p["author_id"] == member["user_id"]
         for it in p["items"]:
+            if scope is not None and {h.get("horse_id") for h in it.get("horses") or [] if h.get("horse_id")} - set(scope):
+                continue
             route = "medication" if it["type"] in ("treatment_instruction", "administration") or it.get("category") in MEDICAL else "general"
             who = routing.get(route) or []
             allowed_r = (mine and "author" in who) or member["role"] in who or any(has_perm(member, w) for w in who if "." in w)
@@ -205,4 +213,9 @@ async def attention(member: dict = Depends(active_member)):
             out.append({"kind": "verify_activity" if a["status"] == "reported_completed" else "unconfirmed", "activity": v,
                         "reason": "Vet work reported in chat — verify to make it an official record" if a["status"] == "reported_completed"
                         else "Vet work was planned but nobody has reported it done"})
+    if has_perm(member, "tasks.manage_all"):
+        import ledger
+        for o in await ledger.query(member, {"needs_review": True}, limit=20):
+            out.append({"kind": "conflict", "op": {k: o.get(k) for k in ("id", "title", "horse_ids", "conflicts", "occurred_date")},
+                        "reason": "Messages disagree about whether this was done — check which is right"})
     return out

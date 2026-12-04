@@ -75,6 +75,9 @@ async def horse_detail(hid: str, type: str = "", frm: str = "", to: str = "", me
     h["services"] = await find_all("service_requests", {"horse_id": hid}, sort=[("created_at", -1)])
     h["movements"] = await find_all("movements", {"horse_id": hid}, sort=[("actual_at", -1)])
     h["racing"] = await find_all("race_entries", {"horse_id": hid})
+    races = {r["id"]: r for r in await find_all("races", {"id": {"$in": [e.get("race_id") for e in h["racing"]]}, "date": {"$gte": today_local()}})}
+    nxt = sorted([(races[e["race_id"]]["date"], e) for e in h["racing"] if e.get("race_id") in races and e.get("status") not in ("withdrawn", "non_runner")], key=lambda x: x[0])
+    h["next_race"] = {"date": nxt[0][0], "course": races[nxt[0][1]["race_id"]].get("course"), "status": nxt[0][1].get("status")} if nxt else None
     h["plans"] = await find_all("plans", {"horse_id": hid}, sort=[("occurred_at", -1)])
     h["documents"] = await find_all("attachments", {"horse_ids": hid}, proj={"_id": 0, "path": 0})
     h["assigned_staff"] = await find_all("staff_assignments", {"barn_id": h.get("barn_id"), "end_date": None})

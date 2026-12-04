@@ -33,9 +33,9 @@ export function BottomNav({ features = {} }) {
           const Icon = t.icon;
           return (
             <Link key={t.to} to={t.to} data-testid={`nav-${t.label.toLowerCase()}`} aria-current={active ? "page" : undefined}
-              className={`flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded-full transition-colors duration-200 ${active ? "bg-[#f1f3f4] text-[#111827]" : "text-[#374151] hover:bg-[#f7f7f8]"}`}>
+              className={`flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded-full transition-colors duration-200 ${active ? "bg-[#EEF4F1] text-[#0B3D2E]" : "text-[#9CA3AF] hover:bg-[#f7f7f8]"}`}>
               <Icon className="h-[22px] w-[22px]" strokeWidth={1.8} />
-              <span className="text-[11px] font-medium">{t.label}</span>
+              <span className="text-[11px] font-semibold">{t.label}</span>
             </Link>
           );
         })}

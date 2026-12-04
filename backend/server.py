@@ -101,6 +101,7 @@ async def startup():
             from treatments import schedule_dose_alerts
             for a in await find_all("administrations", {"status": "due", "due_at": {"$gt": now_iso()}}, limit=2000):
                 await schedule_dose_alerts(a)
+    app.state.recover = asyncio.create_task(ledger.recover())
 
 
 
