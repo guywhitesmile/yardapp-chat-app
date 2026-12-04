@@ -43,6 +43,8 @@ function Yardman() {
   const s = st.data;
   return (<>
     <Section title="Yardman adapter">{!s ? <Spinner /> : <Card className="space-y-2 text-sm" data-testid="yardman-status">
+      <p className="rounded-lg bg-[#fef2f2] border border-[#fecaca] px-3 py-2 text-xs font-semibold text-[#991b1b]" data-testid="yardman-mock-banner">
+        SIMULATED (MOCK) — YardApp is not connected to Yardman. Nothing is posted to Yardman; duplicate checks run only against mock or manually entered transactions.</p>
       <p className="font-bold text-[#991b1b]">{s.adapter}</p><p>{s.automatic_posting}</p>
       <p>Snapshot: {s.snapshot_source} · last sync {fmtDT(s.last_sync)} {s.stale && <Badge tone="red">stale — export blocked</Badge>} · {s.snapshot_count} transactions</p>
       <div className="flex flex-wrap gap-2">

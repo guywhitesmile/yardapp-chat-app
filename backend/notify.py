@@ -51,7 +51,7 @@ async def cancel_jobs(task_id: str, reason: str):
 async def notify(user_id: str, title: str, body: str, link: str = "/", urgent: bool = False, task_id: str | None = None,
                  dedupe_key: str | None = None, kind: str = "task"):
     """In-app inbox item (always) + queued push attempts per device. Never claims delivery."""
-    if not user_id:
+    if not user_id or os.environ.get("NOTIFICATIONS_OFF", "").lower() in ("1", "on", "true"):
         return None
     n = {"id": uid(), "user_id": user_id, "title": title, "body": body, "link": link, "urgent": urgent, "task_id": task_id,
          "kind": kind, "created_at": now_iso(), "read_at": None, "opened_at": None,

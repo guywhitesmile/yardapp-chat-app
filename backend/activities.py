@@ -41,8 +41,15 @@ def when_fields(local: str | None) -> dict:
     return {"planned_for": utc, "planned_date": local_date(utc), "time_specified": True}
 
 
-def effective_status(a: dict) -> str:
+def effective_status(a: dict, as_of: str | None = None) -> str:
+    """as_of = local day being viewed (historical Dailies show the status as it stood that day)."""
+    if as_of and a.get("history"):
+        hist = [h for h in a["history"] if h.get("status") and local_date(h.get("at")) <= as_of]
+        if hist:
+            a = {**a, "status": hist[-1]["status"]}
     if a["status"] in PLANNED:
+        if as_of and as_of < today_local():
+            return a["status"] if not a.get("planned_date") or a["planned_date"] >= as_of else "completion_unconfirmed"
         if a.get("planned_date") and a["planned_date"] < today_local():
             return "completion_unconfirmed"
         if a.get("time_specified") and a.get("planned_for") and a["planned_for"] < (now_dt() - timedelta(hours=6)).isoformat():
@@ -50,9 +57,9 @@ def effective_status(a: dict) -> str:
     return a["status"]
 
 
-def view(a: dict, users: dict | None = None) -> dict:
+def view(a: dict, users: dict | None = None, as_of: str | None = None) -> dict:
     users = users or {}
-    st = effective_status(a)
+    st = effective_status(a, as_of)
     src = a.get("source") or {}
     when = (local_fmt(a["planned_for"]) if a.get("time_specified") else a.get("planned_date")) or ""
     return {**{k: v for k, v in a.items() if k != "_id"}, "effective_status": st, "status_label": STATUS_LABEL.get(st, st),
@@ -64,26 +71,27 @@ def _day_keys(*vals):
     return sorted({v for v in vals if v})
 
 
-async def _event(member, a, summary, status):
-    await record_event(member["user_id"], "activity." + status, a.get("horse_ids") or [], now_iso(), summary,
+async def _event(member, a, summary, status, at=None):
+    await record_event(member["user_id"], "activity." + status, a.get("horse_ids") or [], at or now_iso(), summary,
                        ref={"collection": "plans", "id": a["id"], "subtype": "activity"}, source=a.get("source"), status=status)
 
 
 async def create_activity(member, it: dict, hids: list, source: dict, completed: bool = False) -> dict:
     w = when_fields(it.get("due_local"))
-    occurred = local_to_utc(it["occurred_local"]) if completed and it.get("occurred_local") and len(it["occurred_local"]) > 10 else (now_iso() if completed else None)
+    ref_at = source.get("at") or now_iso()
+    occurred = local_to_utc(it["occurred_local"]) if completed and it.get("occurred_local") and len(it["occurred_local"]) > 10 else (ref_at if completed else None)
     cat = category_for(it)
     a = {"id": uid(), "kind": "plans", "subtype": "activity", "origin_type": it.get("type"), "category": cat, "horse_ids": hids,
          "horse_id": hids[0] if hids else None, "text": it.get("title") or it.get("notes"), "notes": it.get("notes"),
          "status": "reported_completed" if completed else "planned", "completed_at": occurred, **w,
-         "verification": "source_reported", "needs_verification": bool(completed and cat in MEDICAL),
-         "confidence": it.get("confidence"), "source": {**source, "author_id": member["user_id"], "at": source.get("at") or now_iso()},
+         "verification": "source_reported", "needs_verification": bool(completed and cat in MEDICAL), "why": it.get("why"),
+         "confidence": it.get("confidence"), "source": {**source, "author_id": member["user_id"], "at": ref_at},
          "occurred_at": now_iso(), "created_at": now_iso(), "updated_at": now_iso(), "created_by": member["user_id"], "version": 1,
-         "day_keys": _day_keys(w["planned_date"], local_date(occurred) if occurred else None, today_local()),
-         "history": [{"at": now_iso(), "by": member["user_id"], "status": "reported_completed" if completed else "planned", "source": source}]}
+         "day_keys": _day_keys(w["planned_date"], local_date(occurred) if occurred else None, local_date(ref_at)),
+         "history": [{"at": ref_at, "by": member["user_id"], "status": "reported_completed" if completed else "planned", "source": source}]}
     await db.plans.insert_one(a)
     await _event(member, a, ("Reported done: " if completed else "Planned: ") + (a["text"] or cat) + (f" ({view(a)['when_label']})" if w["planned_date"] else ""),
-                 a["status"])
+                 a["status"], at=occurred or ref_at)
     return a
 
 
@@ -101,15 +109,15 @@ async def change_activity(member, aid: str, action: str, it: dict, source: dict)
         ch["day_keys"] = _day_keys(*(a.get("day_keys") or []), ch["planned_date"])
         summary = f"Rescheduled: {a['text']} → {local_fmt(ch['planned_for']) if ch['time_specified'] else ch['planned_date'] or 'unspecified'}"
     elif action == "complete":
-        occ = local_to_utc(it["occurred_local"]) if it.get("occurred_local") and len(it["occurred_local"]) > 10 else now_iso()
+        occ = local_to_utc(it["occurred_local"]) if it.get("occurred_local") and len(it["occurred_local"]) > 10 else (source.get("at") or now_iso())
         ch.update({"status": "reported_completed", "completed_at": occ, "needs_verification": a.get("category") in MEDICAL,
                    "completion_source": {**source, "author_id": member["user_id"], "at": source.get("at") or now_iso()}, "day_keys": _day_keys(*(a.get("day_keys") or []), local_date(occ))})
         summary = f"Reported done: {a['text']}" + (f" — {it.get('title')}" if it.get("title") and it["title"] != a["text"] else "")
     await db.plans.update_one({"id": aid}, {"$set": ch, "$inc": {"version": 1},
-                                            "$push": {"history": {"at": now_iso(), "by": member["user_id"], "status": ch.get("status"),
+                                            "$push": {"history": {"at": source.get("at") or now_iso(), "by": member["user_id"], "status": ch.get("status"),
                                                                   "change": {k: v for k, v in ch.items() if k not in ("updated_at", "day_keys")}, "source": source}}})
     a = await db.plans.find_one({"id": aid}, {"_id": 0})
-    await _event(member, a, summary, a["status"])
+    await _event(member, a, summary, a["status"], at=source.get("at"))
     return a
 
 

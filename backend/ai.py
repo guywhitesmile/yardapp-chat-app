@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core import (db, uid, now_iso, now_dt, TZ, find_all, active_member, has_perm, audit, horse_index, resolve_horse,
-                  local_to_utc, local_fmt, clean, log, users_by_id, record_event, today_local, tasks_enabled)
+                  local_to_utc, local_fmt, clean, log, users_by_id, record_event, today_local, tasks_enabled, allowed_horse_ids)
 from storage import get_bytes
 
 router = APIRouter(prefix="/api")
@@ -55,6 +55,14 @@ V1 RULES (no staff task management): never output task, task_update or task_canc
 treatment_instruction where more specific) — they are recorded against the horse for information only. Do not assign people; leave assignee_mention null.
 "Move it to half four" -> instruction_update with task_ref from OPEN_TASKS (open instructions) and new_due_local; "forget that" / "don't bother" -> instruction_cancel.
 A past-tense report that an open activity was done ("Bob trotted up sound", "vet's been, all clear") -> activity_completed with task_ref to that activity.
+Never output instruction_update / instruction_cancel / activity_completed without a matching OPEN_ACTIVITIES item unless it is a genuinely new completed activity.
+DISTINGUISH carefully, one item per distinct thing:
+- observation = something noticed or a PROBLEM ("lost a shoe", "heat in near fore", "off his feed", "cut on his leg", temperature/weight readings use measurement). A problem is NOT completed work and is never billable.
+- instruction / exercise_plan / feed_change / service_request = something asked for or planned (future). Never completed, never billable.
+- instruction_update = rescheduled or changed; instruction_cancel = called off.
+- activity_completed / service_completed = past-tense report that work WAS done ("farrier has replaced the shoe", "vet scoped him"). Reported by staff, not verified.
+- financial evidence (a price, cost, invoice or bill mentioned) = note with "financial_evidence": true and the amount quoted exactly; never compute or invent amounts.
+Every item must include "why": one short sentence quoting the words that made you choose that type.
 When only a day is given with no time ("tomorrow", "on Monday"), give due_local / new_due_local as "YYYY-MM-DD" with NO time. Never invent a time.
 Add "category" to instruction / activity_completed items: one of vet, exercise, clipping, farriery, movements, racing_travel, feed, treatments, general.
 Never use the words task, assign or deadline in questions; ask short, targeted clarification questions only when something is genuinely unclear."""
@@ -113,7 +121,7 @@ async def process_message(member: dict, msg: dict, force: bool = False):
                                   "model": MODEL[1], "prompt_version": PROMPT_VERSION, "source_text": text,
                                   "source_attachment_ids": [i["id"] for i in images]}}, upsert=True)
     try:
-        idx = await horse_index(member)
+        idx = await horse_index(None)  # central register for identification; reads stay permission-scoped
         staff = await find_all("users", {"role": {"$ne": "pending"}}, proj={"_id": 0, "user_id": 1, "name": 1, "role": 1})
         if tasks_enabled():
             open_tasks = await find_all("tasks", {"requester_id": member["user_id"], "status": {"$in": ["proposed", "assigned", "acknowledged", "in_progress"]}},
@@ -187,6 +195,8 @@ async def auto_handle(member, pid: str, msg: dict):
         else:
             st, why = tier(member, it)
         if st == "auto":
+            if it["type"] in ("activity_completed", "service_completed", "observation", "measurement", "administration") and not it.get("occurred_local"):
+                it["occurred_local"] = datetime.fromisoformat(msg["created_at"]).astimezone(TZ).strftime("%Y-%m-%dT%H:%M")
             try:
                 ref = await commit_item(member, it, src)
                 if it["type"] == "service_completed" and ref.get("ids"):
@@ -212,6 +222,10 @@ def _num_in_source(val, text):
 
 async def validate_item(member, i, it, text, idx, staff, open_tasks) -> dict:
     res = [await resolve_horse(m, member, idx) for m in it.get("horse_mentions") or []]
+    allowed = await allowed_horse_ids(member)
+    if allowed is not None:
+        for h in res:
+            h["candidates"] = [c for c in h.get("candidates") or [] if c.get("id") in allowed]
     flags, missing = [], []
     for f in ("dose", "value"):
         if it.get(f) and text and not _num_in_source(it[f], text) and not it.get("_from_image"):

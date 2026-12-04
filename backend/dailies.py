@@ -51,7 +51,7 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
                                           detail=t.get("blocked_reason", "")))
     us_src = await users_by_id({(p_.get("source") or {}).get("author_id") for p_ in instr} | {p_.get("verified_by") for p_ in instr})
     for p_ in instr:
-        v = act_view(p_, us_src)
+        v = act_view(p_, us_src, day)
         names = ", ".join(hs.get(h, {}).get("name", "?") for h in p_.get("horse_ids") or [])
         who = v["reported_by"] or "chat"
         det = (names + " · " if len(p_.get("horse_ids") or []) > 1 else "") + (
