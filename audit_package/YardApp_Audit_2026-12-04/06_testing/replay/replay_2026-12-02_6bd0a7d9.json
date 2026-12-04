@@ -1,0 +1,339 @@
+{
+  "batch": "6bd0a7d9-8ed3-4784-a3dc-88f0c4d4b1fd",
+  "day": "2026-12-02",
+  "messages": 11,
+  "media_skipped": 0,
+  "unmapped_files": [],
+  "horses_discovered": [
+    "Copper Tide",
+    "Minella Machine",
+    "Knockeen Lantern",
+    "Minella Mist"
+  ],
+  "seconds": 43,
+  "results": [
+    {
+      "key": "Work:1",
+      "group": "Work",
+      "time": "06:45",
+      "who": "Siobh\u00e1n Byrne",
+      "text": "Morning all",
+      "message_id": "de2cecef-317d-4b34-aaeb-2af68c487113",
+      "items": [],
+      "charges": []
+    },
+    {
+      "key": "Work:2",
+      "group": "Work",
+      "time": "06:52",
+      "who": "Henry de Bromhead",
+      "text": "Give Copper Tide two easy days and get the vet to look at his near fore tomorrow",
+      "message_id": "c6634966-36b3-4784-b7b2-2051843c8ec1",
+      "items": [
+        {
+          "type": "exercise_plan",
+          "group": "planned",
+          "category": "exercise",
+          "handling": "auto_captured",
+          "horses": [
+            "Copper Tide"
+          ],
+          "horse_status": [
+            "resolved"
+          ],
+          "why": "\"Give Copper Tide two easy days\" is a future exercise plan.",
+          "reason": null,
+          "billable": false,
+          "financial_evidence": false,
+          "linked_to": null,
+          "confidence": 0.9,
+          "record": {
+            "collection": "plans",
+            "id": "a014879e-ff8e-41ca-b7bd-308450c34974"
+          }
+        },
+        {
+          "type": "instruction",
+          "group": "planned",
+          "category": "vet",
+          "handling": "auto_captured",
+          "horses": [
+            "Copper Tide"
+          ],
+          "horse_status": [
+            "resolved"
+          ],
+          "why": "\"get the vet to look at his near fore tomorrow\" is a future request for a vet check.",
+          "reason": null,
+          "billable": false,
+          "financial_evidence": false,
+          "linked_to": null,
+          "confidence": 0.9,
+          "record": {
+            "collection": "plans",
+            "id": "154d63e0-817b-4c40-9f9a-0ee89005d79d"
+          }
+        }
+      ],
+      "charges": []
+    },
+    {
+      "key": "Work:3",
+      "group": "Work",
+      "time": "07:05",
+      "who": "Aoife Murphy",
+      "text": "\ud83d\udc4d",
+      "message_id": "a914ac55-7954-4f55-8bbc-dc825fbb9286",
+      "items": [],
+      "charges": []
+    },
+    {
+      "key": "Work:4",
+      "group": "Work",
+      "time": "07:40",
+      "who": "Henry de Bromhead",
+      "text": "Minella Machine to trot up at 4pm please",
+      "message_id": "54e5da9b-c179-470c-ba3b-59ebefa77ed6",
+      "items": [
+        {
+          "type": "instruction",
+          "group": "planned",
+          "category": "exercise",
+          "handling": "auto_captured",
+          "horses": [
+            "Minella Machine"
+          ],
+          "horse_status": [
+            "resolved"
+          ],
+          "why": "\"to trot up at 4pm please\" is a request for future work, so it is an instruction.",
+          "reason": null,
+          "billable": false,
+          "financial_evidence": false,
+          "linked_to": null,
+          "confidence": 0.95,
+          "record": {
+            "collection": "plans",
+            "id": "ceca85f4-9997-4175-a176-b152e4159490"
+          }
+        }
+      ],
+      "charges": []
+    },
+    {
+      "key": "Work:5",
+      "group": "Work",
+      "time": "09:15",
+      "who": "P\u00e1draig Kelly",
+      "text": "Knockeen Lantern lost a front shoe at second lot",
+      "message_id": "9ef88603-287c-4a23-8430-3338dd5aeb14",
+      "items": [
+        {
+          "type": "observation",
+          "group": "observation",
+          "category": null,
+          "handling": "auto_captured",
+          "horses": [
+            "Knockeen Lantern"
+          ],
+          "horse_status": [
+            "resolved"
+          ],
+          "why": "\"lost a front shoe at second lot\" reports a problem noticed, not completed work.",
+          "reason": null,
+          "billable": false,
+          "financial_evidence": false,
+          "linked_to": null,
+          "confidence": 0.93,
+          "record": {
+            "collection": "observations",
+            "id": "ebfae4e5-c688-428d-ac2a-6981fa8b5220"
+          }
+        }
+      ],
+      "charges": []
+    },
+    {
+      "key": "Work:6",
+      "group": "Work",
+      "time": "09:31",
+      "who": "Siobh\u00e1n Byrne",
+      "text": "Farrier has replaced Knockeen Lantern's front shoe",
+      "message_id": "e3e1c85c-a0e4-4771-bb03-a1632d433fed",
+      "items": [
+        {
+          "type": "service_completed",
+          "group": "completed",
+          "category": null,
+          "handling": "auto_captured",
+          "horses": [
+            "Knockeen Lantern"
+          ],
+          "horse_status": [
+            "resolved"
+          ],
+          "why": "'Farrier has replaced ... front shoe' is a past-tense report of farrier work that was done.",
+          "reason": null,
+          "billable": false,
+          "financial_evidence": false,
+          "linked_to": null,
+          "confidence": 0.92,
+          "record": {
+            "collection": "service_requests",
+            "ids": [
+              "563f5678-7870-4b33-a5e2-66da1c5307c9"
+            ]
+          }
+        }
+      ],
+      "charges": [
+        "Farrier"
+      ]
+    },
+    {
+      "key": "Work:7",
+      "group": "Work",
+      "time": "11:02",
+      "who": "Henry de Bromhead",
+      "text": "Can we clip Copper Tide and Minella Mist on Friday",
+      "message_id": "22b3ce63-af9a-400c-9f2c-cce4d17ad32b",
+      "items": [
+        {
+          "type": "service_request",
+          "group": "planned",
+          "category": "clipping",
+          "handling": "auto_captured",
+          "horses": [
+            "Copper Tide",
+            "Minella Mist"
+          ],
+          "horse_status": [
+            "resolved",
+            "resolved"
+          ],
+          "why": "'Can we clip ... on Friday' is a future clipping request.",
+          "reason": null,
+          "billable": false,
+          "financial_evidence": false,
+          "linked_to": null,
+          "confidence": 0.92,
+          "record": {
+            "collection": "service_requests",
+            "ids": [
+              "f6edd888-96b9-4fd8-9fcb-90b09bf9e659",
+              "2ab45d15-a021-4df8-8fcd-eba4c453a7f7"
+            ]
+          }
+        }
+      ],
+      "charges": []
+    },
+    {
+      "key": "Work:8",
+      "group": "Work",
+      "time": "12:10",
+      "who": "Aoife Murphy",
+      "text": "Lunch",
+      "message_id": "0f2bf298-8720-48f8-87d9-ea3df87ebe93",
+      "items": [],
+      "charges": []
+    },
+    {
+      "key": "Work:9",
+      "group": "Work",
+      "time": "15:20",
+      "who": "Henry de Bromhead",
+      "text": "Leave the trot till half four",
+      "message_id": "b6f018de-8947-400f-916a-e493701c0dbc",
+      "items": [
+        {
+          "type": "instruction_update",
+          "group": "reschedule",
+          "category": "exercise",
+          "handling": "auto_captured",
+          "horses": [
+            "Minella Machine"
+          ],
+          "horse_status": [
+            "resolved"
+          ],
+          "why": "'Leave the trot till half four' reschedules the open 4pm trot up for Minella Machine.",
+          "reason": null,
+          "billable": false,
+          "financial_evidence": false,
+          "linked_to": "Work:4",
+          "confidence": 0.93,
+          "record": {
+            "collection": "plans",
+            "id": "ceca85f4-9997-4175-a176-b152e4159490"
+          }
+        }
+      ],
+      "charges": []
+    },
+    {
+      "key": "Work:10",
+      "group": "Work",
+      "time": "16:41",
+      "who": "Siobh\u00e1n Byrne",
+      "text": "Minella Machine trotted up sound for Henry",
+      "message_id": "b396df3d-ed21-4963-bf34-9ffaf2d8f41f",
+      "items": [
+        {
+          "type": "activity_completed",
+          "group": "completed",
+          "category": "exercise",
+          "handling": "auto_captured",
+          "horses": [
+            "Minella Machine"
+          ],
+          "horse_status": [
+            "resolved"
+          ],
+          "why": "Past-tense 'trotted up sound for Henry' fulfils the open trot-up for Minella Machine; routine yard work, so not billable.",
+          "reason": null,
+          "billable": false,
+          "financial_evidence": false,
+          "linked_to": "Work:4",
+          "confidence": 0.93,
+          "record": {
+            "collection": "plans",
+            "id": "ceca85f4-9997-4175-a176-b152e4159490"
+          }
+        }
+      ],
+      "charges": []
+    },
+    {
+      "key": "Work:11",
+      "group": "Work",
+      "time": "17:05",
+      "who": "Orla Fitzgerald",
+      "text": "Copper Tide to have 2g bute twice a day for 3 days",
+      "message_id": "24c30f46-62eb-4fd4-908b-e927faefadde",
+      "items": [
+        {
+          "type": "treatment_instruction",
+          "group": "planned",
+          "category": "treatments",
+          "handling": "needs_clarification",
+          "horses": [
+            "Copper Tide"
+          ],
+          "horse_status": [
+            "resolved"
+          ],
+          "why": "\"to have 2g bute twice a day for 3 days\" is a future medication instruction.",
+          "reason": "Should the bute start this evening or tomorrow morning?",
+          "billable": false,
+          "financial_evidence": false,
+          "linked_to": null,
+          "confidence": 0.9,
+          "record": {}
+        }
+      ],
+      "charges": []
+    }
+  ],
+  "duplicates": []
+}

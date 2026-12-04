@@ -1,0 +1,58 @@
+{
+  "summary": "Iteration 2 retest of the iteration_1 fixes, plus a light regression. Backend: the full pytest run (core, bugs and the new iter2 file) gave 47 of 51 passing. All fixes requested for retest are verified. (1) POST /api/tasks due_at='tomorrow' returns 422 and is not saved; a PATCH with a bad due_at also returns 422; the trainer's issued/team/triage/mine lists return 200. (2) staff_a gets 403 for cancel, reschedule and reassign on administration tasks, and the vet can still reschedule. (3) A treatment with times_local ['8am'], a string times_local, or start_date '05/12/2026' returns 422 at create. A stored bad schedule returns 422 at activate and stays draft with 0 occurrences. (4) The Knockeen Lantern clip creates 2 x 50% shares that are both dup_status 'ready' with no sibling matches; the sibling recheck after a reversal is still 'ready'. (5) Reverse on a pending charge returns 409. Reverse on an exported charge returns 200, the reversal has share and rule_version (UI shows 'rule v1', no NaN%), and a repeat reverse returns 409. (6) Export with non-approved ids returns 409 'Nothing to export'. (7) POST /api/trips ignores status, id and created_by (server values kept); bookings given as a string returns 422; the Travel page renders without errors. (8) An empty racing entry returns 422, an unknown race returns 404; repeat enter and repeat declare return 409; withdraw after ran returns 409. (9) AI: replying 'Move it to half four' to the seeded trot message gives task_update with the correct task_ref and 16:30. 'clip Copper Tide tomorrow' gives due_local set to tomorrow at T00:00. (10) A proposal confirm that fails with a non-HTTP error (bad due_local edit) leaves the item pending with an error and creates no task. (11) Three concurrent roster commits of one batch give [200, 409, 409] and create 1 horse. UI at 390px: staff_a's administration task sheet hides Cancel, Move, Assign, the due input and Complete; the 'Task acknowledged' and 'Charge deferred' toasts are correct; a pending charge shows only approve/decline/query/defer/amend; an exported charge shows only reverse, and reversing from the UI gives the toast 'Charge reversal created'; the ProposalCard has no overflowing controls and its buttons wrap; the Accounts export row wraps with no horizontal scroll; the Invoices badges are normal size (24px tall). Regression: Chats landing shows 7 groups; sending a message and getting the AI proposal works; Ask YardApp answers the treatment question with 2 record links; Dailies accounts summary loads; the Tasks Triage scope shows 3 cards. New defects (4 failing tests): unvalidated input in places that were not part of the earlier fixes.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "POST /api/services/requests/{id}/complete", "issue": "completed_at is not validated. completed_at='yesterday' sets the request to status=completed, then local_date() raises ValueError and returns 500 before generate_candidates runs. The service is marked done but no charge candidate is ever created (lost billing), and a retry returns early because the status is already 'completed'. Validate completed_at (ISO) before find_one_and_update. requested_for is also unvalidated.", "priority": "HIGH"},
+      {"endpoint": "POST /api/tasks (recurrence)", "issue": "recurrence.time_local='4pm' (or a non-ISO start_date/until) returns 500. The task_series is inserted with status=active BEFORE materialize_series runs, so a bad series is saved. The 6-hourly _materialize_all job then raises on that series every run, and because there is no per-series try/except, all series after it stop materialising too. Validate the recurrence (HH:MM, ISO dates, freq in daily/weekly) with a Pydantic model before inserting.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/racing/races", "issue": "Still spreads the raw body: base_doc(**body, jurisdiction=..., status=...). A body with 'jurisdiction' or 'status' causes TypeError and 500. 'id' and 'created_by' in the body would overwrite server fields. Use a RaceIn model like EntryIn and TripIn."},
+      {"endpoint": "POST /api/treatments/{id}/activate", "issue": "end_date before start_date is accepted at create and at activate. The result is an ACTIVE course with 0 occurrences. Validate end_date >= start_date."},
+      {"endpoint": "POST /api/trips/{id}/change", "issue": "Only checks that bookings is a list. ['just-a-string'] is accepted, and then strip_bookings calls b.get on a string, which gives a 500 on GET /api/trips for any viewer without travel.bookings who can see that trip. Validate list[dict]."},
+      {"endpoint": "PATCH /api/tasks/{id}", "issue": "Changes to title, instructions and priority on kind=administration tasks are not guarded by guard_administration, so staff can rename a medication task."},
+      {"endpoint": "TaskIn.due_at", "issue": "A naive ISO string (e.g. '2026-12-05T10:00') passes validation and is stored as-is. Overdue and sort logic compare due_at as strings against UTC ISO, so naive values are compared inconsistently. Normalise to a UTC ISO string before saving."},
+      {"endpoint": "POST /api/imports/roster/{id}/commit", "issue": "The single-batch double commit is now atomic (verified). But two separate dry-run batches of the same file committed at the same time can both pass the checksum check, which is not atomic. A batch is also left in 'committing' if an insert fails part-way."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Dailies.jsx ChargeRow BY_STATUS", "issue": "BY_STATUS has no entry for 'posted', but the backend allows reverse on posted charges. Posted charges show no Reverse button. Add posted: ['reverse'].", "selector": "[data-testid='charge-reverse-btn']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Accounts > Export", "issues": ["Export row text says '1 items' (pluralisation)."]},
+      {"screen": "Invoices", "issues": ["The native file input ('Choose File / No file chosen') is still unstyled."]},
+      {"screen": "Global", "issues": ["Native date/datetime-local pickers are still used (Tasks, Dailies, ProposalCard) instead of the shadcn Calendar."]},
+      {"screen": "ProposalCard", "issues": ["The assignee select still lists 'Manager triage (no assignee)' and non-yard users (accounts, admin) as options."]}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_yardapp_iter2_fixes.py",
+    "/app/backend/tests/test_yardapp_core.py",
+    "/app/backend/tests/test_yardapp_bugs.py",
+    "/app/test_reports/pytest/pytest_results_iter2.xml"
+  ],
+  "action_items": [
+    "Validate completed_at/requested_for in service request complete/create before changing status (otherwise the service is completed with no charge).",
+    "Add a Pydantic model for task recurrence (HH:MM time_local, ISO start_date/until, freq enum), validate before inserting task_series, and wrap each series in _materialize_all in try/except.",
+    "Replace the **body spread in POST /api/racing/races with a RaceIn model.",
+    "Reject end_date < start_date in InstructionIn.",
+    "Validate bookings as list[dict] in trip change.",
+    "Guard PATCH title/instructions/priority on administration tasks for staff without treat.authorise.",
+    "Add 'posted': ['reverse'] to BY_STATUS in Dailies.jsx."
+  ],
+  "critical_code_review_comments": [
+    "test_yardapp_core.py and test_yardapp_bugs.py do not clean up their TEST_ records. I removed them by id after this run (scoped to TEST_ markers created at or after 2026-12-03T17:00). The new iter2 file cleans up by tracked ids.",
+    "ops.add_race is the last raw **body spread into base_doc. incidents and trip actions still take a raw dict for actions (index/section KeyError risk in checklist actions: body['index'] missing gives 500).",
+    "ai.validate_item: OPEN_TASKS only includes tasks the author requested, so a reply by a different user (e.g. a manager replying to the trainer's message) cannot resolve 'it'."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_yardapp_core.py (trip test now sends bookings as a list, matching the new TripIn model)",
+    "/app/backend/tests/test_yardapp_iter2_fixes.py (new)"
+  ],
+  "success_rate": {"backend": "92% (47/51; the 4 failures are new defects, all requested fixes pass)", "frontend": "100% of the requested UI checks passed (1 low-priority gap: no Reverse button on posted charges)"},
+  "seed_data_creation": "All TEST_ records were deleted by id afterwards: tasks, jobs, transitions, notifications, instructions, administrations, service requests, charges, reversals, export batch, races, entries, trips, movements, invoices and lines, mailbox ingestions, roster batches and horses, rules, messages, proposals, attachment, incidents and events. Seeded state I changed: config yardman_last_sync was refreshed by POST /api/yardman/mock/sync, which re-ran dup_check on outstanding charges. Ted / Chiropractor archived/pinned flags for barn_a were toggled and restored by the core test. Read pointers in Work were updated.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `cd /app/backend && python -m pytest tests/` (xdist is configured in pytest.ini). The iter2 file needs Mongo access through backend/.env for cleanup and for injecting a bad stored schedule. Clerk sign-in tickets are single-use: regenerate one with `python scripts/demo_token.py <key> ticket` for each browser session and wait about 8s after /sign-in?__clerk_ticket=. The seeded 'Trot up Minella Machine' task is completed, so the AI reply test creates its own TEST_ trot task. The 4 failing tests in test_yardapp_iter2_fixes.py (recurrence, end_before_start, add_race_extra_keys, complete_bad_completed_at) should pass once the action items are fixed."
+}

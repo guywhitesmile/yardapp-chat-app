@@ -1,0 +1,134 @@
+import { createContext, useContext, useEffect, useState } from "react";
+import "@/App.css";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { Show, SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
+import { Toaster } from "@/components/ui/sonner";
+import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
+import { api, setTokenGetter, outbox, clearAppData } from "@/lib/api";
+import { BottomNav, Logo, Spinner, Btn } from "@/components/Shell";
+import Chats from "@/pages/Chats";
+import ChatThread from "@/pages/ChatThread";
+import Tasks from "@/pages/Tasks";
+import Dailies from "@/pages/Dailies";
+import Horses from "@/pages/Horses";
+import HorseDetail from "@/pages/HorseDetail";
+import You from "@/pages/You";
+import Treatments from "@/pages/Treatments";
+import Services from "@/pages/Services";
+import Racing from "@/pages/Racing";
+import Travel from "@/pages/Travel";
+import Incidents from "@/pages/Incidents";
+import Accounts from "@/pages/Accounts";
+import Invoices from "@/pages/Invoices";
+import Admin from "@/pages/Admin";
+import Imports from "@/pages/Imports";
+
+const MeCtx = createContext(null);
+export const useMe = () => useContext(MeCtx);
+export const can = (me, perm) => !!me?.perms?.includes(perm);
+
+function AuthPage({ children }) {
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center gap-8 p-4 bg-white">
+      <Logo />
+      {children}
+      <p className="text-xs text-[#6b7280] max-w-sm text-center">Invite-only. New accounts wait for administrator approval. Synthetic demonstration environment.</p>
+    </div>
+  );
+}
+
+function Pending({ me }) {
+  const { signOut } = useClerk();
+  return (
+    <AuthPage>
+      <div className="max-w-sm text-center space-y-3" data-testid="pending-approval">
+        <h1 className="text-2xl font-bold">Awaiting approval</h1>
+        <p className="text-sm text-[#6b7280]">Signed in as {me.email}. An administrator must approve your account and assign your role before you can see yard data.</p>
+        <Btn variant="ghost" onClick={() => { if (window.confirm("Sign out of YardApp on this device?")) { clearAppData(); signOut(); } }} data-testid="pending-signout">Sign out</Btn>
+      </div>
+    </AuthPage>
+  );
+}
+
+function Signed() {
+  const { getToken } = useAuth();
+  const [me, setMe] = useState(null);
+  const [err, setErr] = useState(null);
+  const loc = useLocation();
+  useEffect(() => {
+    setTokenGetter((opts) => getToken(opts));
+    let timer;
+    const loadMe = () => api.get("/me").then((r) => { setMe(r.data); setErr(null); }).catch((e) => {
+      if (!e.response || e.response.status >= 500) timer = setTimeout(loadMe, 4000);
+      setErr(e?.response?.data?.detail || "Can't reach YardApp — retrying. You're still signed in.");
+    });
+    loadMe();
+    const flush = () => outbox.flush();
+    window.addEventListener("online", flush);
+    flush();
+    return () => { clearTimeout(timer); window.removeEventListener("online", flush); };
+  }, [getToken]);
+  useEffect(() => {
+    const nid = new URLSearchParams(loc.search).get("nid");
+    if (nid && me) api.post(`/notifications/${nid}/opened`).catch(() => {});
+  }, [loc.search, me]);
+  if (err && !me) return <AuthPage><p className="text-sm text-[#991b1b]" role="alert" data-testid="me-error">{err}</p></AuthPage>;
+  if (!me) return <Spinner label="Opening YardApp" />;
+  if (me.role === "pending") return <Pending me={me} />;
+  return (
+    <MeCtx.Provider value={me}>
+      <div className="min-h-screen bg-white">
+        <Routes>
+          <Route path="/" element={<Chats />} />
+          <Route path="/chat/:id" element={<ChatThread />} />
+          <Route path="/tasks" element={me.features?.tasks ? <Tasks /> : <Navigate to="/" replace />} />
+          <Route path="/dailies" element={<Dailies />} />
+          <Route path="/horses" element={<Horses />} />
+          <Route path="/horses/:id" element={<HorseDetail />} />
+          <Route path="/you" element={<You />} />
+          <Route path="/treatments" element={<Treatments />} />
+          <Route path="/services" element={<Services />} />
+          <Route path="/racing" element={<Racing />} />
+          <Route path="/travel" element={<Travel />} />
+          <Route path="/incidents" element={<Incidents />} />
+          <Route path="/accounts" element={<Accounts />} />
+          <Route path="/invoices" element={<Invoices />} />
+          <Route path="/admin" element={<Admin />} />
+          <Route path="/imports" element={<Imports />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        {!loc.pathname.startsWith("/chat/") && <BottomNav features={me.features} />}
+      </div>
+    </MeCtx.Provider>
+  );
+}
+
+function App() {
+  const [auto, setAuto] = useState(null);
+  useEffect(() => {
+    if ("serviceWorker" in navigator) {
+      const had = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !sessionStorage.getItem("ya_sw_reloaded")) { sessionStorage.setItem("ya_sw_reloaded", "1"); window.location.reload(); } });
+      navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});
+    }
+    api.get("/preview-login").then((r) => setAuto(!!r.data.enabled)).catch(() => setAuto(false));
+  }, []);
+  if (auto === null) return <div className="min-h-screen grid place-items-center"><Spinner /></div>;
+  return (
+    <BrowserRouter>
+      <ClerkAuthProvider>
+        <Toaster position="top-center" richColors />
+        <Routes>
+          <Route path="/sign-in/*" element={auto ? <Navigate to="/" replace /> : <AuthPage><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
+          <Route path="/sign-up/*" element={auto ? <Navigate to="/" replace /> : <AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
+          <Route path="*" element={auto ? <Signed /> : <>
+            <Show when="signed-in"><Signed /></Show>
+            <Show when="signed-out"><Navigate to="/sign-in" replace /></Show>
+          </>} />
+        </Routes>
+      </ClerkAuthProvider>
+    </BrowserRouter>
+  );
+}
+
+export default App;

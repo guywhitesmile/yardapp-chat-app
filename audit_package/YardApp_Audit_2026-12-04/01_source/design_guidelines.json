@@ -1,0 +1,96 @@
+{
+  "name": "YardApp",
+  "description": "Mobile-first operational PWA and desktop platform for Henry de Bromhead Racing (Waterford, Ireland, ~200 horses). Staff, jockeys, traveling head, and office manager.",
+  "build_now": "Deliver complete Chats hub matching approved iOS visual reference (exact 7 groups, AI proposal cards, search/Ask YardApp), interactive chat thread, Tasks manager, Dailies handwritten-style yard diary with Accounts approvals, and Horses 200-horse stable directory with timeline.",
+  "tokens": {
+    "colors": {
+      "primary": "#1f8a44",
+      "on-primary": "#ffffff",
+      "primary-container": "#e8f5ec",
+      "on-primary-container": "#0e5226",
+      "background": "#f8f9fa",
+      "surface": "#ffffff",
+      "surface-container": "#f1f3f4",
+      "on-surface": "#111827",
+      "on-surface-variant": "#6b7280",
+      "outline": "#d1d5db",
+      "outline-variant": "#e5e7eb",
+      "brand-dark": "#0a3b1e",
+      "error": "#dc2626",
+      "on-error": "#ffffff",
+      "error-container": "#fef2f2",
+      "on-error-container": "#991b1b",
+      "success-container": "#ecfdf5",
+      "on-success-container": "#065f46",
+      "warning-container": "#fffbeb",
+      "on-warning-container": "#92400e",
+      "info-container": "#eff6ff",
+      "on-info-container": "#1e40af",
+      "chart-1": "#1f8a44",
+      "chart-2": "#0a3b1e",
+      "chart-3": "#2563eb",
+      "chart-4": "#d97706"
+    },
+    "typography": {
+      "headline-lg": {"fontFamily": "Plus Jakarta Sans, -apple-system, sans-serif", "fontSize": "26px", "fontWeight": 700, "lineHeight": 1.2},
+      "headline-md": {"fontFamily": "Plus Jakarta Sans, -apple-system, sans-serif", "fontSize": "18px", "fontWeight": 600, "lineHeight": 1.3},
+      "body-md": {"fontFamily": "Plus Jakarta Sans, -apple-system, sans-serif", "fontSize": "14px", "fontWeight": 400, "lineHeight": 1.45},
+      "label-lg": {"fontFamily": "Plus Jakarta Sans, -apple-system, sans-serif", "fontSize": "14px", "fontWeight": 600, "lineHeight": 1.3},
+      "label-md": {"fontFamily": "Plus Jakarta Sans, -apple-system, sans-serif", "fontSize": "12px", "fontWeight": 500, "lineHeight": 1.3},
+      "number-lg": {"fontFamily": "Plus Jakarta Sans, -apple-system, sans-serif", "fontSize": "28px", "fontWeight": 700, "lineHeight": 1.15, "fontFeature": "tnum"}
+    },
+    "rounded": {"sm": "6px", "md": "10px", "lg": "16px", "pill": "9999px"},
+    "spacing": {"base": "4px", "sm": "8px", "md": "14px", "lg": "20px", "control": "40px", "row": "68px", "content-max": "1200px"},
+    "components": {
+      "chat-row": {"height": "72px", "avatar": "48px", "badge": "20px", "badgeColor": "#1f8a44"},
+      "filter-chip": {"height": "32px", "activeBg": "#e8f5ec", "activeText": "#146c36", "border": "#e5e7eb"},
+      "bottom-nav": {"height": "64px", "floatingBottom": "16px", "bg": "rgba(255,255,255,0.95)", "activePill": "#f1f3f4"},
+      "proposal-card": {"bg": "#f9fafb", "border": "#e5e7eb", "accentBorder": "#1f8a44", "rounded": "12px"},
+      "diary-card": {"fontHeading": "Caveat, 'Segoe Script', cursive", "ruledLine": "#e8ebee", "bg": "#fcfbf7"}
+    }
+  },
+  "guidelines": {
+    "overview": [
+      "Category: Equestrian / Horse Racing Logistics; Sub-category: National Hunt yard operations (Knockeen, Waterford, Ireland).",
+      "Device & context: Mobile-first PWA for stable staff, yard managers, traveling heads walking the yard or on the gallops; responsive desktop for yard office management.",
+      "Concept: Clean Irish Racing stable book meets modern native iOS messenger. Bold deep forest green mark with horse motif, crisp white backdrops, Irish Euro currency (€), Irish dates (DD/MM/YYYY).",
+      "Stated choices strictly enforced: exact 7 groups ('Work', 'Racing', 'Horses for clipping', 'Ted / Chiropractor', 'Gallops and Entries', 'H de B Travel', 'Knockeen Accidents'); floating rounded bottom bar (Chats, Tasks, Dailies, Horses, You); top iOS actions (dots, camera, green plus); search 'Ask YardApp or Search'; chips (All, Unread, Favorites, Groups); Archived row; green unread counts and timestamps."
+    ],
+    "colors": [
+      "Primary Irish Yard Green #1f8a44; deep racing pine #0a3b1e; warm iOS whites #ffffff and slate dividers #f3f4f6.",
+      "Chips: Pale green #e8f5ec with #146c36 text for active, clean white with #e5e7eb border for inactive.",
+      "Statuses: Confirmed/Approved (emerald #059669 on #ecfdf5), Pending/Draft (amber #d97706 on #fffbeb), Query/Alert (rose #dc2626 on #fef2f2), Info/Routine (blue #2563eb on #eff6ff)."
+    ],
+    "typography": [
+      "Plus Jakarta Sans across app UI for clarity and tabular numbers. Subtitle: 'HENRY DE BROMHEAD RACING' in uppercase tracking +0.15em.",
+      "Diary notes in Dailies can feature subtle warm script or clean ruled font accents for Henry's handwritten diary feel."
+    ],
+    "layout": [
+      "Mobile: 390px-430px centered viewport container or full-bleed mobile PWA with floating pill bottom navigation (z-index 40, rounded-full, subtle shadow).",
+      "Desktop: Clean split view or dual-pane (chat list on left, thread/details on right, top bar with YardApp logo and Henry de Bromhead Racing brand).",
+      "Navigation tabs: 1. Chats (default landing) 2. Tasks 3. Dailies 4. Horses 5. You (menu/admin)."
+    ],
+    "components": [
+      "Top Header: Left 'YardApp' logo (dark green rounded square + white horse head) + bold title + 'HENRY DE BROMHEAD RACING' subtitle; Right: Ellipsis (•••), Camera icon, Green circle with white plus icon (#1f8a44).",
+      "Search Bar: iOS style rounded-full input with magnifying glass and placeholder 'Ask YardApp or Search'.",
+      "Filter Chips: All (badge count), Unread, Favorites, Groups with horizontal smooth scroll.",
+      "Archived Row: Small box with down arrow, 'Archived' text, count badge on right, top/bottom hairline borders.",
+      "Chat Item: 48px circular avatar (horse/racing photo), group title, message timestamp in green (e.g. '07:42'), snippet with double tick or sender name, circular green badge with white unread count (e.g. '3').",
+      "AI Proposal Card: In-thread highlighted card for operational proposals (e.g., 'Proposed: Clip Honeysuckle tomorrow at 06:30', 'Add €45 Farrier charge to Minella Indo') with One-tap 'Confirm' and 'Modify' buttons.",
+      "Dailies Diary: Date selector, clean handwritten-diary styled section, categorized accordions (Lots 1-4, Gallops, Feeding, Vet/Farrier) + Accounts section with pending charges and 4 action buttons (Approve, Decline, Query, Defer)."
+    ]
+  },
+  "screens": [
+    "1. `/` Chats Hub (Default Landing): Approved visual reference with exact 7 groups, top header, search 'Ask YardApp or Search', filter chips, archived link, message previews, unread badges; floating bottom nav.",
+    "2. `/chat/:id` Chat Thread & Assistant: Rich messages (text, audio note, camera photo, yard doc), AI structured proposal cards ('Confirm' triggers real task/booking), plus natural query answering ('Ask YardApp').",
+    "3. `/tasks` My Tasks: Tabs (Today, Upcoming, Overdue, Blocked, Completed), grouped by Lot / Horse with quick status switches, assignee, and priority flag.",
+    "4. `/dailies` Yard Diary & Accounts Approvals: Date picker with Henry's diary aesthetic, expandable lot categories, runner entries, and Accounts module for pending owner charges (€ approval/decline/query/defer).",
+    "5. `/horses` Stable Register: 200 horses directory with search, box/barn number, syndicate/owner, active treatments, and horse detail modal with activity timeline.",
+    "6. `/you` Yard Management Hub: Quick links to Treatments, Racing entries, Travel logistics (H de B Travel), Services/Clipping, Incidents (Knockeen Accidents), Accounts/Billing catalogue, Yardman import, and Active Role Switcher."
+  ],
+  "first_run": [
+    "Pre-populated with authentic Knockeen yard data: Honeysuckle, Minella Indo, Bob Olinger, Envoi Allen, Aspire Tower, A Plus Tard.",
+    "Exact 7 active chats initialized with believable Irish racing messages, timestamps, and pending AI proposals.",
+    "Dailies date set to today with 4 Lots scheduled on the Knockeen gallops and pending farrier/vet charges for approval in EUR (€)."
+  ]
+}

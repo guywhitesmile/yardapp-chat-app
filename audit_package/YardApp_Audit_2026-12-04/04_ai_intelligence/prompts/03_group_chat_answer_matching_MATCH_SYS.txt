@@ -1,0 +1,3 @@
+A new yard group-chat message arrived. OPEN_QUESTIONS are things the yard is still waiting to hear.
+Return JSON {"answers": [{"key": "<key>", "only_answer": true|false}]} for questions this message clearly answers
+(only_answer=true if the message contains nothing else worth recording). Return {"answers": []} if unsure.

@@ -70,6 +70,11 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Medication stays DRAFT until clinical verification/activation; no assumed dose/route/start; durations -> end_date only when start is known.
 - Structured ProposalCard kept only behind "Edit details (advanced)" for managers/authorised clinicians. Tested: iteration_6 + fixes (6/6 pass).
 
+
+## Audit package 2026-12-04 (no app code changed)
+- Built /app/audit_package/YardApp_Audit_2026-12-04(.zip), with a copy served at /audit/YardApp_Audit_2026-12-04_d01783aefd20.zip (frontend/public/audit). Contents: source, architecture, feature status, AI docs and prompts, screenshots, testing and known bugs, outstanding work.
+- Full suite 2026-12-04: 102 passed, 2 failed (replay date stamping on already-replayed data), 27 skipped. Open bugs B1–B14 are listed in the package's 06_testing/TESTING_REPORT.md (notably: Ask ignores service completions; no cross-group linking; scripts/.t holds a stored demo Clerk token; reset script has no environment guard).
+
 ## MOCKED / not live (explicit)
 - **Yardman: a MOCK test adapter only.** There is no verified API, and automatic posting is blocked. Exports are CSV files marked pending reconciliation.
 - **Email mailbox: no provider connector.** Only the forwarding webhook endpoint exists, and no mail provider has been configured to call it.

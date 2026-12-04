@@ -1,0 +1,62 @@
+{
+  "summary": "Tested the conversational Needs Attention feature on the backend (6 pytest cases against live AI, run 3 times in total) and in the UI (desktop 1920 and mobile 390). These work: the plain-language /api/attention payload, replying to an item with the dose and route left as DRAFT (2 g, twice a day, Mon 2026-12-07 to Fri 12-11, which is 5 days), 'don't assume the route' (a reply giving only the start keeps the route question open and creates no record), 409/404 errors, entries collapsed by default, expand and advanced toggle, and reply plus send from the UI on mobile. Group-chat auto-association resolves the original item correctly, but in 2 of 3 runs the answer message ALSO created a NEW duplicate Needs Attention item for the same medication. Two more real bugs: route is not shown as missing when the AI's own questions don't mention it, and horse re-resolution in apply_answer is fragile.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "match_open_questions -> process_message (group chat answer)", "issue": "When a normal chat message answers an open clarification (e.g. 'TEST_ Copper Tide bute starts tomorrow morning, oral'), apply_answer correctly resolves and files the original item (auto_captured, draft, start 2026-12-05, end 2026-12-07, oral). But if the LLM returns only_answer=false, process_message carries on and extracts the answer message as a NEW treatment_instruction (missing dose and so on), so a second Needs Attention item for the same medication appears. This happened in 2 of 3 runs. No duplicate treatment_instructions row was written (the new item stays in needs_clarification), but the user sees a phantom duplicate entry.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "ai.still_needed", "issue": "If the item has any AI 'questions', the missing fields are never added. Seen in the UI: missing=[route,start_date] and questions=['Is this a real instruction…','Does this replace the earlier…','When should the bute start?']. 'Still need' never asks how it is given, so the user isn't told the route is needed. Fix: add a PLAIN_Q entry for each missing field that no question covers (keyword match such as route/given/mouth/injection, dose, start)."},
+      {"endpoint": "ai.apply_answer (horse re-resolution)", "issue": "merged['horse_mentions'] comes from the LLM's echoed names and is re-resolved instead of keeping the horse_ids already resolved. With the horse 'TEST_Ardmore Flyer' the LLM returned 'TEST_ Ardmore Flyer', resolution failed, and every reply came back with 'Which horse is …?'. This also hides the real missing questions, because still_needed returns only the horse question. Fix: keep the existing resolved horses unless the reply explicitly names a different horse."},
+      {"endpoint": "ai.match_open_questions", "issue": "There is no permission check for who answers by chat. Any channel member's message can fill in the clinical fields of a medication instruction. Because apply_answer then auto-commits when the answerer has treat.record, a staff member with that permission can turn someone else's instruction into a draft treatment. The reply endpoint enforces author / manager / authorised, but the chat path doesn't. Also, only needs_clarification items are matched; needs_verification items are not."},
+      {"endpoint": "ai.apply_answer", "issue": "There is no lock or compare-and-set on the item status. If a UI reply and a group-chat answer arrive at the same time, both can commit_item, creating 2 draft treatment_instructions. confirm() uses find_one_and_update to lock; apply_answer should do the same."},
+      {"endpoint": "ai.apply_answer", "issue": "Some AI questions are never answered, but the item is still auto-filed: 'Does this replace the earlier 3-day bute instruction?' and 'Is this a real instruction…'. If the answer was 'yes, replace it', the earlier draft is not superseded. Consider keeping clinically relevant 'replace/duplicate?' questions open."},
+      {"endpoint": "process_message", "issue": "match_open_questions runs before the confidential-channel check, so messages in confidential channels can resolve items (and are sent to the LLM). Also, every non-trivial message in a channel with open items makes an extra LLM call."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "NeedsAttention Reply textarea", "issue": "The textarea is rows=1 with no auto-grow. On 390px a two-line reply is clipped inside the pill-shaped input (text cut off top and bottom).", "selector": "[data-testid^='attention-reply-input-']", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Group chat answer", "issue": "A duplicate Needs Attention entry appears after a chat answer (see the backend critical issue).", "affected_selectors": ["[data-testid^='attention-item-']"]}
+    ],
+    "design_issues": [
+      {"screen": "Needs attention - advanced ProposalCard", "issues": ["The advanced view uses the browser's native date inputs (mm/dd/yyyy) instead of the shadcn calendar", "Advanced view shows 'confidence 75%', 'Missing: start_date' and 'Model claude-opus-5-5' (acceptable because it is behind the advanced toggle, but these are raw field names)"]},
+      {"screen": "Dailies header", "issues": ["The date picker under the title is the browser's native date input, not the shadcn calendar"]}
+    ]
+  },
+  "passed_checks": [
+    "GET /api/attention plain{horses,message,summary,still_needed,conversation}: no field names, confidence or model in summary/still_needed",
+    "Reply 'start Monday morning' -> needs_clarification, still_needed=['How is it given (by mouth, injection…)?'], route empty, start_date 2026-12-07, no treatment record",
+    "Reply 'in his feed' -> auto_captured, treatment_instructions status=draft, dose 2, unit g, twice a day, 2026-12-07 to 2026-12-11, 0 administrations",
+    "Single reply 'start Monday morning, in his feed' -> auto_captured with the same draft values, conversation recorded",
+    "Reply to an already-resolved item -> 409; unknown pid -> 404",
+    "Group chat answer resolves the original item (auto_captured, conversation shows the chat message, draft start tomorrow, end start+2, route oral, gone from /api/attention)",
+    "UI: entries collapsed by default (no reply input until expanded); collapsed row shows horse name + first question; expanded shows author/time, quoted original, Understood:, Still need:, textarea, mic, send (disabled when empty)",
+    "UI: no tech terms in the normal view; 'Edit details (advanced)' shows the ProposalCard only when clicked and 'Hide details' hides it",
+    "UI mobile 390: no horizontal overflow, collapsed row 42px high with question truncated; reply via UI shows the toast 'Thanks — that's sorted and filed', the item disappears and a draft is created"
+  ],
+  "test_report_links": ["/app/backend/tests/test_iter6_needs_attention_conversational.py", "/app/backend/tests/ui_seed_iter6.py", "/app/test_reports/pytest/iter6_attention.xml"],
+  "action_items": [
+    "HIGH: stop a group-chat answer from also being extracted as a new item. After apply_answer succeeds, treat the message as answered for that horse and type (skip or dedupe extracted items of the same type and horse as the answered record), or force only_answer when the extracted items duplicate it",
+    "still_needed: always surface the genuinely missing clinical fields (route/dose/start) that no AI question covers",
+    "apply_answer: keep the existing resolved horse_ids; only re-resolve if the reply names a new horse",
+    "apply_answer: add an atomic status lock (find_one_and_update) before commit_item",
+    "match_open_questions: apply the same who-can-answer permission rule as POST /attention/.../reply; skip confidential channels",
+    "Optional: auto-grow the reply textarea; use the shadcn calendar for date inputs"
+  ],
+  "critical_code_review_comments": [
+    "ai.py process_message: match_open_questions runs on every message in a channel that has open items, which adds an LLM call to each chat message",
+    "still_needed(): 'if not qs' fallback hides missing fields whenever there are questions",
+    "apply_answer drops the original 'questions' (not in CORE_FIELDS), which is good for re-asking, but the AI's 'replace earlier?' questions are silently discarded"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter6_needs_attention_conversational.py", "/app/backend/tests/ui_seed_iter6.py"],
+  "success_rate": {"backend": "83% (5/6 latest full run; group-chat dedupe flaky, failed 2 of 3 runs)", "frontend": "95%"},
+  "flaky_tests": ["test_06_group_chat_answer_resolves_no_duplicate: the answer message created a duplicate attention item in 2 of 3 runs (run 1 was also masked by the horse-resolution bug)"],
+  "test_credentials": "Preview auto-login admin [owner-email-redacted] (no token)",
+  "seed_data_creation": "Created only TEST_ messages in the Work channel about Copper Tide, plus their proposals, draft treatment_instructions and events. All were deleted by id after the run (verified: 0 TEST_ proposals, messages or treatment instructions remain). The audit log entries remain.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: cd /app/backend/tests && python -m pytest test_iter6_needs_attention_conversational.py -v -s -n 0. It uses the real horse Copper Tide (TEST_ horses break because the LLM echoes 'TEST_ <name>'), the Work channel and the preview admin. Each run takes about 2-3 min of AI calls. For the UI: python ui_seed_iter6.py seed (one open item, ids in /tmp/ui_seed_iter6.json), then python ui_seed_iter6.py clean. Today in the test was Fri 2026-12-04; 'Monday' = 2026-12-07.",
+  "rca of the issue": "Duplicate on group-chat answer: process_message -> match_open_questions -> apply_answer resolves the original item, but it returns True only if the LLM's MATCH_SYS sets only_answer=true. 'Copper Tide bute starts tomorrow morning, oral' is often judged to contain new content, so extraction continues and the LLM extracts a fresh treatment_instruction (product bute, no dose), which validate_item marks needs_clarification. Reproduce: post an incomplete medication instruction, wait for needs_clarification, then post the answer in the same channel; a new proposal for the answer message appears with status needs_attention. Fix: return the answered (horse, type) pairs from match_open_questions and drop or mark duplicate the matching extracted items, or pass the just-answered record into the extraction prompt as ALREADY_ANSWERED."
+}

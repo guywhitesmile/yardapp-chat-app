@@ -1,0 +1,17 @@
+{
+  "1": [{"type": "none"}],
+  "2": [{"type": "planned", "horse": "Copper Tide"}, {"type": "planned", "horse": "Copper Tide"}],
+  "3": [{"type": "none"}],
+  "4": [{"type": "planned", "horse": "Minella Machine"}],
+  "5": [{"type": "planned", "horse": "Knockeen Lantern"}],
+  "6": [{"type": "charge", "horse": "Knockeen Lantern"}],
+  "7": [{"type": "planned", "horse": "Copper Tide"}, {"type": "planned", "horse": "Minella Mist"}],
+  "8": [{"type": "none"}],
+  "9": [{"type": "reschedule", "horse": ""}],
+  "10": [{"type": "completed", "horse": "Minella Machine"}],
+  "11": [{"type": "planned", "horse": "Copper Tide"}],
+  "12": [{"type": "cancel", "horse": ""}],
+  "13": [{"type": "planned", "horse": ""}],
+  "14": [{"type": "completed", "horse": "Knockeen Lantern"}],
+  "15": [{"type": "charge", "horse": "Copper Tide"}]
+}
