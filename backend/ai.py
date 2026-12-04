@@ -305,8 +305,8 @@ class ReplyIn(BaseModel):
 
 @router.post("/attention/{pid}/{idx}/reply")
 async def attention_reply(pid: str, idx: int, body: ReplyIn, member: dict = Depends(active_member)):
-    p = await db.proposals.find_one({"id": pid}, {"_id": 0, "author_id": 1, "items": 1})
-    if not p:
+    p = await db.proposals.find_one({"id": pid}, {"_id": 0, "author_id": 1, "items": 1, "channel_id": 1})
+    if not p or not await db.memberships.find_one({"channel_id": p.get("channel_id"), "user_id": member["user_id"]}):
         raise HTTPException(404, "Not found")
     it = next((x for x in p["items"] if x["idx"] == idx), {})
     if not (p["author_id"] == member["user_id"] or has_perm(member, "tasks.manage_all")
@@ -550,6 +550,7 @@ async def list_proposals(status: str = "pending_review", member: dict = Depends(
     q = {"status": {"$in": status.split(",")}}
     if not has_perm(member, "tasks.manage_all"):
         q["author_id"] = member["user_id"]
+    q["channel_id"] = {"$in": [m["channel_id"] async for m in db.memberships.find({"user_id": member["user_id"]}, {"channel_id": 1})]}
     return await find_all("proposals", q, sort=[("created_at", -1)], limit=100)
 
 

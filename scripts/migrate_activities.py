@@ -5,6 +5,9 @@ import sys
 sys.path.insert(0, "/app/backend")
 from core import db, local_date, today_local, now_iso  # noqa: E402
 from activities import category_for  # noqa: E402
+from safety import require_preview  # noqa: E402
+
+require_preview("migrate_activities")
 
 STATUS = {"planned": "planned", "reported_done": "reported_completed", "cancelled": "cancelled"}
 

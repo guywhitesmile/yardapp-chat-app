@@ -161,7 +161,8 @@ async def attention(member: dict = Depends(active_member)):
     from ai import PERM_FOR
     since = (now_dt() - timedelta(days=14)).isoformat()
     out = []
-    for p in await find_all("proposals", {"created_at": {"$gte": since}, "items.status": {"$in": ["needs_clarification", "needs_verification"]}},
+    my_ch = [m["channel_id"] async for m in db.memberships.find({"user_id": member["user_id"]}, {"channel_id": 1})]
+    for p in await find_all("proposals", {"created_at": {"$gte": since}, "channel_id": {"$in": my_ch}, "items.status": {"$in": ["needs_clarification", "needs_verification"]}},
                             sort=[("created_at", -1)], limit=100):
         mine = p["author_id"] == member["user_id"]
         for it in p["items"]:

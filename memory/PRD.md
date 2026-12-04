@@ -71,6 +71,20 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Structured ProposalCard kept only behind "Edit details (advanced)" for managers/authorised clinicians. Tested: iteration_6 + fixes (6/6 pass).
 
 
+## Consolidation V2 (approved 2026-12-04: phases 0+1 only; Phase 1 awaits approval of the technical plan)
+- Phase 0 DONE 2026-12-04:
+  - removed the public audit zip and `scripts/.t`
+  - rotated the passwords of the 8 Clerk demo users (random, not stored) and revoked their 275 active sessions; tests now revoke their own sessions
+  - `backend/safety.py` guards every script and the test suite: it refuses a non-local Mongo database, prod/live database names and `pk_live` keys; destructive scripts need `--yes --confirm-db=<db>`
+  - startup demo seeding now only runs when SEED_DEMO=on
+  - replay refuses real (non-sample) exports until `config.security_checkpoint.passed`
+  - Knockeen Accidents set to confidential (no AI)
+  - managers' attention, proposals and replies are limited to channels they belong to
+  - CORS limited to the preview origin
+  - `scripts/backup_db.py` (backup + object-storage copy, keeps 14; restore; restore drill, which PASSED)
+  - Suite: 101 passed / 3 failed / 27 skipped (2 known replay-date failures, B1; 1 AI-flaky reschedule test that passed on rerun)
+- Wireframes for approval: /wireframes/consolidation-v2.html (frontend/public, fictional data)
+
 ## Audit package 2026-12-04 (no app code changed)
 - Built /app/audit_package/YardApp_Audit_2026-12-04(.zip), with a copy served at /audit/YardApp_Audit_2026-12-04_d01783aefd20.zip (frontend/public/audit). Contents: source, architecture, feature status, AI docs and prompts, screenshots, testing and known bugs, outstanding work.
 - Full suite 2026-12-04: 102 passed, 2 failed (replay date stamping on already-replayed data), 27 skipped. Open bugs B1–B14 are listed in the package's 06_testing/TESTING_REPORT.md (notably: Ask ignores service completions; no cross-group linking; scripts/.t holds a stored demo Clerk token; reset script has no environment guard).

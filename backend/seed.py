@@ -1,5 +1,6 @@
 """Synthetic, clearly fictional demo dataset. Run `python seed.py` to (re)create Clerk demo accounts and data."""
 import os
+import secrets
 import json
 import random
 import asyncio
@@ -8,7 +9,7 @@ from datetime import timedelta, datetime, timezone
 
 from core import db, uid, now_dt, now_iso, TZ, today_local, YARD_ID, local_to_utc, get_config, set_config, parse_dt, record_event
 
-DEMO_PASSWORD = "YardDemo-2026!"
+DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD") or secrets.token_urlsafe(24)
 STAFF = [
     ("trainer", "Henry (demo trainer)", "trainer", ["A", "B", "C", "D"]),
     ("accounts", "Heather (demo accounts)", "accounts", []),
@@ -232,4 +233,6 @@ async def main():
 
 
 if __name__ == "__main__":
+    from safety import require_preview
+    require_preview("seed demo data", destructive=True)
     asyncio.run(main())

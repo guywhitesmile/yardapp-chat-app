@@ -30,4 +30,7 @@ async def main():
     print(n)
 
 
+from safety import require_preview  # noqa: E402
+
+require_preview("cleanup_test_chat")
 asyncio.run(main())

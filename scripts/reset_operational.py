@@ -5,13 +5,13 @@ import sys
 
 sys.path.insert(0, "/app/backend")
 from core import db  # noqa: E402
+from safety import require_preview  # noqa: E402
 
 KEEP = {"channels", "config", "audit", "ai_usage", "users", "memberships", "status_checks"}
 
 
 async def main():
-    if "--yes" not in sys.argv:
-        sys.exit("Refusing without --yes")
+    require_preview("reset_operational", destructive=True)
     owners = [u["user_id"] async for u in db.users.find({"demo": {"$ne": True}, "replay_batch": None}, {"user_id": 1})]
     out = {}
     for c in await db.list_collection_names():

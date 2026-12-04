@@ -1,0 +1,105 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>YardApp – proposed simplified screens (wireframes, fictional data)</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e9ece9;font-family:'Plus Jakarta Sans',sans-serif;color:#111827;padding:24px}
+h1{font-size:20px;margin:0 0 4px}p.note{margin:0 0 18px;color:#4b5563;font-size:13px}
+.row{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+.ph{width:360px;background:#fff;border-radius:28px;border:8px solid #111;overflow:hidden;position:relative;padding-bottom:58px}
+.cap{font-weight:700;font-size:13px;margin:0 0 8px;color:#0a3b1e}
+.top{background:#0a3b1e;color:#fff;padding:14px 16px 12px}.top b{font-size:17px}.top small{display:block;opacity:.8;font-size:12px;margin-top:2px}
+.dn{display:flex;justify-content:space-between;align-items:center}.dn span{font-size:18px;padding:0 6px}.more{font-size:18px}
+.sec{margin:8px 10px;border:1px solid #d1d5db;border-radius:12px;background:#fff}
+.sec.open{border-color:#0a3b1e;box-shadow:0 0 0 1px #0a3b1e}
+.sh{display:flex;align-items:center;padding:10px 12px;font-size:14px;font-weight:700}.sh .n{margin-left:auto;font-weight:600;color:#6b7280;font-size:12px;margin-right:8px}
+.sec.open>.sh{background:#0a3b1e;color:#fff;border-radius:11px 11px 0 0}.sec.open>.sh .n{color:#d1fae5}
+.chev{font-size:12px;color:#9ca3af}.open>.sh .chev{color:#fff}
+.pin{font-size:10px;background:#fef3c7;color:#92400e;border-radius:6px;padding:1px 5px;margin-left:6px;font-weight:600}
+.r{padding:8px 12px;border-top:1px solid #f1f1f1;font-size:13px;line-height:1.35}.r b{color:#0a3b1e}
+.m{color:#6b7280;font-size:11px}.chip{display:inline-block;font-size:10px;border-radius:999px;padding:1px 7px;margin-left:4px;font-weight:600}
+.rep{background:#e0f2fe;color:#075985}.ver{background:#dcfce7;color:#166534}.pl{background:#f3f4f6;color:#374151}.can{background:#fee2e2;color:#991b1b}.unc{background:#fef3c7;color:#92400e}
+.sub{margin:6px 10px 8px;border:1px solid #e5e7eb;border-radius:10px}.sub .sh{font-size:13px;padding:8px 10px}
+.btns{display:flex;gap:6px;margin-top:6px}.btns span{font-size:11px;border:1px solid #d1d5db;border-radius:999px;padding:3px 9px;font-weight:600}
+.btns .ok{background:#0a3b1e;color:#fff;border-color:#0a3b1e}
+.ev{font-style:italic;color:#374151;font-size:12px;background:#f9fafb;border-radius:8px;padding:5px 7px;margin-top:4px}
+.nav{position:absolute;bottom:0;left:0;right:0;height:54px;border-top:1px solid #e5e7eb;display:flex;justify-content:space-around;align-items:center;font-size:11px;color:#6b7280;background:#fff}
+.nav .a{color:#0a3b1e;font-weight:700}
+.na{border-color:#d97706}.na>.sh{color:#92400e}.na.open>.sh{background:#92400e}
+.reply{display:flex;gap:6px;margin-top:6px}.reply div{flex:1;border:1px solid #d1d5db;border-radius:999px;padding:6px 10px;color:#9ca3af;font-size:12px}
+.reply i{width:28px;height:28px;border-radius:50%;background:#f3f4f6;display:inline-block}.reply i.s{background:#0a3b1e}
+.hh{padding:12px 14px;border-bottom:1px solid #eee}.hh b{font-size:18px;color:#0a3b1e}.hh .m{font-size:12px}
+.lu{margin:8px 10px;background:#f0fdf4;border-radius:12px;padding:8px 12px;font-size:13px}
+.lk{font-size:11px;color:#6b7280;text-decoration:underline;margin:4px 14px 8px;display:block}
+</style></head><body>
+<h1>YardApp – proposed simplified screens (for approval)</h1>
+<p class="note">Wireframes only, with fictional data. Colours, font and bottom navigation match the current app. Nothing here is built yet. Each row in Dailies, the horse profile, Ask and Accounts comes from the same underlying operation record.</p>
+<div class="row">
+
+<div><p class="cap">1 · Dailies — collapsed (what Henry sees first)</p><div class="ph">
+<div class="top"><div class="dn"><span>‹</span><div style="text-align:center"><b>Tuesday 8 December</b><small>Today</small></div><span>›</span><span class="more">⋯</span></div></div>
+<div class="sec"><div class="sh">Accounts<span class="pin">pinned</span><span class="n">3 to review · 2 older</span><span class="chev">⌄</span></div></div>
+<div class="sec na"><div class="sh">Needs attention<span class="n">2</span><span class="chev">⌄</span></div></div>
+<div class="sec"><div class="sh">Veterinary &amp; Treatments<span class="n">4</span><span class="chev">⌄</span></div></div>
+<div class="sec"><div class="sh">Horse Monitoring<span class="n">11</span><span class="chev">⌄</span></div></div>
+<div class="sec"><div class="sh">Exercise &amp; Feeding<span class="n">6</span><span class="chev">⌄</span></div></div>
+<div class="sec"><div class="sh">Horse Services<span class="n">3</span><span class="chev">⌄</span></div></div>
+<div class="sec"><div class="sh">Racing &amp; Movements<span class="n">2</span><span class="chev">⌄</span></div></div>
+<p class="m" style="margin:8px 14px">Empty sections are hidden. The ⋯ menu holds barn filter, print and "mark reviewed".</p>
+<div class="nav"><span>Chats</span><span class="a">Dailies</span><span>Horses</span><span>You</span></div></div></div>
+
+<div><p class="cap">2 · Dailies — a section expanded</p><div class="ph">
+<div class="top"><div class="dn"><span>‹</span><div style="text-align:center"><b>Tuesday 8 December</b><small>Today</small></div><span>›</span><span class="more">⋯</span></div></div>
+<div class="sec"><div class="sh">Accounts<span class="pin">pinned</span><span class="n">3 to review · 2 older</span><span class="chev">⌄</span></div></div>
+<div class="sec open"><div class="sh">Horse Services<span class="n">3</span><span class="chev">⌃</span></div>
+<div class="r"><b>Knockeen Lantern</b> · Farrier: front shoe replaced <span class="chip rep">Staff-reported</span><div class="m">10:40 · Pádraig in Racing · asked by Henry in Work 07:15</div></div>
+<div class="r"><b>Copper Tide, Minella Mist</b> · Clipping planned Fri <span class="chip pl">Planned</span><div class="m">Henry in Horses for clipping · 09:02</div></div>
+<div class="r"><b>Minella Machine</b> · Chiropractor (Ted) <span class="chip can">Cancelled</span><div class="m">was Thu · cancelled by Ted 12:10</div></div></div>
+<div class="sec"><div class="sh">Veterinary &amp; Treatments<span class="n">4</span><span class="chev">⌄</span></div></div>
+<div class="sec"><div class="sh">Horse Monitoring<span class="n">11</span><span class="chev">⌄</span></div></div>
+<p class="m" style="margin:6px 14px">Tap a row → the source message, history and linked invoice or charge (one detail sheet).</p>
+<div class="nav"><span>Chats</span><span class="a">Dailies</span><span>Horses</span><span>You</span></div></div></div>
+
+<div><p class="cap">3 · Accounts inside Dailies (authorised users)</p><div class="ph">
+<div class="top"><div class="dn"><span>‹</span><div style="text-align:center"><b>Tuesday 8 December</b><small>Today</small></div><span>›</span><span class="more">⋯</span></div></div>
+<div class="sec open"><div class="sh">Accounts<span class="pin">pinned</span><span class="n">3 · 2 older</span><span class="chev">⌃</span></div>
+<div class="sub"><div class="sh">Today's potential charges<span class="n">3</span><span class="chev">⌃</span></div>
+<div class="r"><b>Knockeen Lantern</b> · Farrier – front shoe · <b>€45.00</b><div class="m">8 Dec · rate: Farrier – replace shoe (signed off)</div>
+<div class="ev">“Farrier has replaced Knockeen Lantern's front shoe” — Pádraig, Racing 10:40 · invoice ✓ Murphy Farriery #2231 line 3</div>
+<div class="m" style="margin-top:4px">Yardman check: <b>unavailable – Yardman not connected</b></div>
+<div class="btns"><span class="ok">Approve</span><span>Decline</span><span>Query</span><span>Defer</span></div></div>
+<div class="r"><b>Copper Tide</b> · Physio · <b>Amount unknown</b><div class="m">8 Dec · no signed-off rate, can't be approved until an amount is set</div>
+<div class="btns"><span>Set amount</span><span>Decline</span><span>Query</span><span>Defer</span></div></div></div>
+<div class="sub"><div class="sh">Previous outstanding<span class="n">2</span><span class="chev">⌄</span></div></div>
+<div class="sub"><div class="sh">Reviewed &amp; history<span class="n">14 this week</span><span class="chev">⌄</span></div></div></div>
+<p class="m" style="margin:6px 14px">Approved, declined, queried, deferred, transfer and reconciliation details sit under "Reviewed &amp; history" and in Heather's Accounts module, using the same charge records. Charges never appear in Needs attention.</p>
+<div class="nav"><span>Chats</span><span class="a">Dailies</span><span>Horses</span><span>You</span></div></div></div>
+
+<div><p class="cap">4 · Horse profile</p><div class="ph">
+<div class="hh"><b>Knockeen Lantern</b><div class="m">In training · Top Yard · box 14</div></div>
+<div class="lu"><b>Latest</b> · Front shoe replaced 10:40 <span class="chip rep">Staff-reported</span><br><span class="m">Lost front shoe at second lot (observed 07:05 by Aoife)</span></div>
+<div class="sec"><div class="sh">Veterinary &amp; Treatments<span class="n">1 active</span><span class="chev">⌄</span></div></div>
+<div class="sec"><div class="sh">Horse Monitoring<span class="n">temp 38.1 today</span><span class="chev">⌄</span></div></div>
+<div class="sec"><div class="sh">Exercise &amp; Feeding<span class="n">2</span><span class="chev">⌄</span></div></div>
+<div class="sec open"><div class="sh">Horse Services<span class="n">1</span><span class="chev">⌃</span></div>
+<div class="r">Farrier · front shoe replaced <span class="chip rep">Staff-reported</span><div class="m">8 Dec 10:40 · Pádraig (Racing) · requested by Henry (Work) · invoice matched</div></div></div>
+<div class="sec"><div class="sh">Racing &amp; Movements<span class="n">entered Fri</span><span class="chev">⌄</span></div></div>
+<div class="sec"><div class="sh">Accounts<span class="n">€45 to review</span><span class="chev">⌄</span></div></div>
+<div class="sec"><div class="sh">Full history<span class="chev">⌄</span></div></div>
+<span class="lk">More: horse details · record manually</span>
+<div class="nav"><span>Chats</span><span>Dailies</span><span class="a">Horses</span><span>You</span></div></div></div>
+
+<div><p class="cap">5 · Needs attention (expanded entry)</p><div class="ph">
+<div class="top"><div class="dn"><span>‹</span><div style="text-align:center"><b>Tuesday 8 December</b><small>Today</small></div><span>›</span><span class="more">⋯</span></div></div>
+<div class="sec na open"><div class="sh">Needs attention<span class="n">2</span><span class="chev">⌃</span></div>
+<div class="r"><b>Copper Tide</b> · When should the bute start?<span class="chev" style="float:right">⌃</span>
+<div class="m">Henry · Work · 08:12 · for: vet/trainer</div>
+<div class="ev">“Copper Tide 2g bute twice a day for 3 days”</div>
+<div style="margin-top:4px"><b style="color:#111">Understood:</b> 2 g bute, twice a day, for 3 days.</div>
+<div style="margin-top:2px"><b style="color:#92400e">Still need:</b> When should it start? How is it given?</div>
+<div class="reply"><div>Just reply as you would in the chat…</div><i></i><i class="s"></i></div>
+<span class="m" style="text-decoration:underline">Edit details (advanced)</span></div>
+<div class="r"><b>“Bob”</b> · Which horse is Bob?<span class="chev" style="float:right">⌄</span><div class="m">Seán · Gallops and Entries · 09:30 · for: author / barn manager</div></div></div>
+<p class="m" style="margin:6px 14px">Only unresolved items. Each one goes to the right person (configurable). It disappears when the answer arrives, here or in any chat.</p>
+<div class="nav"><span>Chats</span><span class="a">Dailies</span><span>Horses</span><span>You</span></div></div></div>
+
+</div></body></html>

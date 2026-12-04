@@ -6,6 +6,13 @@ from pymongo import MongoClient
 FE = dotenv_values("/app/frontend/.env")
 BASE_URL = (os.environ.get("REACT_APP_BACKEND_URL") or FE["REACT_APP_BACKEND_URL"]).rstrip("/")
 BE = dotenv_values("/app/backend/.env")
+for _k in ("MONGO_URL", "DB_NAME", "CLERK_PUBLISHABLE_KEY"):
+    os.environ.setdefault(_k, BE.get(_k) or "")
+import sys as _sys  # noqa: E402
+_sys.path.insert(0, "/app/backend")
+from safety import unsafe_reasons  # noqa: E402
+if unsafe_reasons():
+    raise SystemExit("REFUSED: tests only run against the local preview database: " + "; ".join(unsafe_reasons()))
 _TOK = {}
 DB = MongoClient(BE["MONGO_URL"])[BE["DB_NAME"]]
 
@@ -130,8 +137,21 @@ def pytest_configure(config):
         _setup_fixtures()
 
 
+def _revoke_test_sessions():
+    import base64, json as _j, urllib.request as _u
+    for t in _TOK.values():
+        try:
+            sid = _j.loads(base64.urlsafe_b64decode(t.split(".")[1] + "==")).get("sid")
+            if sid and t.count(".") == 2:
+                _u.urlopen(_u.Request(f"https://api.clerk.com/v1/sessions/{sid}/revoke", data=b"{}", method="POST",
+                                      headers={"Authorization": "Bearer " + BE["CLERK_SECRET_KEY"], "Content-Type": "application/json", "User-Agent": "t"}), timeout=10)
+        except Exception:
+            pass
+
+
 def pytest_sessionfinish(session, exitstatus):
     _cleanup_created()  # every process (xdist workers track their own ids)
+    _revoke_test_sessions()
     if not hasattr(session.config, "workerinput") and os.environ.get("KEEP_TEST_FIXTURES") != "1":
         _teardown_fixtures()
 

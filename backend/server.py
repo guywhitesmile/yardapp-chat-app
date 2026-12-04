@@ -91,8 +91,10 @@ async def startup():
         from storage import init_storage
         await asyncio.to_thread(init_storage)
     from seed import seed
-    with suppress(Exception):
-        await seed()
+    from safety import unsafe_reasons
+    if os.environ.get("SEED_DEMO", "").lower() == "on" and not unsafe_reasons():
+        with suppress(Exception):
+            await seed()
     with suppress(Exception):
         from core import tasks_enabled, now_iso, find_all
         if not tasks_enabled():

@@ -264,6 +264,15 @@ if __name__ == "__main__":
     ap.add_argument("--reviewed")
     ap.add_argument("--cleanup")
     a = ap.parse_args()
+    from safety import require_preview
+    if not a.score:
+        require_preview("whatsapp_replay", destructive=bool(a.cleanup))
+    if a.files and not a.cleanup and not a.score:
+        real = [f for f in glob.glob(a.files) if not os.path.abspath(f).startswith("/app/scripts/replay_samples/")]
+        async def _cp():
+            return await db.config.find_one({"key": "security_checkpoint", "value.passed": True})
+        if real and not asyncio.run(_cp()):
+            sys.exit("REFUSED: real (non-sample) exports need the security checkpoint to be signed off first: " + ", ".join(real))
     if a.score:
         score(a)
     else:
