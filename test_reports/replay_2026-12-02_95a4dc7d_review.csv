@@ -1,0 +1,12 @@
+msg_key,group,time,author,message,app_interpretation,expected_types,expected_horses,expected_link,expected_charge,clarification_needed,reviewer_notes
+Work:1,Work,06:45,Siobhán Byrne,Morning all,nothing recorded,,,,,,
+Work:2,Work,06:52,Henry de Bromhead,Give Copper Tide two easy days and get the vet to look at his near fore tomorrow,planned:exercise_plan [Copper Tide] auto_captured | planned:instruction [Copper Tide] auto_captured,,,,,,
+Work:3,Work,07:05,Aoife Murphy,👍,nothing recorded,,,,,,
+Work:4,Work,07:40,Henry de Bromhead,Minella Machine to trot up at 4pm please,planned:instruction [Minella Machine] auto_captured,,,,,,
+Work:5,Work,09:15,Pádraig Kelly,Knockeen Lantern lost a front shoe at second lot,observation:observation [Knockeen Lantern] auto_captured,,,,,,
+Work:6,Work,09:31,Siobhán Byrne,Farrier has replaced Knockeen Lantern's front shoe,completed:service_completed [Knockeen Lantern] auto_captured,,,,,,
+Work:7,Work,11:02,Henry de Bromhead,Can we clip Copper Tide and Minella Mist on Friday,"planned:service_request [Copper Tide, Minella Mist] auto_captured",,,,,,
+Work:8,Work,12:10,Aoife Murphy,Lunch,nothing recorded,,,,,,
+Work:9,Work,15:20,Henry de Bromhead,Leave the trot till half four,reschedule:instruction_update [-] auto_captured,,,,,,
+Work:10,Work,16:41,Siobhán Byrne,Minella Machine trotted up sound for Henry,completed:activity_completed [Minella Machine] auto_captured,,,,,,
+Work:11,Work,17:05,Orla Fitzgerald,Copper Tide to have 2g bute twice a day for 3 days,planned:treatment_instruction [Copper Tide] needs_clarification,,,,,,

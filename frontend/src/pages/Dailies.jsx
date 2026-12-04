@@ -15,18 +15,24 @@ export const GROUPS = [
 export const shift = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 export const dayLabel = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long" });
 const e2 = (v) => `€${Number(v || 0).toFixed(2)}`;
+const bucketValue = (b) => !b.count ? "€0.00" : b.unknown_count >= b.count ? "amount unknown" : `${e2(b.known_value)}${b.unknown_count ? ` + ${b.unknown_count} unknown` : ""}`;
 
 function AccountsCard({ a, date }) {
+  const n = a.combined.count;
   const parts = [
-    `Today ${a.today.count} · ${e2(a.today.known_value)}`, `Earlier ${a.previous.count} · ${e2(a.previous.known_value)}`,
-    ...(a.held.count ? [`Held ${a.held.count} · ${e2(a.held.known_value)}`] : []),
+    `Today ${a.today.count} · ${bucketValue(a.today)}`, `Earlier ${a.previous.count} · ${bucketValue(a.previous)}`,
+    ...(a.held.count ? [`Held ${a.held.count} · ${bucketValue(a.held)}`] : []),
   ];
+  const allUnknown = n > 0 && a.combined.unknown_count === n;
   return (
     <Link to={`/dailies/accounts?date=${date}`} className="block rounded-[20px] bg-gradient-to-b from-[#F5F9F7] to-white px-4 pt-4 pb-3.5 mb-2.5 active:opacity-90" data-testid="dailies-accounts-card">
-      <div className="flex items-center justify-between"><b className="text-[13px] text-[#0B3D2E] font-bold tracking-wide">ACCOUNTS</b><ChevronRight className="h-[18px] w-[18px] text-[#C4C8CD]" /></div>
-      <div className="text-[28px] font-extrabold tracking-[-0.02em] mt-1.5" data-testid="dailies-accounts-known">{e2(a.combined.known_value)}<small className="text-[14px] text-[#6B7280] font-medium ml-1.5">known, outstanding</small></div>
-      <p className="text-[13px] text-[#6B7280] mt-0.5" data-testid="dailies-accounts-breakdown">{parts.join("  ·  ")}</p>
-      {a.combined.unknown_count > 0 && <p className="text-[13px] text-[#B45309] font-semibold mt-0.5" data-testid="dailies-accounts-unknown">{a.combined.unknown_count} without an amount yet — not in the total</p>}
+      <div className="flex items-center justify-between"><b className="text-[13px] text-[#0B3D2E] font-bold tracking-wide">ACCOUNTS{a.basis === "current" ? " · CURRENT" : ""}</b><ChevronRight className="h-[18px] w-[18px] text-[#C4C8CD]" /></div>
+      {n === 0 ? <div className="text-[20px] font-bold mt-1.5" data-testid="dailies-accounts-known">No outstanding charges</div>
+        : allUnknown ? <div className="text-[24px] font-extrabold tracking-[-0.02em] mt-1.5 text-[#B45309]" data-testid="dailies-accounts-known">{n} to review<small className="text-[14px] text-[#6B7280] font-medium ml-1.5">amounts not known yet</small></div>
+        : <div className="text-[28px] font-extrabold tracking-[-0.02em] mt-1.5" data-testid="dailies-accounts-known">{e2(a.combined.known_value)}<small className="text-[14px] text-[#6B7280] font-medium ml-1.5">known, outstanding</small></div>}
+      {n > 0 && <p className="text-[13px] text-[#6B7280] mt-0.5" data-testid="dailies-accounts-breakdown">{parts.join("  ·  ")}</p>}
+      {a.combined.unknown_count > 0 && !allUnknown && <p className="text-[13px] text-[#B45309] font-semibold mt-0.5" data-testid="dailies-accounts-unknown">+ {a.combined.unknown_count} without an amount yet — not in the total</p>}
+      {a.basis === "current" && <p className="text-[12px] text-[#9CA3AF] mt-0.5" data-testid="dailies-accounts-basis">{a.label}</p>}
     </Link>
   );
 }

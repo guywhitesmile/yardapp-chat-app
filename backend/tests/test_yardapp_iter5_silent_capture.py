@@ -12,7 +12,7 @@ from pymongo import MongoClient
 from conftest import BASE_URL
 
 E = dotenv_values("/app/backend/.env")
-DB = MongoClient(E["MONGO_URL"])[E["DB_NAME"]]
+DB = MongoClient(E["MONGO_URL"])[__import__("os").environ["DB_NAME"]]
 CT = DB.horses.find_one({"aliases": "Ardmore Flyer"})["id"]
 MM = DB.horses.find_one({"aliases": "Helvick Dancer"})["id"]
 WORK = DB.channels.find_one({"name": "Work"})["id"]

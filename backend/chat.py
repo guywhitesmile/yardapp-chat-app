@@ -203,8 +203,10 @@ async def post_message(member, cid, body: MsgIn, transcript: str | None = None):
         if u != member["user_id"]:
             await notify(u, f"{member['name']} mentioned you", (body.text or "")[:80], f"/chat/{cid}", kind="mention")
     if body.analyse and (body.text or transcript or body.attachment_ids):
-        from ai import process_message
-        asyncio.create_task(process_message(member, clean(msg)))
+        from jobs import enqueue
+        await enqueue(clean(msg), member)
+    else:
+        await db.messages.update_one({"id": msg["id"]}, {"$set": {"analyse": False}})
     return clean(msg)
 
 
@@ -244,9 +246,8 @@ async def edit_transcript(mid: str, body: dict, member: dict = Depends(active_me
     await db.messages.update_one({"id": mid}, {"$set": {"transcript": body.get("transcript", ""), "transcript_edited": True,
                                                          "original_transcript": m.get("original_transcript") or m.get("transcript")}})
     if body.get("reanalyse"):
-        from ai import process_message
-        m["transcript"] = body.get("transcript", "")
-        asyncio.create_task(process_message(member, m, force=True))
+        from jobs import enqueue
+        await enqueue({**m, "transcript": body.get("transcript", "")}, member, force=True, reason="transcript_edited")
     return {"ok": True}
 
 

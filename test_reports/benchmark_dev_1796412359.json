@@ -1,0 +1,107 @@
+{
+ "labels": "scripts/replay_samples/benchmark_DEV_ONLY_not_independent.jsonl",
+ "split": "dev",
+ "examples": 6,
+ "independent": false,
+ "at": "2026-12-04T19:25:13.093989+00:00",
+ "tiers": {
+  "routine": {
+   "model": "claude-haiku-5-5",
+   "seconds": 19.2,
+   "calc_cost_usd": 0.01396,
+   "cost_basis": "calculated from list prices; tokens estimated",
+   "est_tokens_in": 9883,
+   "est_tokens_out": 816,
+   "dimensions": {
+    "activity_classification": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 3,
+     "fn": 5
+    },
+    "horse_identification": {
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 6
+    },
+    "incorrect_information": {
+     "precision": 0.0,
+     "recall": null,
+     "tp": 0,
+     "fp": 3,
+     "fn": 0
+    },
+    "missed_information": {
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 5
+    },
+    "unnecessary_clarification": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 2,
+     "fn": 1
+    }
+   },
+   "not_measured_here": [
+    "cross_group_matching",
+    "duplicate_prevention"
+   ]
+  },
+  "advanced": {
+   "model": "claude-opus-5-5",
+   "seconds": 27.5,
+   "calc_cost_usd": 0.08055,
+   "cost_basis": "calculated from list prices; tokens estimated",
+   "est_tokens_in": 9885,
+   "est_tokens_out": 1245,
+   "dimensions": {
+    "activity_classification": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 5,
+     "fn": 5
+    },
+    "horse_identification": {
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 6
+    },
+    "incorrect_information": {
+     "precision": 0.0,
+     "recall": null,
+     "tp": 0,
+     "fp": 5,
+     "fn": 0
+    },
+    "missed_information": {
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 5
+    },
+    "unnecessary_clarification": {
+     "precision": 0.25,
+     "recall": 1.0,
+     "tp": 1,
+     "fp": 3,
+     "fn": 0
+    }
+   },
+   "not_measured_here": [
+    "cross_group_matching",
+    "duplicate_prevention"
+   ]
+  }
+ }
+}

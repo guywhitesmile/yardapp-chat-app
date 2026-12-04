@@ -128,3 +128,13 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - P0: restore drill; real-device push tests on iOS and Android; privacy and legal review; confirm roles, rates and decision rights with Henry and Heather.
 - P1: a Yardman API connector (if one exists); a mailbox connector (Gmail or Outlook); MFA; conflict-review UI for offline edits; load test (250 horses, 50 users); WhatsApp archive staging.
 - P2: AI daily summary; richer charts; feature-flag UI per barn rollout.
+
+## 2026-12-04: Phase 4 + 5 (implemented; awaiting user review). Full report: memory/PHASE4_5_REPORT.md
+- Persistent processing queue (`backend/jobs.py`, `processing_jobs`): atomic claim and lease, retries, permanent failures visible to admins, recovery of missing jobs, requeue after restart, 4 workers per environment, author permissions snapshotted at posting.
+- Ledger outbox before specialist writes, recovery on startup, validators and unique indexes, exact decimal money, historical as-of reconstruction, financial concurrency tests.
+- Separate databases: demo `<DB>`, tests `<DB>_autotest` (session lock, refuses unknown environments), replay `<DB>_replay`.
+- AI tiers (routine → advanced escalation, Ask uses advanced), usage and calculated cost logging, benchmark framework `scripts/benchmark.py` (dev examples are NOT independent).
+- Horse resolver resolves a registered full name contained word-for-word in a longer mention. Dailies Accounts shows "amount unknown" instead of €0.00.
+- Tests: 173 passed, 25 skipped, twice in a row (run9, run10).
+- Next (needs approval): security checkpoint, invoice intelligence, independently labelled benchmark, one-day real replay. Phase 6/7 not started.
+

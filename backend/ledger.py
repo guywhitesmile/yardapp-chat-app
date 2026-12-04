@@ -99,6 +99,9 @@ async def sync(actor_id: str, collection: str, r: dict, source: dict | None = No
     """Idempotent: creates or updates the operation for this specialist record; safe to repeat after a crash or retry.
     A journal entry is opened first and closed last, so an interrupted follow-on update is found and re-run by `recover()`."""
     source = source or r.get("source") or {}
+    started = now_iso()
+    fresh = await db.raw[collection].find_one({"id": r["id"]}, {"_id": 0})
+    r = fresh or r  # always derive from the committed record, so a stale caller copy can't overwrite newer state
     oid = op_id or r.get("op_id") or op_key(collection, r, source)
     jid = uid()
     await db.write_journal.insert_one({"id": jid, "collection": collection, "record_id": r["id"], "op_id": oid, "role": role,
@@ -148,9 +151,15 @@ async def sync(actor_id: str, collection: str, r: dict, source: dict | None = No
         upd["$push"] = push
     await db.operations.update_one({"id": oid}, upd, upsert=True)
     if r.get("op_id") != oid:
-        await db[collection].update_one({"id": r["id"]}, {"$set": {"op_id": oid}})
+        await db.raw[collection].update_one({"id": r["id"]}, {"$set": {"op_id": oid}})
     await db.write_journal.update_one({"id": jid}, {"$set": {"status": "done", "op_id": oid, "done_at": now_iso()}})
+    await close_intents(collection, r["id"], started)
     return oid
+
+
+async def close_intents(collection: str, rid: str, before: str):
+    await db.write_journal.update_many({"collection": collection, "record_id": rid, "status": "intent", "at": {"$lte": before}},
+                                       {"$set": {"status": "done", "done_at": now_iso()}})
 
 
 async def attach_charge(actor_id: str, op_id: str | None, charge: dict) -> bool:
@@ -201,12 +210,14 @@ async def _linked_records(op: dict) -> list:
 CORRECTABLE = ("title", "occurred_at", "occurred_date", "occurred_precision", "horse_ids", "notes", "detail")
 
 
-async def correct(actor_id: str, op_id: str, changes: dict, source: dict) -> dict:
+async def correct(actor_id: str, op_id: str, changes: dict, source: dict, expected_version: int | None = None) -> dict:
     """Canonical values live on the operation; linked records are updated too and keep their originals in history.
     Approved or transferred charges go to query; open charges follow the correction and are re-checked before approval."""
     op = await db.operations.find_one({"id": op_id, "merged_into": None}, {"_id": 0})
     if not op:
         raise HTTPException(404, "Operation not found")
+    if expected_version is not None and op.get("version") != expected_version:
+        raise HTTPException(409, "This record changed since you opened it — reload and try again")
     allowed = {k: v for k, v in changes.items() if k in CORRECTABLE}
     if not allowed:
         raise HTTPException(400, f"Nothing to correct — allowed: {', '.join(CORRECTABLE)}")
@@ -219,10 +230,12 @@ async def correct(actor_id: str, op_id: str, changes: dict, source: dict) -> dic
         st["horse_outcomes"] = {(swap.get(h, h)): s for h, s in outs.items() if swap.get(h, h) in new_h} | {h: op.get("state") for h in new_h if h not in {swap.get(x, x) for x in outs}}
         if "title" not in allowed:
             st.pop("corrected.title", None)
-    await db.operations.update_one({"id": op_id}, {"$set": st, "$inc": {"version": 1},
+    res = await db.operations.update_one({"id": op_id, "version": op.get("version")}, {"$set": st, "$inc": {"version": 1},
                                                    "$push": {"history": {"at": source.get("at") or now_iso(), "processed_at": now_iso(), "by": actor_id,
                                                                          "state": op.get("state"), "correction": {"before": before, "after": allowed, "reason": source.get("reason")},
                                                                          "message_id": source.get("message_id")}}})
+    if res.matched_count != 1:
+        raise HTTPException(409, "This record changed at the same time — reload and try again")
     for coll, r in await _linked_records(op):
         ch = {}
         if new_h is not None:
@@ -240,6 +253,7 @@ async def correct(actor_id: str, op_id: str, changes: dict, source: dict) -> dic
         if ch:
             await db[coll].update_one({"id": r["id"]}, {"$set": ch, "$push": {"history": {"at": now_iso(), "by": actor_id, "action": "corrected_via_operation",
                                                                                            "before": {k: r.get(k) for k in ch}, "op_id": op_id}}})
+            await close_intents(coll, r["id"], now_iso())
     for c in await related_charges(op_id):
         if c["status"] in LOCKED:
             await db.charge_candidates.update_one({"id": c["id"]}, {"$set": {"status": "queried" if c["status"] == "approved" else c["status"],
@@ -326,9 +340,27 @@ async def merge(actor_id: str, keep_id: str, dup_id: str, reason: str) -> dict:
 
 
 def state_as_of(o: dict, day: str) -> str | None:
-    """What the yard knew at the end of `day` (local), from the history — never the later status."""
-    known = [h for h in o.get("history") or [] if h.get("state") and h.get("at") and local_date(h["at"]) <= day]
-    return known[-1]["state"] if known else None
+    s = view_as_of(o, day)
+    return s["state"] if s else None
+
+
+def view_as_of(o: dict, day: str) -> dict | None:
+    """What the yard knew at the end of `day` (Dublin), rebuilt from history ordered by when each fact was reported, with
+    processing time as tie-break. Later verification, corrections and outcomes are excluded."""
+    hist = sorted((h for h in o.get("history") or [] if h.get("at")), key=lambda h: (h.get("reported_at") or h["at"], h.get("processed_at") or ""))
+    known = [h for h in hist if local_date(h.get("reported_at") or h["at"]) <= day]
+    if not [h for h in known if h.get("state")]:
+        return None
+    outcomes, state = {}, None
+    for h in known:
+        outcomes.update(h.get("horse_states") or {})
+        state = h.get("state") or state
+    title = o.get("title")
+    for h in reversed([h for h in hist if h not in known and h.get("correction")]):
+        title = (h["correction"].get("before") or {}).get("title") or title
+    verified = state == "verified_completed"
+    return {"state": state, "horse_outcomes": outcomes or None, "title": title, "verification": "verified" if verified else "source_reported",
+            "abnormal": bool(o.get("abnormal"))}
 
 
 async def visible_filter(member: dict) -> dict:
@@ -356,6 +388,8 @@ async def redact(member: dict, ops: list) -> list:
             o["horse_ids"] = [h for h in o["horse_ids"] if h in allowed]
             o["horse_outcomes"] = {h: s for h, s in (o.get("horse_outcomes") or {}).items() if h in allowed}
             o["partial"] = True
+            vis = set(o["horse_outcomes"].values())
+            o["state"] = next(iter(vis)) if len(vis) == 1 else ("mixed" if vis else o.get("state"))
             o.pop("conflicts", None)
         hidden_msgs = set()
         ev = []
@@ -393,7 +427,21 @@ async def get_visible(member: dict, op_id: str) -> dict:
 
 async def recover() -> dict:
     """Finds and re-runs interrupted follow-on writes: open journal entries, specialist records with no operation, and charges not ready."""
-    fixed = {"journal": 0, "unlinked": 0, "charges": 0}
+    fixed = {"journal": 0, "intents": 0, "unlinked": 0, "charges": 0}
+    from datetime import timedelta
+    from core import now_dt
+    stale = (now_dt() - timedelta(seconds=60)).isoformat()
+    seen = set()
+    async for j in db.write_journal.find({"status": "intent", "at": {"$lt": stale}}, {"_id": 0}):
+        k = (j["collection"], j["record_id"])
+        if k not in seen:
+            seen.add(k)
+            r = await db.raw[j["collection"]].find_one({"id": j["record_id"]}, {"_id": 0})
+            if r:
+                await sync("system:recover", j["collection"], r, r.get("source"))
+                fixed["intents"] += 1
+            else:
+                await db.write_journal.update_many({"collection": k[0], "record_id": k[1], "status": "intent"}, {"$set": {"status": "write_never_happened"}})
     async for j in db.write_journal.find({"status": "started"}, {"_id": 0}):
         r = await db[j["collection"]].find_one({"id": j["record_id"]}, {"_id": 0})
         if r:
@@ -410,6 +458,12 @@ async def recover() -> dict:
     if any(fixed.values()):
         log.warning("ledger recover: %s", fixed)
     return fixed
+
+
+def _minute_ago() -> str:
+    from datetime import timedelta
+    from core import now_dt
+    return (now_dt() - timedelta(seconds=60)).isoformat()
 
 
 async def integrity() -> dict:
@@ -430,7 +484,7 @@ async def integrity() -> dict:
                     out["state_mismatch"].append({"op": o["id"], "record": ln, "record_state": d, "op_outcomes": o.get("horse_outcomes")})
     async for c in db.charge_candidates.find({"ready": {"$ne": True}, "status": {"$in": ["potential", "pending", "needs_information"]}}, {"_id": 0, "id": 1, "ready_problems": 1}):
         out["charges_not_ready"].append({"id": c["id"], "problems": c.get("ready_problems")})
-    out["open_journal"] = [j["id"] async for j in db.write_journal.find({"status": "started"}, {"id": 1})]
+    out["open_journal"] = [j["id"] async for j in db.write_journal.find({"status": {"$in": ["started", "intent"]}, "at": {"$lt": _minute_ago()}}, {"id": 1})]
     out["ok"] = not any(out[k] for k in ("state_mismatch", "missing_record", "open_journal"))
     return out
 
@@ -490,6 +544,7 @@ async def api_merge(body: MergeIn, member: dict = Depends(require_perm("tasks.ma
 class CorrectIn(BaseModel):
     changes: dict
     reason: str = ""
+    expected_version: int | None = None
 
 
 @router.post("/operations/{op_id}/correct")
@@ -499,7 +554,7 @@ async def api_correct(op_id: str, body: CorrectIn, member: dict = Depends(requir
     allowed = await allowed_horse_ids(member)
     if allowed is not None and (set(full.get("horse_ids") or []) | set(body.changes.get("horse_ids") or [])) - set(allowed):
         raise HTTPException(403, "This record includes horses outside your area")
-    return await correct(member["user_id"], op_id, body.changes, {"at": now_iso(), "author_id": member["user_id"], "reason": body.reason})
+    return await correct(member["user_id"], op_id, body.changes, {"at": now_iso(), "author_id": member["user_id"], "reason": body.reason}, body.expected_version)
 
 
 SAY_SHORT = {"observed": "noted", "instructed": "asked for", "planned": "planned", "rescheduled": "moved", "cancelled": "cancelled",
@@ -530,8 +585,10 @@ async def accounts_summary(member: dict, date: str, with_rows: bool = False) -> 
     prev = [r for r in out if r["service_date"] < date and r["id"] not in hid]
 
     def b(rs):
+        from decimal import Decimal
         k = [r for r in rs if r.get("amount") is not None]
-        return {"count": len(rs), "known_value": f"{sum(float(r['amount']) for r in k):.2f}", "unknown_count": len(rs) - len(k)}
+        return {"count": len(rs), "known_value": str(sum((Decimal(str(r["amount"])) for r in k), Decimal("0")).quantize(Decimal("0.01"))),
+                "unknown_count": len(rs) - len(k)}
     allb = b(today + prev + held)
     res = {"today": b(today), "previous": b(prev), "held": b(held), "combined": allb,
            "reviewed_today": len([r for r in rows if r["service_date"] == date and r["status"] not in OUTSTANDING]),
@@ -554,19 +611,22 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
         st = o.get("state")
         if st in ("planned", "rescheduled") and (o.get("occurred_date") or "9999") < today_local():
             st = "unconfirmed"
-        on_day = state_as_of(o, date) if past else st
+        on_day = view_as_of(o, date) if past else None
         if past and on_day is None and (o.get("occurred_date") or "") != date:
             continue
+        v = on_day or {}
         groups.setdefault(o.get("group") or "other", []).append({
             "op_id": o["id"], "horses": [hs.get(h, {}).get("name") for h in o.get("horse_ids") or []], "partial": o.get("partial", False),
-            "title": o.get("title"), "state": st, "state_on_day": on_day or "not_yet_reported", "date": o.get("occurred_date"),
-            "at": o.get("occurred_at"), "precision": o.get("occurred_precision"), "verification": o.get("verification"),
-            "abnormal": o.get("abnormal", False), "needs_review": o.get("needs_review", False)})
+            "title": v.get("title") or o.get("title"), "state": st, "state_on_day": (v.get("state") or "not_yet_reported") if past else st,
+            "date": o.get("occurred_date"), "at": o.get("occurred_at"), "precision": o.get("occurred_precision"),
+            "verification": v.get("verification", "source_reported") if past else o.get("verification"),
+            "abnormal": (v.get("abnormal", False) if past else o.get("abnormal", False)), "needs_review": False if past else o.get("needs_review", False)})
     out = {"date": date, "past": past, "groups": groups, "counts": {g: len(v) for g, v in groups.items()}, "summaries": {}, "exceptions": {}}
     for g, rows in groups.items():
         out["summaries"][g], out["exceptions"][g] = _summary([{**r, "state": r["state_on_day"] if past else r["state"]} for r in rows])
     if has_perm(member, "accounts.view"):
-        out["accounts"] = await accounts_summary(member, date)
+        out["accounts"] = {**await accounts_summary(member, date), "basis": "current" if past else "today",
+                           "label": "Current outstanding charges (as of now, not as of that day)" if past else "Outstanding charges"}
     return out
 
 

@@ -235,7 +235,8 @@ class TestInvoices:
             inv = api("accounts").get(f"/api/invoices/{iid}").json()
         print("INV", {k: v for k, v in inv.items() if k not in ("lines",)}); print("LINES", [(l.get("description"), l.get("status"), l.get("flags"), l.get("classification")) for l in inv.get("lines", [])])
         s = str(inv).lower()
-        assert inv["flags"] and "unknown_horse" in s and "yard_overhead" in s and "matched_candidate" in s
+        # other parallel tests may also leave a same-day clip on this horse, in which case ambiguity (never a silent pick) is correct
+        assert inv["flags"] and "unknown_horse" in s and "yard_overhead" in s and ("matched_candidate" in s or "ambiguous_match" in s)
         r2 = api("accounts").post("/api/invoices/upload", files={"file": (f"TEST_{n}.csv", raw, "text/csv")})
         assert r2.status_code in (200, 409) and ("duplicate" in r2.text.lower())
 

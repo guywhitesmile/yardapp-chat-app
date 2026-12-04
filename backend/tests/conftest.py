@@ -14,7 +14,35 @@ from safety import unsafe_reasons  # noqa: E402
 if unsafe_reasons():
     raise SystemExit("REFUSED: tests only run against the local preview database: " + "; ".join(unsafe_reasons()))
 _TOK = {}
-DB = MongoClient(BE["MONGO_URL"])[BE["DB_NAME"]]
+# Automated tests run in their OWN database (<DB_NAME>_autotest), selected per request with the X-Yard-Env header; the
+# demonstration database (DB_NAME) is only ever read once per session to copy a fresh starting state.
+MAIN_DB = MongoClient(BE["MONGO_URL"])[BE["DB_NAME"]]
+TEST_DB_NAME = BE["DB_NAME"] + "_autotest"
+DB = MongoClient(BE["MONGO_URL"])[TEST_DB_NAME]
+assert DB.name.endswith("_autotest") and DB.name != MAIN_DB.name
+os.environ["DB_NAME"] = TEST_DB_NAME  # test modules that open their own client also land in the test database
+SKIP_COPY = {"ai_usage", "audit", "processing_jobs", "write_journal", "outbox", "jobs", "task_transitions"}
+_orig_request = requests.Session.request
+
+
+def _env_request(self, method, url, *a, **kw):
+    if str(url).startswith(BASE_URL):
+        kw["headers"] = {"X-Yard-Env": "autotest", **(kw.get("headers") or {})}
+    return _orig_request(self, method, url, *a, **kw)
+
+
+requests.Session.request = _env_request
+
+
+def _fresh_test_db():
+    """Empty every collection in the test database (indexes and validators kept) and copy the demonstration data in."""
+    for c in DB.list_collection_names():
+        DB[c].delete_many({})
+    for c in MAIN_DB.list_collection_names():
+        if c not in SKIP_COPY:
+            docs = list(MAIN_DB[c].find({}))
+            if docs:
+                DB[c].insert_many(docs, bypass_document_validation=True)
 
 # ---------- Self-contained TEST_ fixture data (replaces the removed demo seed; never runs seed.py) ----------
 # The suites refer to horses by these stand-in aliases (deliberately NOT names from the replayed chats, so
@@ -135,6 +163,16 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "ai: depends on live AI interpretation (reported separately from deterministic results)")
     _SESSION_T0[0] = _now()
     if not hasattr(config, "workerinput"):  # controller (or -n 0) only; runs before xdist workers start collecting
+        lock = "/tmp/yardapp_autotest.lock"
+        if os.path.exists(lock):
+            try:
+                os.kill(int(open(lock).read()), 0)
+                raise SystemExit("REFUSED: another test session is using the test database")
+            except (ProcessLookupError, ValueError):
+                pass
+        open(lock, "w").write(str(os.getpid()))
+        config.add_cleanup(lambda: os.path.exists(lock) and os.remove(lock))
+        _fresh_test_db()
         _setup_fixtures()
 
 

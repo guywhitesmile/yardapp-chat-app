@@ -78,7 +78,7 @@ async def ask(body: AskIn, member: dict = Depends(active_member)):
     try:
         from ai import llm_json
         ctx = " | ".join(f"Q: {c.get('q')} -> topic {c.get('intent')} horse {c.get('horse')}" for c in body.context[-3:])
-        parsed = await llm_json(ASK_SYSTEM, f"TODAY: {Date.fromisoformat(today).strftime('%A %Y-%m-%d')}\nPREVIOUS: {ctx}\n<question>{q}</question>", kind="ask", tier="routine")
+        parsed = await llm_json(ASK_SYSTEM, f"TODAY: {Date.fromisoformat(today).strftime('%A %Y-%m-%d')}\nPREVIOUS: {ctx}\n<question>{q}</question>", kind="ask", tier="advanced")
         if parsed.get("topic") not in TOPICS:
             raise ValueError("bad topic")
     except Exception as e:

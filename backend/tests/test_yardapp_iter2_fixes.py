@@ -6,7 +6,7 @@ from dotenv import dotenv_values
 from pymongo import MongoClient
 
 E = dotenv_values("/app/backend/.env")
-DB = MongoClient(E["MONGO_URL"])[E["DB_NAME"]]
+DB = MongoClient(E["MONGO_URL"])[__import__("os").environ["DB_NAME"]]
 import os as _os
 from pymongo import MongoClient as _MC
 from dotenv import load_dotenv as _ld

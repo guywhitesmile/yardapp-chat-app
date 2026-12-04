@@ -14,7 +14,11 @@ from storage import get_bytes
 
 router = APIRouter(prefix="/api")
 MODEL = ("anthropic", os.environ.get("AI_MODEL", "claude-opus-5-5"))
-PROMPT_VERSION = "extract-v1.6"
+DEFAULT_TIERS = {"routine": ["anthropic", "claude-haiku-5-5"], "advanced": list(MODEL), "vision": list(MODEL)}
+# Calculated (not provider-billed) cost per million tokens, USD; edit in config `ai_prices` when real rates are confirmed.
+DEFAULT_PRICES = {"claude-haiku-5-5": [1.0, 5.0], "claude-opus-5-5": [5.0, 25.0]}
+HIGH_RISK = {"treatment_instruction", "administration", "charge", "correction", "cancellation", "service_completed"}
+PROMPT_VERSION = "extract-v1.7"
 TYPES = ["task", "task_update", "task_cancel", "treatment_instruction", "administration", "measurement", "observation",
          "service_request", "service_completed", "activity_completed", "movement", "exercise_plan", "feed_change", "equipment_request", "note"]
 TYPES_V1 = ["instruction", "instruction_update", "instruction_cancel", "activity_completed", "treatment_instruction", "administration", "measurement",
@@ -35,8 +39,10 @@ Return ONLY JSON matching:
    "billable": bool, "charge_hint": short description of what an owner might be charged for, or null,
    "confidence": 0..1, "questions": [targeted clarification questions]}}]}}
 Rules: never invent doses, dates, times, horse names or completion. Leave unknown fields null and add a question.
-Relative dates/times ("4pm", "half four" = 16:30, "tomorrow") resolve from MESSAGE_TIME in Europe/Dublin. Yard working hours apply to a bare
-hour: "at 8" to "at 11" mean morning, "at 1" to "at 6" mean afternoon; set date_ambiguous only when both readings are realistic (e.g. "at 7", "at 12").
+Relative dates/times ("4pm", "half four" = 16:30, "tomorrow") resolve from MESSAGE_TIME in Europe/Dublin. Read a bare hour ("at 10") from the
+conversation: RECENT_THREAD, REPLYING_TO and the open activity it refers to (moving a morning vet visit keeps it in the morning). If context does not
+settle AM/PM: for medication, travel or racing set date_ambiguous; for routine yard work use the normal working-day reading. Keep occurred_precision
+honest: never invent minutes or a date that was not given.
 Distinguish instructions (future) from completed events (past tense "was clipped", "gave"). "Move it to half four" -> task_update with task_ref.
 Requests to see a horse trot, or do work, are tasks. Clipping requests are service_request (sedation is NEVER inferred).
 For photos of lists/whiteboards produce one item per row. General chat -> classification conversation and items [].
@@ -85,38 +91,69 @@ def _json(text: str) -> dict:
     return json.loads(m.group(0))
 
 
-async def llm_json(system: str, prompt: str, images_b64: list | None = None, kind: str = "extraction", tier: str = "advanced") -> dict:
-    """Model-independent call: model per tier from config `ai_models` (defaults to the current model until benchmarked);
-    identical requests are served from `ai_cache`; usage logged with estimated tokens."""
+async def llm_json(system: str, prompt: str, images_b64: list | None = None, kind: str = "extraction", tier: str = "advanced", meta: dict | None = None) -> dict:
+    """Model per tier from config `ai_models` (DEFAULT_TIERS until benchmarked). Cache key covers model, prompt version, system,
+    the context-bearing prompt and attachments. Usage: model, estimated tokens, CALCULATED cost, duration, escalation, attempt, outcome."""
     import hashlib
+    import time as _t
     from emergentintegrations.llm.chat import LlmChat, UserMessage, ImageContent
     from core import get_config
-    models = await get_config("ai_models", {}) or {}
+    models = {**DEFAULT_TIERS, **(await get_config("ai_models", {}) or {})}
     model = tuple(models.get(tier) or MODEL)
-    key = hashlib.sha256("\x00".join([model[1], system, prompt, *(hashlib.sha256(b.encode()).hexdigest() for b in images_b64 or [])]).encode()).hexdigest()
+    prices = {**DEFAULT_PRICES, **(await get_config("ai_prices", {}) or {})}
+    meta = meta or {}
+    key = hashlib.sha256("\x00".join([model[1], PROMPT_VERSION, system, prompt, *(hashlib.sha256(b.encode()).hexdigest() for b in images_b64 or [])]).encode()).hexdigest()
+    base = {"kind": kind, "model": model[1], "tier": tier, "escalation": meta.get("escalation"), "job_id": meta.get("job_id"),
+            "message_id": meta.get("message_id"), "prompt_version": PROMPT_VERSION}
     hit = await db.ai_cache.find_one({"key": key}, {"_id": 0, "data": 1})
     if hit:
-        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": kind, "ok": True, "model": model[1], "tier": tier, "cache_hit": True})
+        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), **base, "ok": True, "cache_hit": True, "calc_cost_usd": 0})
         return hit["data"]
     chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=uid(), system_message=system).with_model(*model)
     files = [ImageContent(image_base64=b) for b in (images_b64 or [])]
+    t0 = _t.monotonic()
     try:
         out = await chat.send_message(UserMessage(text=prompt, file_contents=files) if files else UserMessage(text=prompt))
         raw = out if isinstance(out, str) else str(out)
         data = _json(raw)
-        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": kind, "ok": True, "model": model[1], "tier": tier, "chars": len(prompt),
-                                      "est_input_tokens": (len(system) + len(prompt)) // 4, "est_output_tokens": len(raw) // 4, "images": len(files)})
-        await db.ai_cache.update_one({"key": key}, {"$set": {"key": key, "data": data, "model": model[1], "at": now_iso()}}, upsert=True)
+        tin, tout = (len(system) + len(prompt)) // 4 + 1500 * len(files), len(raw) // 4
+        pin, pout = prices.get(model[1], [0, 0])
+        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), **base, "ok": True, "chars": len(prompt), "est_input_tokens": tin, "est_output_tokens": tout,
+                                      "token_basis": "estimated (characters/4; images ~1500 each)", "calc_cost_usd": round((tin * pin + tout * pout) / 1e6, 6),
+                                      "cost_basis": "calculated from list prices, not provider-billed", "duration_s": round(_t.monotonic() - t0, 2),
+                                      "images": len(files), "outcome_items": len(data.get("items") or []) if isinstance(data, dict) else None})
+        await db.ai_cache.update_one({"key": key}, {"$set": {"key": key, "data": data, "model": model[1], "prompt_version": PROMPT_VERSION, "at": now_iso()}}, upsert=True)
         return data
     except Exception as e:
-        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": kind, "ok": False, "model": model[1], "tier": tier, "error": str(e)[:200]})
+        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), **base, "ok": False, "error": str(e)[:200], "duration_s": round(_t.monotonic() - t0, 2)})
         raise
+
+
+def escalation_reason(data: dict, images: list, text: str = "", named: list | None = None) -> str | None:
+    """A routine-tier result is redone on the advanced tier for clinical, financial, corrective, ambiguous or unclear-horse content,
+    and whenever it found nothing although the message names a horse (a likely miss)."""
+    if named and not data.get("items"):
+        return "no_items_but_horse_named"
+    if images:
+        return "attachment"
+    if data.get("classification") in ("correction", "cancellation"):
+        return "correction_or_cancellation"
+    for it in data.get("items") or []:
+        if it.get("type") in HIGH_RISK:
+            return f"high_risk:{it.get('type')}"
+        if it.get("missing") or it.get("date_ambiguous") or float(it.get("confidence") or 1) < 0.75:
+            return "ambiguous"
+        if any(not h.get("name") for h in it.get("horses") or []):
+            return "unclear_horse"
+    if re.search(r"\b(bute|mg|ml|dose|inject\w*|antibiotic\w*|sedat\w*|invoice|charge|cancel\w*|instead|wrong|not him)\b", text.lower()):
+        return "risk_keywords"
+    return None
 
 
 QUICK_SKIP = re.compile(r"^(ok|okay|thanks|thank you|grand|great|cheers|yes|no|👍|lol|nice|sound)[.! ]*$", re.I)
 
 
-async def process_message(member: dict, msg: dict, force: bool = False):
+async def process_message(member: dict, msg: dict, force: bool = False, job_id: str | None = None):
     text = (msg.get("transcript") or msg.get("text") or "").strip()
     images = []
     for aid in msg.get("attachment_ids", []):
@@ -132,8 +169,10 @@ async def process_message(member: dict, msg: dict, force: bool = False):
         if not live:
             await db.messages.update_one({"id": msg["id"]}, {"$set": {"ai_skipped": "chit-chat, no open context"}})
             return
-    if not force and await db.proposals.find_one({"message_id": msg["id"]}):
+    prev = await db.proposals.find_one({"message_id": msg["id"]}, {"_id": 0})
+    if not force and prev and prev.get("status") not in ("failed", "processing"):
         return
+    prior = [i for i in (prev or {}).get("items") or [] if i.get("status") in ("committed", "auto_captured", "confirmed")]
     answered = []
     if not tasks_enabled() and text:
         try:
@@ -143,9 +182,9 @@ async def process_message(member: dict, msg: dict, force: bool = False):
     ch = await db.channels.find_one({"id": msg["channel_id"]}, {"_id": 0})
     if ch and ch.get("confidential"):
         return
-    pid = uid()
+    pid = (prev or {}).get("id") or uid()
     await db.proposals.update_one({"message_id": msg["id"]}, {"$set": {"id": pid, "message_id": msg["id"], "channel_id": msg["channel_id"],
-                                  "author_id": member["user_id"], "status": "processing", "items": [], "created_at": now_iso(),
+                                  "author_id": member["user_id"], "status": "processing", "items": prior, "created_at": (prev or {}).get("created_at") or now_iso(),
                                   "model": MODEL[1], "prompt_version": PROMPT_VERSION, "source_text": text, "replay_batch": msg.get("replay_batch"),
                                   "source_attachment_ids": [i["id"] for i in images]}}, upsert=True)
     try:
@@ -156,8 +195,12 @@ async def process_message(member: dict, msg: dict, force: bool = False):
                                         sort=[("created_at", -1)], limit=10, proj={"_id": 0, "id": 1, "title": 1, "due_at": 1})
         else:
             from activities import open_activities
-            open_tasks = [{"id": x["id"], "title": x["text"], "due_at": x.get("planned_for") or x.get("planned_date")}
-                          for x in await open_activities(msg["channel_id"], member["user_id"])]
+            tl = text.lower()
+            named = [h["id"] for h in idx if any(n and len(n) > 2 and n.lower() in tl for n in [h.get("name"), h.get("stable_name"), *(h.get("aliases") or [])])]
+            chn = {c["id"]: c["name"] for c in await find_all("channels", {}, proj={"_id": 0, "id": 1, "name": 1})}
+            open_tasks = [{"id": x["id"], "title": x["text"], "due_at": x.get("planned_for") or x.get("planned_date"),
+                           "group": chn.get((x.get("source") or {}).get("channel_id"))}
+                          for x in await open_activities(msg["channel_id"], member["user_id"], named, msg.get("created_at"))]
         mt = datetime.fromisoformat(msg["created_at"]).astimezone(TZ)
         recent = await find_all("messages", {"channel_id": msg["channel_id"], "created_at": {"$lt": msg["created_at"]}}, sort=[("created_at", -1)], limit=5,
                                 proj={"_id": 0, "text": 1, "transcript": 1, "id": 1})
@@ -171,19 +214,31 @@ async def process_message(member: dict, msg: dict, force: bool = False):
         prompt = (f"MESSAGE_TIME: {mt.strftime('%A %Y-%m-%d %H:%M')} Europe/Dublin\nAUTHOR: {member['name']} ({member['role']})\n"
                   f"HORSES: {'; '.join(h['name'] + (' (' + ', '.join(h.get('aliases') or []) + ')' if h.get('aliases') else '') for h in idx)}\n"
                   f"STAFF: {'; '.join(s['name'] for s in staff)}\n"
-                  f"{lbl_open}: {json.dumps([{'id': t['id'], 'title': t['title'], 'due': local_fmt(t.get('due_at')) if t.get('due_at') and len(str(t['due_at'])) > 10 else t.get('due_at')} for t in open_tasks])}\n"
+                  f"{lbl_open} (from any group; 'group' = where it was raised): {json.dumps([{'id': t['id'], 'title': t['title'], 'group': t.get('group'), 'due': local_fmt(t.get('due_at')) if t.get('due_at') and len(str(t['due_at'])) > 10 else t.get('due_at')} for t in open_tasks])}\n"
                   f"RECENT_THREAD (context only, do not extract from it): {thread}\n"
                   + (f"REPLYING_TO: {(reply or {}).get('text', '')[:200]}\n" if reply else "")
                   + (f"{lbl_rep} (prefer these for 'it'/'that'): {json.dumps(replied_tasks)}\n" if replied_tasks else "")
                   + (f"ALREADY_ANSWERED (this message also answered these open questions; set \"answer_only\": true ONLY on an item that merely restates "
                      f"that answer — every NEW instruction, report or correction must still be its own item): {json.dumps([a[2] for a in answered])}\n" if answered else "") +
                   f"<message>\n{text}\n</message>" + ("\n(Attached photo(s): extract each row.)" if images else ""))
-        data = await llm_json(system_prompt(), prompt, [i["b64"] for i in images])
-        items = []
+        meta = {"job_id": job_id, "message_id": msg["id"]}
+        if images:
+            data, tiers = await llm_json(system_prompt(), prompt, [i["b64"] for i in images], tier="vision", meta={**meta, "escalation": "attachment"}), ["vision"]
+        else:
+            data, tiers = await llm_json(system_prompt(), prompt, tier="routine", meta=meta), ["routine"]
+            why = escalation_reason(data, images, text, named if not tasks_enabled() else None)
+            if why:
+                data = await llm_json(system_prompt(), prompt, tier="advanced", meta={**meta, "escalation": why})
+                tiers.append(f"advanced ({why})")
+        await db.proposals.update_one({"id": pid}, {"$set": {"ai_tiers": tiers}})
+        items = list(prior)
+        off = max([p["idx"] for p in prior] + [-1]) + 1
         for i, it in enumerate(data.get("items") or []):
             if it.get("type") not in (TYPES if tasks_enabled() else TYPES_V1):
                 continue
-            v = await validate_item(member, i, it, text, idx, staff, open_tasks)
+            v = await validate_item(member, i + off, it, text, idx, staff, open_tasks)
+            if any(p["type"] == v["type"] and {h.get("horse_id") for h in p.get("horses") or []} == {h.get("horse_id") for h in v.get("horses") or []} for p in prior):
+                continue
             same = next((a for a in answered if _same_as_answered(v, it, a)), None)
             if same and v["type"] in ("treatment_instruction", "administration") and not _restates_answer(it, same[3]):
                 v["questions"] = [f"Is this a new instruction, or the same one as earlier (“{same[2]}”)?"] + (v.get("questions") or [])
@@ -192,7 +247,7 @@ async def process_message(member: dict, msg: dict, force: bool = False):
             elif same:
                 continue
             items.append(v)
-        status = "pending_review" if items else "no_action"
+        status = "pending_review" if len(items) > len(prior) else ("done" if prior else "no_action")
         log.info("extract msg=%s raw=%d kept=%d answered=%d class=%s", msg["id"], len(data.get("items") or []), len(items), len(answered), data.get("classification"))
         await db.proposals.update_one({"id": pid}, {"$set": {"status": status, "classification": data.get("classification"), "items": items}})
         await db.messages.update_one({"id": msg["id"]}, {"$set": {"classification": data.get("classification")}})

@@ -266,7 +266,27 @@ if __name__ == "__main__":
     ap.add_argument("--cleanup")
     ap.add_argument("--yes", action="store_true")
     ap.add_argument("--confirm-db")
+    ap.add_argument("--target", choices=["replay", "main"], default="replay",
+                    help="replay = isolated <DB_NAME>_replay database (default); main = the demonstration database")
     a = ap.parse_args()
+    from core import CURRENT_ENV, env_switch_allowed
+    if a.target == "replay":
+        if not env_switch_allowed():
+            sys.exit("REFUSED: isolated replay databases are preview-only")
+        CURRENT_ENV.set("replay")
+
+        def _ref():
+            from pymongo import MongoClient
+            from core import ENVS
+            cl = MongoClient(os.environ["MONGO_URL"])
+            src, dst = cl[ENVS["main"]], cl[ENVS["replay"]]
+            if dst.channels.count_documents({}) == 0:
+                for c in ("config", "channels", "memberships", "users", "horses", "barns", "accounts", "horse_owners", "charge_rules", "staff_assignments"):
+                    docs = list(src[c].find({}))
+                    if docs:
+                        dst[c].insert_many(docs, bypass_document_validation=True)
+                print("replay database prepared with reference data only (no operational records)")
+        _ref()
     from safety import require_preview
     if not a.score:
         require_preview("whatsapp_replay", destructive=bool(a.cleanup))

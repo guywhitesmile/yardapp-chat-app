@@ -134,10 +134,17 @@ async def change_activity(member, aid: str, action: str, it: dict, source: dict)
     return a
 
 
-async def open_activities(channel_id: str, user_id: str) -> list:
-    return await find_all("plans", {"subtype": "activity", "status": {"$in": list(PLANNED)},
-                                    "$or": [{"source.channel_id": channel_id}, {"created_by": user_id}]},
-                          sort=[("created_at", -1)], limit=20, proj={"_id": 0, "id": 1, "text": 1, "planned_for": 1, "planned_date": 1, "time_specified": 1})
+async def open_activities(channel_id: str, user_id: str, horse_ids: list | None = None, before: str | None = None) -> list:
+    """Open activities this message might follow up: same group, same author, or — across every non-confidential group — the horses it names."""
+    ors = [{"source.channel_id": channel_id}, {"created_by": user_id}]
+    if horse_ids:
+        conf = [c["id"] for c in await find_all("channels", {"confidential": True}, proj={"_id": 0, "id": 1})]
+        ors.append({"horse_ids": {"$in": horse_ids}, "source.channel_id": {"$nin": conf}})
+    q = {"subtype": "activity", "status": {"$in": list(PLANNED)}, "$or": ors}
+    if before:  # replay safety: nothing reported after the message being interpreted
+        q["$and"] = [{"$or": [{"source.at": {"$lte": before}}, {"source.at": None}]}]
+    return await find_all("plans", q,
+                          sort=[("created_at", -1)], limit=25, proj={"_id": 0, "id": 1, "text": 1, "planned_for": 1, "planned_date": 1, "time_specified": 1, "source": 1})
 
 
 @router.post("/activities/{aid}/verify")

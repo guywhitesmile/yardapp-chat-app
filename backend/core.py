@@ -24,7 +24,76 @@ except ModuleNotFoundError:
 
 log = logging.getLogger("yardapp")
 client = AsyncIOMotorClient(os.environ["MONGO_URL"])
-db = client[os.environ["DB_NAME"]]
+import contextvars  # noqa: E402
+
+# Separate databases per environment: the main DB_NAME holds the fictional demonstration data (and, later, production);
+# automated tests and historical replay each get their own database. Only selectable in preview (never with live auth keys).
+ENVS = {"main": os.environ["DB_NAME"], "autotest": os.environ["DB_NAME"] + "_autotest", "replay": os.environ["DB_NAME"] + "_replay"}
+CURRENT_ENV = contextvars.ContextVar("yard_env", default="main")
+SPECIALIST = ("plans", "service_requests", "observations", "measurements", "treatment_instructions")
+
+
+def env_switch_allowed() -> bool:
+    return not (os.environ.get("CLERK_SECRET_KEY", "").startswith("sk_live") or os.environ.get("YARDAPP_PRODUCTION") == "1")
+
+
+class _JournaledCollection:
+    """Write-ahead intent for specialist records: the journal entry is written BEFORE the specialist write, so any write
+    whose ledger follow-on never completed (new or existing record) is found and re-synced by ledger.recover()."""
+
+    def __init__(self, real, name, raw_db):
+        self._real, self._name, self._db = real, name, raw_db
+
+    def __getattr__(self, n):
+        return getattr(self._real, n)
+
+    async def _intent(self, ids):
+        now = datetime.now(timezone.utc).isoformat()
+        for i in ids:
+            if i:
+                await self._db.write_journal.insert_one({"id": str(uuid.uuid4()), "collection": self._name, "record_id": i, "status": "intent", "at": now})
+
+    async def _ids(self, flt):
+        if isinstance(flt.get("id"), str):
+            return [flt["id"]]
+        return [d["id"] async for d in self._real.find(flt, {"_id": 0, "id": 1}).limit(500)]
+
+    async def insert_one(self, doc, *a, **kw):
+        await self._intent([doc.get("id")])
+        return await self._real.insert_one(doc, *a, **kw)
+
+    async def update_one(self, flt, *a, **kw):
+        await self._intent(await self._ids(flt))
+        return await self._real.update_one(flt, *a, **kw)
+
+    async def update_many(self, flt, *a, **kw):
+        await self._intent(await self._ids(flt))
+        return await self._real.update_many(flt, *a, **kw)
+
+    async def find_one_and_update(self, flt, *a, **kw):
+        await self._intent(await self._ids(flt))
+        return await self._real.find_one_and_update(flt, *a, **kw)
+
+
+class _EnvDB:
+    def _cur(self):
+        return client[ENVS[CURRENT_ENV.get()]]
+
+    @property
+    def raw(self):
+        return self._cur()
+
+    def _wrap(self, name, real):
+        return _JournaledCollection(real, name, self._cur()) if name in SPECIALIST else real
+
+    def __getattr__(self, n):
+        return self._wrap(n, getattr(self._cur(), n))
+
+    def __getitem__(self, n):
+        return self._wrap(n, self._cur()[n])
+
+
+db = _EnvDB()
 TZ = ZoneInfo("Europe/Dublin")
 YARD_ID = "knockeen"
 
@@ -251,6 +320,11 @@ async def current_member(user: dict = Depends(resolve_user)) -> dict:
     return {**member, "env": ENV, "role": effective_role(member["role"])}
 
 
+async def get_member_by_user(user_id: str) -> dict | None:
+    m = await db.users.find_one({"user_id": user_id}, {"_id": 0})
+    return m if m and m.get("role") and m["role"] != "pending" else None
+
+
 async def active_member(member: dict = Depends(current_member)) -> dict:
     if member["role"] == "pending":
         raise HTTPException(403, "Your account is awaiting approval by an administrator")
@@ -316,6 +390,12 @@ async def resolve_horse(mention: str, member: dict | None = None, index: list | 
     if len(exact) > 1:
         return {"status": "ambiguous", "horse_id": None, "mention": mention,
                 "candidates": [{"id": h["id"], "name": h["name"], "score": 1.0} for h in exact]}
+    # a full registered name contained word-for-word in a longer mention ("TEST_ Helvick Dancer", "old Helvick Dancer")
+    padded = f" {m} "
+    within = [h for h in index if any(n and len(_norm(n).split()) >= 2 and f" {_norm(n)} " in padded
+                                      for n in [h.get("name"), h.get("stable_name")] + list(h.get("aliases") or []))]
+    if len(within) == 1:
+        return {"status": "resolved", "horse_id": within[0]["id"], "name": within[0]["name"], "candidates": [], "mention": mention}
     scored = []
     for h in index:
         names = [h.get("name"), h.get("stable_name")] + list(h.get("aliases") or [])
