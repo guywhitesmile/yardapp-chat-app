@@ -154,3 +154,16 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Findings from Emergent support: not yet GDPR compliant and no DPA published; preview DB is dev-only; object storage refuses deletion. Decisions A1–A6 are pending with the user.
 - Tests: 195 passed, 25 skipped, twice (final_suite_run7/8). Frontend iteration_9 passed.
 
+
+## 2026-12-04: Complete final independent audit package (documentation only, no code changes)
+- Package: `/app/audit_package/YardApp_Complete_Final_Audit.zip`, 368 files, 4.7 MB, sha256 d4beb052…9b49.
+- Contents: 13 sections, with fictional screenshots only.
+- Secret scan clean: no .env or credential files, admin email redacted.
+- Download copy: `/frontend/public/dl/<random-token>/` (gitignored). Served by the preview, so it is only available while the preview environment is up.
+- GitHub is not connected, so no commit was made.
+- New findings recorded in 13_HONEST_ASSESSMENT:
+  - Henry's Dailies outstanding total and Heather's Outstanding total don't match.
+  - The replay read-only view shows action buttons that return 403.
+  - Transcription cost isn't logged.
+  - All 9 fictional replay messages escalated to Opus.
+

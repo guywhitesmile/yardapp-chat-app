@@ -102,3 +102,4 @@ test_reports/replay_*
 /scripts/replay_real/
 
 scripts/.t
+/frontend/public/dl/
