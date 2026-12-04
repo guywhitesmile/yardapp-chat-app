@@ -195,8 +195,10 @@ async def seed(reset: bool = False):
         await db.messages.insert_one({"id": mid, "channel_id": chans[ch], "author_id": users[who]["user_id"], "text": text, "kind": "text", "client_id": _u(),
                                       "reply_to": None, "attachment_ids": [], "mentions": [], "reactions": {}, "acks": [], "transcript": None,
                                       "created_at": (now - timedelta(minutes=50)).isoformat(), "seed": True})
-        await record_event(users[who]["user_id"], "activity.completed", [H[hname]["id"]], (now - timedelta(minutes=50)).isoformat(), f"Done: {hint}",
-                           source={"message_id": mid, "seed": True})
+        from activities import create_activity
+        await create_activity(users[who], {"type": "activity_completed", "title": hint, "notes": text, "confidence": 0.9},
+                              [H[hname]["id"]], {"message_id": mid, "channel_id": chans[ch], "text": text, "at": (now - timedelta(minutes=50)).isoformat(), "seed": True},
+                              completed=True)
         await potential_charges(users[who]["user_id"], [H[hname]["id"]], code, hint, today_local(), {"message_id": mid, "channel_id": chans[ch], "seed": True}, f"seed|{mid}")
 
     races = [("Punchestown", "Synthetic Novice Hurdle", 2), ("Fairyhouse", "Synthetic Beginners Chase", 5)]

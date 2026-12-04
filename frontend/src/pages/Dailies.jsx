@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { api, errMsg, useFetch, todayDublin, eur, fmtDT } from "@/lib/api";
 import { Badge, Btn, Spinner, ErrorNote, inputCls } from "@/components/Shell";
 import { useMe, can } from "@/App";
+import { NeedsAttention } from "@/components/NeedsAttention";
 
 const shift = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 
@@ -17,9 +18,10 @@ function Row({ r }) {
       <div className="flex-1 min-w-0">
         <p className="text-[15px]">{r.horse && <Link to={`/horses/${r.horse.id}`} className="font-bold hover:text-[#1f8a44]">{r.horse.name} </Link>}{r.title}</p>
         {r.detail && <p className="text-xs text-[#6b7280]">{r.detail}</p>}
+        {r.verification && <span className={`inline-block mt-0.5 text-[10px] font-semibold rounded-full px-2 py-0.5 ${r.verification === "verified" ? "bg-[#ecfdf5] text-[#065f46]" : "bg-[#f3f4f6] text-[#4b5563]"}`} data-testid="diary-row-verification">{r.verification}</span>}
       </div>
       <div className="flex flex-col items-end gap-1">
-        <Badge status={r.status} />{r.planned && <span className="text-[10px] text-[#2563eb]">planned</span>}
+        <Badge status={r.status}>{r.status?.replaceAll("_", " ")}</Badge>{r.planned && r.kind !== "activity" && <span className="text-[10px] text-[#2563eb]">planned</span>}
         {r.changed_since_review && <span className="text-[10px] font-bold text-[#d97706]" data-testid="changed-since-review">changed</span>}
       </div>
     </div>
@@ -162,6 +164,7 @@ export default function Dailies() {
       {d && <p className="px-4 mt-2 text-[11px] text-[#6b7280]" data-testid="diary-last-review">{d.last_review ? `You last reviewed ${fmtDT(d.last_review)} — changes since are flagged.` : "Not yet reviewed."} {d.reviews.length > 0 && `${d.reviews.length} snapshot(s) for this date.`} Planned items are labelled; missing readings are never assumed normal.</p>}
       <ErrorNote error={error} />
       {loading && !d ? <Spinner /> : d && <div className="mt-4 px-4 pb-4 flex flex-col gap-4">
+        {date === todayDublin() && <NeedsAttention />}
         {d.categories.map((c) => <Cat key={c.key + date} c={c} defaultOpen={false} />)}
         {d.accounts && can(me, "accounts.view") && <AccountsSection acc={d.accounts} reload={reload} />}
       </div>}

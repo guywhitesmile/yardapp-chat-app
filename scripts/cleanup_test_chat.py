@@ -10,7 +10,7 @@ async def main():
     db = core.db
     mids = [m["id"] async for m in db.messages.find({"text": {"$regex": "^TEST_"}}, {"id": 1})]
     pids = [p["id"] async for p in db.proposals.find({"message_id": {"$in": mids}}, {"id": 1})]
-    src = {"$or": [{"source.message_id": {"$in": mids}}, {"source.proposal_id": {"$in": pids}}]}
+    src = {"$or": [{"source.message_id": {"$in": mids}}, {"source.proposal_id": {"$in": pids}}, {"source.text": {"$regex": "^TEST_"}}]}
     n = {}
     for c in ("plans", "events", "charge_candidates", "service_requests", "tasks", "measurements", "observations", "treatment_instructions", "requests"):
         n[c] = (await db[c].delete_many(src)).deleted_count

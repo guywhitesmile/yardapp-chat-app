@@ -5,7 +5,7 @@ import { api, errMsg } from "@/lib/api";
 import { Badge, Btn, inputCls } from "@/components/Shell";
 
 const LABEL = { task: "Task", task_update: "Change task time", task_cancel: "Cancel task", instruction: "Instruction (for the record)", instruction_update: "Change to instruction",
-  instruction_cancel: "Instruction cancelled", activity_completed: "Completed work", treatment_instruction: "Treatment instruction", administration: "Administration",
+  instruction_cancel: "Cancel instruction", activity_completed: "Completed work", treatment_instruction: "Treatment instruction", administration: "Administration",
   measurement: "Reading", observation: "Observation", service_request: "Service request", service_completed: "Service completed", movement: "Movement (planned)",
   exercise_plan: "Exercise plan", feed_change: "Feed change", equipment_request: "Equipment request", note: "Note" };
 const EDITABLE = { task: ["title", "due_local", "priority"], task_update: ["new_due_local"], instruction: ["title", "due_local"], instruction_update: ["new_due_local"],
@@ -13,9 +13,11 @@ const EDITABLE = { task: ["title", "due_local", "priority"], task_update: ["new_
   measurement: ["measure_type", "value", "value_unit"], service_request: ["service", "due_local"], service_completed: ["service"], observation: ["title"], note: ["title"],
   exercise_plan: ["title", "due_local"], feed_change: ["title"], equipment_request: ["title"], movement: ["title", "due_local"] };
 
+const OPEN = ["pending", "needs_clarification", "needs_verification"];
+
 function Item({ it, st, set, staff }) {
   const editable = EDITABLE[it.type] ?? ["title"];
-  const done = it.status !== "pending";
+  const done = !OPEN.includes(it.status);
   return (
     <div className={`rounded-xl border p-3 space-y-2 ${done ? "opacity-70" : ""} ${it.missing.length || it.flags.length ? "border-[#fcd34d]" : "border-[#e5e7eb]"} bg-white`} data-testid={`proposal-item-${it.idx}`}>
       <div className="flex items-center gap-2">
@@ -77,7 +79,7 @@ export default function ProposalCard({ proposal, staff, onChange, mine }) {
       {mine && <button className="underline" onClick={() => api.post(`/proposals/${proposal.id}/retry`).then(onChange)}><RotateCcw className="inline h-3 w-3" /> Retry</button>}
     </div>
   );
-  const pendingItems = proposal.items.filter((i) => i.status === "pending");
+  const pendingItems = proposal.items.filter((i) => OPEN.includes(i.status));
   const submit = async (accept) => {
     setBusy(true);
     try {

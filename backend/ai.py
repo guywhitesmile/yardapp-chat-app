@@ -53,14 +53,18 @@ V1_RULES = """
 V1 RULES (no staff task management): never output task, task_update or task_cancel. Natural instructions ("give Bob two easy days",
 "get the vet to look at his near fore tomorrow", "trot Bob at 4pm") are type instruction (or exercise_plan / feed_change / service_request /
 treatment_instruction where more specific) — they are recorded against the horse for information only. Do not assign people; leave assignee_mention null.
-"Move it to half four" -> instruction_update with task_ref from OPEN_TASKS (open instructions) and new_due_local; "forget that" / "don't bother" -> instruction_cancel."""
+"Move it to half four" -> instruction_update with task_ref from OPEN_TASKS (open instructions) and new_due_local; "forget that" / "don't bother" -> instruction_cancel.
+A past-tense report that an open activity was done ("Bob trotted up sound", "vet's been, all clear") -> activity_completed with task_ref to that activity.
+When only a day is given with no time ("tomorrow", "on Monday"), give due_local / new_due_local as "YYYY-MM-DD" with NO time. Never invent a time.
+Add "category" to instruction / activity_completed items: one of vet, exercise, clipping, farriery, movements, racing_travel, feed, treatments, general.
+Never use the words task, assign or deadline in questions; ask short, targeted clarification questions only when something is genuinely unclear."""
 
 
 def system_prompt() -> str:
     if tasks_enabled():
         return SYSTEM
     return SYSTEM.replace(str(TYPES), str(TYPES_V1)).replace("Requests to see a horse trot, or do work, are tasks.", "Requests to see a horse trot, or do work, are instructions.").replace(
-        '"Move it to half four" -> task_update with task_ref.', '"Move it to half four" -> instruction_update with task_ref.') + V1_RULES
+        '"Move it to half four" -> task_update with task_ref.', '"Move it to half four" -> instruction_update with task_ref.').replace("OPEN_TASKS", "OPEN_ACTIVITIES") + V1_RULES
 
 
 def _json(text: str) -> dict:
@@ -115,9 +119,9 @@ async def process_message(member: dict, msg: dict, force: bool = False):
             open_tasks = await find_all("tasks", {"requester_id": member["user_id"], "status": {"$in": ["proposed", "assigned", "acknowledged", "in_progress"]}},
                                         sort=[("created_at", -1)], limit=10, proj={"_id": 0, "id": 1, "title": 1, "due_at": 1})
         else:
-            open_tasks = [{"id": x["id"], "title": x["text"], "due_at": x.get("planned_for")} for x in await find_all(
-                "plans", {"subtype": "instruction", "status": "planned", "$or": [{"source.channel_id": msg["channel_id"]}, {"created_by": member["user_id"]}]},
-                sort=[("created_at", -1)], limit=15, proj={"_id": 0, "id": 1, "text": 1, "planned_for": 1})]
+            from activities import open_activities
+            open_tasks = [{"id": x["id"], "title": x["text"], "due_at": x.get("planned_for") or x.get("planned_date")}
+                          for x in await open_activities(msg["channel_id"], member["user_id"])]
         mt = datetime.fromisoformat(msg["created_at"]).astimezone(TZ)
         recent = await find_all("messages", {"channel_id": msg["channel_id"], "created_at": {"$lt": msg["created_at"]}}, sort=[("created_at", -1)], limit=5,
                                 proj={"_id": 0, "text": 1, "transcript": 1, "id": 1})
@@ -125,15 +129,16 @@ async def process_message(member: dict, msg: dict, force: bool = False):
             await db.messages.find_one({"id": msg.get("reply_to")}, {"_id": 0, "text": 1}) if msg.get("reply_to") else None)
         thread = " | ".join((m.get("text") or m.get("transcript") or "")[:160] for m in reversed(recent))
         replied_tasks = [t["id"] for t in await find_all("tasks" if tasks_enabled() else "plans", {"source.message_id": msg.get("reply_to"),
-                                                         "status": {"$nin": ["completed", "cancelled", "reported_done"]}},
+                                                         "status": {"$nin": ["completed", "cancelled", "reported_done", "reported_completed", "verified_completed"]}},
                                                          proj={"_id": 0, "id": 1})] if msg.get("reply_to") else []
+        lbl_open, lbl_rep = ("OPEN_TASKS", "TASKS_CREATED_FROM_REPLIED_MESSAGE") if tasks_enabled() else ("OPEN_ACTIVITIES", "ACTIVITIES_FROM_REPLIED_MESSAGE")
         prompt = (f"MESSAGE_TIME: {mt.strftime('%A %Y-%m-%d %H:%M')} Europe/Dublin\nAUTHOR: {member['name']} ({member['role']})\n"
                   f"HORSES: {'; '.join(h['name'] + (' (' + ', '.join(h.get('aliases') or []) + ')' if h.get('aliases') else '') for h in idx)}\n"
                   f"STAFF: {'; '.join(s['name'] for s in staff)}\n"
-                  f"OPEN_TASKS: {json.dumps([{'id': t['id'], 'title': t['title'], 'due': local_fmt(t.get('due_at'))} for t in open_tasks])}\n"
+                  f"{lbl_open}: {json.dumps([{'id': t['id'], 'title': t['title'], 'due': local_fmt(t.get('due_at')) if t.get('due_at') and len(str(t['due_at'])) > 10 else t.get('due_at')} for t in open_tasks])}\n"
                   f"RECENT_THREAD (context only, do not extract from it): {thread}\n"
                   + (f"REPLYING_TO: {(reply or {}).get('text', '')[:200]}\n" if reply else "")
-                  + (f"TASKS_CREATED_FROM_REPLIED_MESSAGE (prefer these for 'it'/'that'): {json.dumps(replied_tasks)}\n" if replied_tasks else "") +
+                  + (f"{lbl_rep} (prefer these for 'it'/'that'): {json.dumps(replied_tasks)}\n" if replied_tasks else "") +
                   f"<message>\n{text}\n</message>" + ("\n(Attached photo(s): extract each row.)" if images else ""))
         data = await llm_json(system_prompt(), prompt, [i["b64"] for i in images])
         items = []
@@ -144,9 +149,58 @@ async def process_message(member: dict, msg: dict, force: bool = False):
         status = "pending_review" if items else "no_action"
         await db.proposals.update_one({"id": pid}, {"$set": {"status": status, "classification": data.get("classification"), "items": items}})
         await db.messages.update_one({"id": msg["id"]}, {"$set": {"classification": data.get("classification")}})
+        if items and not tasks_enabled():
+            await auto_handle(member, pid, msg)
     except Exception as e:
         log.error("extraction failed: %s", e)
         await db.proposals.update_one({"id": pid}, {"$set": {"status": "failed", "error": "AI extraction unavailable — use manual entry"}})
+
+
+def tier(member, it: dict) -> tuple[str, str]:
+    """auto = clear low-risk; needs_clarification = ambiguous/incomplete; needs_verification = medical/medication/regulatory."""
+    unresolved = [h for h in it["horses"] if h.get("status") != "resolved"]
+    if it["missing"] or unresolved or it["flags"] or float(it.get("confidence") or 1) < 0.6:
+        why = (it.get("questions") or [None])[0] or ("Which horse? " + ", ".join(h.get("mention", "?") for h in unresolved) if unresolved else None) \
+            or "; ".join([f"missing {m}" for m in it["missing"]] + it["flags"]) or "Low confidence reading"
+        return "needs_clarification", why
+    if it["type"] in ("treatment_instruction", "administration"):
+        return "needs_verification", "Medication reported in chat — needs an authorised person before it becomes a treatment record"
+    p = PERM_FOR.get(it["type"])
+    if p and not has_perm(member, p):
+        return "needs_verification", "Needs someone authorised to record this"
+    return "auto", ""
+
+
+async def auto_handle(member, pid: str, msg: dict):
+    p = await db.proposals.find_one({"id": pid}, {"_id": 0})
+    src = {"message_id": p["message_id"], "proposal_id": pid, "channel_id": p["channel_id"], "at": msg["created_at"],
+           "text": (p.get("source_text") or "")[:300], "prompt_version": p.get("prompt_version"), "model": p.get("model"), "auto": True}
+    seen = set()
+    for it in p["items"]:
+        key = (it["type"], it.get("task_ref")) if it.get("task_ref") else None
+        if key and key in seen:
+            await db.proposals.update_one({"id": pid, "items.idx": it["idx"]}, {"$set": {"items.$.status": "duplicate"}})
+            continue
+        seen.add(key)
+        if it["type"] == "note" and not it["horses"]:
+            st, why = "ignored", ""
+        else:
+            st, why = tier(member, it)
+        if st == "auto":
+            try:
+                ref = await commit_item(member, it, src)
+                if it.get("billable") and it["type"] in COMPLETED_BILLABLE:
+                    ref["charges"] = len(await flag_charges(member, it, pid, p, ref))
+                await db.proposals.update_one({"id": pid, "items.idx": it["idx"]}, {"$set": {"items.$.status": "auto_captured", "items.$.ref": ref}})
+                continue
+            except HTTPException as e:
+                st, why = "needs_clarification", str(e.detail)
+            except Exception as e:
+                log.error("auto capture failed: %s", e)
+                st, why = "needs_clarification", "Could not record automatically"
+        await db.proposals.update_one({"id": pid, "items.idx": it["idx"]}, {"$set": {"items.$.status": st, "items.$.attention_reason": why}})
+    sts = {x["status"] for x in (await db.proposals.find_one({"id": pid}, {"_id": 0, "items": 1}))["items"]}
+    await db.proposals.update_one({"id": pid}, {"$set": {"status": "needs_attention" if sts & {"needs_clarification", "needs_verification"} else "auto_captured"}})
 
 
 def _num_in_source(val, text):
@@ -236,6 +290,18 @@ async def commit_item(member, it: dict, source: dict) -> dict:
     due = local_to_utc(it["due_local"]) if it.get("due_local") else None
     if t in ("task", "task_update", "task_cancel") and not tasks_enabled():
         t = {"task": "instruction", "task_update": "instruction_update", "task_cancel": "instruction_cancel"}[t]
+    if not tasks_enabled() or t in ("instruction", "instruction_update", "instruction_cancel", "activity_completed"):
+        from activities import create_activity, change_activity
+        if t in ("instruction", "exercise_plan", "feed_change", "movement"):
+            a = await create_activity(member, it, hids, source)
+            return {"collection": "plans", "id": a["id"]}
+        if t in ("instruction_update", "instruction_cancel"):
+            a = await change_activity(member, it["task_ref"], "cancel" if t == "instruction_cancel" else "reschedule", it, source)
+            return {"collection": "plans", "id": a["id"]}
+        if t == "activity_completed":
+            a = await (change_activity(member, it["task_ref"], "complete", it, source) if it.get("task_ref")
+                       else create_activity(member, it, hids, source, completed=True))
+            return {"collection": "plans", "id": a["id"]}
     if t == "instruction":
         doc = {"id": uid(), "kind": "plans", "subtype": "instruction", "horse_ids": hids, "horse_id": hids[0] if hids else None,
                "text": it.get("title") or it.get("notes"), "notes": it.get("notes"), "status": "planned", "planned_for": due,
@@ -356,19 +422,19 @@ async def confirm(pid: str, body: ConfirmIn, member: dict = Depends(active_membe
     p = await db.proposals.find_one({"id": pid}, {"_id": 0})
     if not p or not await db.memberships.find_one({"channel_id": p["channel_id"], "user_id": member["user_id"]}):
         raise HTTPException(404, "Not found")
-    if p["author_id"] != member["user_id"] and not has_perm(member, "tasks.manage_all"):
+    if p["author_id"] != member["user_id"] and not has_perm(member, "tasks.manage_all") and not has_perm(member, "treat.record"):
         raise HTTPException(403, "Only the author or a manager can confirm")
     results = []
     for ci in body.items:
         it = next((x for x in p["items"] if x["idx"] == ci.idx), None)
-        if not it or it["status"] != "pending":
+        if not it or it["status"] not in ("pending", "needs_clarification", "needs_verification"):
             results.append({"idx": ci.idx, "ok": False, "error": "already handled"})
             continue
         if not ci.accept:
             await db.proposals.update_one({"id": pid, "items.idx": ci.idx}, {"$set": {"items.$.status": "rejected"}})
             results.append({"idx": ci.idx, "ok": True, "status": "rejected"})
             continue
-        locked = await db.proposals.find_one_and_update({"id": pid, "items": {"$elemMatch": {"idx": ci.idx, "status": "pending"}}},
+        locked = await db.proposals.find_one_and_update({"id": pid, "items": {"$elemMatch": {"idx": ci.idx, "status": {"$in": ["pending", "needs_clarification", "needs_verification"]}}}},
                                                         {"$set": {"items.$.status": "committing"}})
         if not locked:
             results.append({"idx": ci.idx, "ok": False, "error": "already handled"})
@@ -389,18 +455,17 @@ async def confirm(pid: str, body: ConfirmIn, member: dict = Depends(active_membe
             await audit(member["user_id"], "proposal.confirm", "proposal", pid, {"idx": ci.idx, "ref": ref, "edited": list(ci.edits)})
             results.append({"idx": ci.idx, "ok": True, "ref": ref})
         except HTTPException as e:
-            await db.proposals.update_one({"id": pid, "items.idx": ci.idx}, {"$set": {"items.$.status": "pending", "items.$.error": e.detail}})
+            await db.proposals.update_one({"id": pid, "items.idx": ci.idx}, {"$set": {"items.$.status": it["status"], "items.$.error": e.detail}})
             results.append({"idx": ci.idx, "ok": False, "error": e.detail})
         except Exception as e:
             log.error("commit failed: %s", e)
-            await db.proposals.update_one({"id": pid, "items.idx": ci.idx}, {"$set": {"items.$.status": "pending", "items.$.error": "Could not save — check the fields"}})
+            await db.proposals.update_one({"id": pid, "items.idx": ci.idx}, {"$set": {"items.$.status": it["status"], "items.$.error": "Could not save — check the fields"}})
             results.append({"idx": ci.idx, "ok": False, "error": "Could not save — check the fields"})
     p = await db.proposals.find_one({"id": pid}, {"_id": 0})
     sts = {x["status"] for x in p["items"]}
-    new = "confirmed" if sts <= {"committed"} else "partially_confirmed" if "committed" in sts and "pending" not in sts else \
-        "rejected" if sts <= {"rejected"} else "partially_confirmed" if "committed" in sts else p["status"]
-    if "pending" not in sts and "committed" not in sts:
-        new = "rejected"
+    open_ = {"pending", "needs_clarification", "needs_verification"}
+    new = ("needs_attention" if not tasks_enabled() else "partially_confirmed") if sts & open_ and sts - open_ else p["status"] if sts & open_ else \
+        "confirmed" if sts & {"committed", "auto_captured"} else "rejected"
     await db.proposals.update_one({"id": pid}, {"$set": {"status": new}})
     return {"results": results, "proposal": {**p, "status": new}}
 

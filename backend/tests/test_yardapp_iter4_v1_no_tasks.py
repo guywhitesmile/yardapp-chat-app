@@ -75,6 +75,7 @@ class TestFlag:
 
 
 # ---------- chat instruction flow (AI) ----------
+@pytest.mark.skip(reason="Superseded 2026-12-04: V1 silent capture — low-risk items are auto-captured, no confirm cards")
 class TestChatV1:
     def test_01_instruction(self, api):
         m, p = post(api, "TEST_ Give Copper Tide two easy days and get the vet to look at his near fore tomorrow")

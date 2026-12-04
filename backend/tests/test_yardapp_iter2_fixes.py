@@ -292,6 +292,7 @@ class TestAI:
         linked = {x["id"] for x in DB.tasks.find({"$or": [{"source.message_id": seeded["id"]}, {"title": "Trot up Minella Machine for Henry"}]}, {"id": 1})} | {t["id"]}
         assert upd and upd[0]["task_ref"] in linked and upd[0]["new_due_local"].endswith("16:30"), p["items"]
 
+    @pytest.mark.skip(reason="Superseded 2026-12-04: V1 auto-captures clear items, so there is nothing pending to confirm")
     def test_confirm_non_http_failure_resets(self, api):
         work = next(c for c in api("trainer").get("/api/channels").json() if c["name"] == "Work")
         m = api("trainer").post(f"/api/channels/{work['id']}/messages", json={"text": "TEST_ Copper Tide to trot at 5pm tomorrow", "client_id": "TEST_" + uuid.uuid4().hex}).json()

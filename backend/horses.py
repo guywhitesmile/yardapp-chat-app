@@ -52,12 +52,20 @@ async def horse_detail(hid: str, type: str = "", frm: str = "", to: str = "", me
     if frm or to:
         q["local_date"] = {k: v for k, v in (("$gte", frm), ("$lte", to)) if v}
     h["timeline"] = await find_all("events", q, sort=[("occurred_at", -1)], limit=300)
-    us = await users_by_id({e["created_by"] for e in h["timeline"]})
+    from activities import view as act_view
+    acts = await find_all("plans", {"horse_ids": hid, "subtype": "activity"}, sort=[("created_at", -1)], limit=100)
+    us = await users_by_id({e["created_by"] for e in h["timeline"]} | {(a.get("source") or {}).get("author_id") for a in acts})
+    cur = {a["id"]: act_view(a, us) for a in acts}
     for e in h["timeline"]:
         e["actor_name"] = us.get(e["created_by"], {}).get("name")
+        a = cur.get((e.get("ref") or {}).get("id"))
+        if a:
+            e["current_status"] = a["status_label"]
+            e["verification"] = a["verified_label"]
+    h["activities"] = list(cur.values())
     h["instructions"] = (await find_all("tasks", {"horse_ids": hid, "status": {"$in": ["proposed", "assigned", "acknowledged", "in_progress", "blocked"]}}, sort=[("due_at", 1)])
                           if tasks_enabled() else [])
-    h["yard_instructions"] = await find_all("plans", {"horse_ids": hid, "subtype": "instruction", "status": "planned"}, sort=[("planned_for", 1)])
+    h["yard_instructions"] = []
     h["treatments"] = await find_all("treatment_instructions", {"horse_id": hid}, sort=[("created_at", -1)])
     h["administrations"] = await find_all("administrations", {"horse_id": hid}, sort=[("due_at", -1)], limit=60)
     h["measurements"] = await find_all("measurements", {"horse_id": hid}, sort=[("occurred_at", 1)], limit=200)

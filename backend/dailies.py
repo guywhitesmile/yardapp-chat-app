@@ -3,17 +3,21 @@ from fastapi import APIRouter, Depends
 from core import (db, uid, now_iso, find_all, active_member, has_perm, day_bounds, horses_by_id, users_by_id, allowed_horse_ids,
                   today_local, local_fmt, tasks_enabled)
 from accounts import decorate as dec_charges, totals, OUTSTANDING
+from activities import view as act_view
 
 router = APIRouter(prefix="/api")
-CATEGORIES = ["instructions", "treatments", "temperatures", "weights", "vet", "observations", "movements", "services", "racing_travel", "exceptions", "accounts"]
-LABELS = {"instructions": "Instructions & completed work", "treatments": "Treatments", "temperatures": "Temperatures", "weights": "Weights",
-          "vet": "Veterinary", "observations": "Injuries & observations", "movements": "Arrivals, departures & movements", "services": "Clipping, farrier & chiropractor",
-          "racing_travel": "Racing & travel", "exceptions": "Exceptions", "accounts": "Accounts"}
+CATEGORIES = ["instructions", "vet", "treatments", "exercise", "temperatures", "weights", "clipping", "farriery", "observations", "movements",
+              "racing_travel", "feed", "general", "exceptions", "accounts"]
+LABELS = {"instructions": "Staff tasks", "treatments": "Treatments & medication", "temperatures": "Temperatures", "weights": "Weights",
+          "vet": "Veterinary", "exercise": "Exercise", "clipping": "Clipping", "farriery": "Farriery", "observations": "Injuries & observations",
+          "movements": "Horse movements", "racing_travel": "Racing & travel", "feed": "Feed & supplements", "general": "Other yard activity",
+          "exceptions": "Exceptions", "accounts": "Accounts"}
+SERVICE_CAT = {"clipping": "clipping", "farrier": "farriery", "chiropractor": "vet"}
 
 
-def row(kind, title, status, horse=None, at=None, ref=None, planned=False, updated_at=None, detail=""):
-    return {"kind": kind, "title": title, "status": status, "horse": horse, "at": at, "time": local_fmt(at)[-5:] if at else "",
-            "ref": ref or {}, "planned": planned, "updated_at": updated_at, "detail": detail}
+def row(kind, title, status, horse=None, at=None, ref=None, planned=False, updated_at=None, detail="", verification=None, time=None):
+    return {"kind": kind, "title": title, "status": status, "horse": horse, "at": at, "time": time if time is not None else (local_fmt(at)[-5:] if at else ""),
+            "ref": ref or {}, "planned": planned, "updated_at": updated_at, "detail": detail, "verification": verification}
 
 
 @router.get("/dailies")
@@ -28,8 +32,7 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
     cats = {c: [] for c in CATEGORIES}
     tasks = (await find_all("tasks", {"due_at": {"$gte": s, "$lt": e}, "kind": {"$ne": "administration"}, "personal": {"$ne": True}, **hq("horse_ids")},
                             sort=[("due_at", 1)])) if tasks_enabled() else []
-    instr = await find_all("plans", {"subtype": "instruction", "$or": [{"planned_for": {"$gte": s, "$lt": e}}, {"planned_for": None, "occurred_at": {"$gte": s, "$lt": e}}],
-                                     **hq("horse_ids")}, sort=[("planned_for", 1)])
+    instr = await find_all("plans", {"subtype": "activity", "day_keys": day, **hq("horse_ids")}, sort=[("planned_for", 1)])
     adms = await find_all("administrations", {"local_date": day, **hq("horse_id")}, sort=[("due_at", 1)])
     meas = await find_all("measurements", {"local_date": day, **hq("horse_id")}, sort=[("occurred_at", 1)])
     evs = await find_all("events", {"local_date": day, **hq("horse_ids")}, sort=[("occurred_at", 1)], limit=2000)
@@ -46,12 +49,21 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
         if st in ("overdue", "blocked"):
             cats["exceptions"].append(row("task", f"{st.upper()}: {t['title']}", st, hn((t.get("horse_ids") or [None])[0]), t["due_at"], {"task_id": t["id"]},
                                           detail=t.get("blocked_reason", "")))
+    us_src = await users_by_id({(p_.get("source") or {}).get("author_id") for p_ in instr} | {p_.get("verified_by") for p_ in instr})
     for p_ in instr:
+        v = act_view(p_, us_src)
         names = ", ".join(hs.get(h, {}).get("name", "?") for h in p_.get("horse_ids") or [])
-        st = {"planned": "instruction", "reported_done": "reported done", "cancelled": "cancelled"}.get(p_["status"], p_["status"])
-        cats["instructions"].append(row("instruction", p_["text"], st, hn((p_.get("horse_ids") or [None])[0]), p_.get("planned_for") or p_["occurred_at"],
-                                        {"plan_id": p_["id"]}, planned=p_["status"] == "planned", updated_at=p_.get("updated_at") or p_["created_at"],
-                                        detail=(names + " · " if len(p_.get("horse_ids") or []) > 1 else "") + ("changed in chat" if p_.get("version", 1) > 1 else "from chat")))
+        who = v["reported_by"] or "chat"
+        det = (names + " · " if len(p_.get("horse_ids") or []) > 1 else "") + (
+            f"verified by {us_src.get(p_.get('verified_by'), {}).get('name', '?')}" if v["verified_label"] == "verified" else f"reported by {who} in chat")
+        if not p_.get("time_specified") and p_.get("planned_date"):
+            det += " · no time given"
+        at = p_.get("completed_at") if p_["status"] in ("reported_completed", "verified_completed") else p_.get("planned_for")
+        cat = p_.get("category") if p_.get("category") in cats else "general"
+        cats[cat].append(row("activity", p_["text"], v["effective_status"], hn((p_.get("horse_ids") or [None])[0]), at or p_["created_at"],
+                             {"activity_id": p_["id"], "message_id": (p_.get("source") or {}).get("message_id")},
+                             planned=v["effective_status"] in ("planned", "rescheduled"), updated_at=p_.get("updated_at"), detail=det,
+                             verification=v["verified_label"], time=local_fmt(at)[-5:] if at else ""))
     for a in adms:
         st = a["status"]
         if st == "due" and a["due_at"] < now:
@@ -75,14 +87,14 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
             if h["id"] not in have:
                 cats["temperatures"].append(row("missing", "No reading recorded", "missing", {"id": h["id"], "name": h["name"]}))
     em = {"vet_encounters": "vet", "vaccinations": "vet", "observations": "observations", "movement": "movements", "horse": "movements",
-          "service": "services", "racing": "racing_travel", "plans": "instructions", "activity": "instructions"}
+          "racing": "racing_travel", "plans": "exercise", "requests": "general"}
     for x in evs:
-        if x["type"].startswith(("task.", "administration.", "measurement.", "treatment.")) or (x["type"].startswith("plans.") and (x.get("ref") or {}).get("subtype") == "instruction"):
+        if x["type"].startswith(("task.", "administration.", "measurement.", "treatment.", "activity.")) or (x.get("ref") or {}).get("subtype") in ("instruction", "activity"):
             if x["type"] == "treatment.instructed":
                 cats["treatments"].append(row("event", x["summary"], x["status"], hn((x["horse_ids"] or [None])[0]), x["occurred_at"], {"event_id": x["id"]},
                                               planned=True, updated_at=x["updated_at"]))
             continue
-        c = em.get(x["type"].split(".")[0])
+        c = SERVICE_CAT.get(x["type"].split(".")[1], "general") if x["type"].startswith("service.") and "." in x["type"] else em.get(x["type"].split(".")[0])
         if c:
             cats[c].append(row("event", x["summary"], x["status"], hn((x["horse_ids"] or [None])[0]), x["occurred_at"], {"event_id": x["id"], **x.get("ref", {})},
                                planned=x["status"] == "planned", updated_at=x["updated_at"]))
@@ -101,6 +113,8 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
         pend = [r for r in day_rows if r["status"] in OUTSTANDING]
         acc = {"rows": day_rows, "pending": totals(pend), "to_check": totals(chats), "all_outstanding_count": out_all, "from_chats": chats}
     cats.pop("accounts")
+    if not tasks_enabled():
+        cats.pop("instructions")
     review = await db.diary_reviews.find_one({"user_id": member["user_id"], "date": day}, {"_id": 0}, sort=[("reviewed_at", -1)])
     last = review["reviewed_at"] if review else None
     for rows_ in cats.values():
@@ -110,8 +124,9 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
         for r in acc["rows"]:
             r["changed_since_review"] = bool(last and r.get("updated_at", "") > last)
     prefs = await db.diary_prefs.find_one({"user_id": member["user_id"]}, {"_id": 0}) or {}
-    order = prefs.get("order") or CATEGORIES
-    hidden = set(prefs.get("hidden") or [])
+    order = [k for k in (prefs.get("order") or []) if k in CATEGORIES]
+    order += [k for k in CATEGORIES if k not in order]
+    hidden = set(prefs.get("hidden") or []) | ({"general"} if not cats.get("general") else set())
     snaps = await find_all("diary_reviews", {"date": day}, sort=[("reviewed_at", -1)], limit=20, proj={"_id": 0, "items": 0})
     return {"date": day, "categories": [{"key": k, "label": LABELS[k], "rows": cats[k]} for k in order if k in cats and k not in hidden],
             "accounts": acc if "accounts" not in hidden else None, "last_review": last, "reviews": snaps, "labels": LABELS, "prefs": prefs,

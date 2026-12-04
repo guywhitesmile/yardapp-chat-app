@@ -79,6 +79,7 @@ class TestPreview:
 
 # ---------- Dailies accounts.from_chats ----------
 class TestDailiesFromChats:
+    @SUPERSEDED
     def test_seed_flagged(self):
         d = requests.get(f"{BASE_URL}/api/dailies", timeout=30).json()
         fc = d["accounts"]["from_chats"]

@@ -44,18 +44,18 @@ function Bubble({ m, mine, reload, onReply, staff, me }) {
         {(m.attachments || []).map((a) => <Attachment key={a.id} a={a} />)}
         {m.kind === "voice" && <Transcript m={m} mine={mine} reload={reload} />}
         {Object.entries(m.reactions || {}).filter(([, u]) => u.length).map(([e, u]) => <span key={e} className="text-xs mr-1">{e} {u.length}</span>)}
-        {m.acks?.length > 0 && <p className="text-[11px] text-[#146c36]">Acknowledged by {m.acks.map((a) => a.name.split(" ")[0]).join(", ")}</p>}
+        {me.features?.tasks && m.acks?.length > 0 && <p className="text-[11px] text-[#146c36]">Acknowledged by {m.acks.map((a) => a.name.split(" ")[0]).join(", ")}</p>}
         <div className="flex items-center justify-end gap-2 mt-0.5 text-[11px] text-[#6b7280]">
           {!m.pending && <>
             <button onClick={() => onReply(m)} aria-label="Reply" data-testid={`msg-reply-${m.id}`}><Reply className="h-3.5 w-3.5" /></button>
             <button onClick={() => api.post(`/messages/${m.id}/react`, { emoji: "👍" }).then(reload)} aria-label="Thumbs up"><ThumbsUp className="h-3.5 w-3.5" /></button>
-            {!mine && <button onClick={() => api.post(`/messages/${m.id}/ack`).then(reload)} className="underline" data-testid={`msg-ack-${m.id}`}>Ack</button>}
+            {!mine && me.features?.tasks && <button onClick={() => api.post(`/messages/${m.id}/ack`).then(reload)} className="underline" data-testid={`msg-ack-${m.id}`}>Ack</button>}
           </>}
           <span>{fmtDT(m.created_at).split(", ").pop()}</span>
           {mine && (m.pending ? <span className="flex items-center gap-0.5" data-testid="msg-pending"><Clock className="h-3 w-3" />not yet sent</span>
             : m.read_by >= m.member_count && m.member_count > 0 ? <CheckCheck className="h-4 w-4 text-[#1f8a44]" aria-label="Read by all" /> : m.read_by > 0 ? <CheckCheck className="h-4 w-4" aria-label={`Read by ${m.read_by}`} /> : <Check className="h-4 w-4" aria-label="Sent" />)}
         </div>
-        {m.proposal && <ProposalCard key={m.proposal.id + m.proposal.status + (m.proposal.items || []).map((i) => i.status).join()} proposal={{ ...m.proposal, canManage: can(me, "tasks.manage_all") }}
+        {m.proposal && me.features?.tasks && <ProposalCard key={m.proposal.id + m.proposal.status + (m.proposal.items || []).map((i) => i.status).join()} proposal={{ ...m.proposal, canManage: can(me, "tasks.manage_all") }}
           staff={staff} onChange={reload} mine={mine} />}
       </div>
     </div>

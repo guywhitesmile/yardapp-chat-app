@@ -67,6 +67,7 @@ const TONES = {
   blue: "bg-[#eff6ff] text-[#1e40af]", grey: "bg-[#f3f4f6] text-[#374151]",
 };
 const STATUS_TONE = {
+  reported_completed: "green", verified_completed: "green", rescheduled: "blue", completion_unconfirmed: "amber", auto_captured: "green",
   completed: "green", given: "green", approved: "green", reconciled: "green", recorded: "green", confirmed: "green", resolved: "green", ready: "green", committed: "green", returned: "green", declared: "green", ran: "green",
   pending: "amber", due: "amber", assigned: "amber", acknowledged: "blue", in_progress: "blue", planned: "blue", proposed: "amber", needs_information: "amber", queried: "amber", deferred: "grey", draft: "amber", scheduled: "blue", requested: "amber", exported: "blue", transfer_pending: "blue", departed: "blue", suggested: "grey", entered: "blue",
   overdue: "red", blocked: "red", refused: "red", omitted: "red", held: "red", missed_unconfirmed: "red", missing: "red", rejected: "grey", cancelled: "grey", flag: "red", possible_duplicate: "red", already_in_yardman: "red", transfer_uncertain: "red", failed: "red", withdrawn: "grey", ambiguous: "amber", unknown: "red",
