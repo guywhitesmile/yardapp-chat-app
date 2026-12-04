@@ -63,7 +63,7 @@ def view(a: dict, users: dict | None = None, as_of: str | None = None) -> dict:
     src = a.get("source") or {}
     when = (local_fmt(a["planned_for"]) if a.get("time_specified") else a.get("planned_date")) or ""
     return {**{k: v for k, v in a.items() if k != "_id"}, "effective_status": st, "status_label": STATUS_LABEL.get(st, st),
-            "when_label": when, "reported_by": users.get(src.get("author_id"), {}).get("name"),
+            "when_label": when, "reported_by": users.get((a.get("completion_source") or src).get("author_id"), {}).get("name"),
             "verified_label": "verified" if a.get("verification") == "verified" else "staff-reported"}
 
 
@@ -144,6 +144,17 @@ async def verify(aid: str, member: dict = Depends(active_member)):
     return view({**a, **ch})
 
 
+def plain(p: dict, it: dict) -> dict:
+    from ai import still_needed
+    need = still_needed(it)
+    if it["status"] == "needs_verification" and not need:
+        need = ["Needs a vet or trainer to confirm before it becomes a medication record."]
+    return {"horses": [h.get("name") or h.get("mention") for h in it.get("horses") or []] or ["(no horse named)"],
+            "message": p.get("source_text"), "author": p.get("author_name"), "at": p.get("created_at"),
+            "summary": it.get("summary") or it.get("title") or "", "still_needed": need,
+            "conversation": [{"name": c.get("name"), "text": c.get("text")} for c in it.get("conversation") or []]}
+
+
 @router.get("/attention")
 async def attention(member: dict = Depends(active_member)):
     """Only genuinely unresolved items: clarifications, verifications, unconfirmed vet work."""
@@ -155,9 +166,12 @@ async def attention(member: dict = Depends(active_member)):
         mine = p["author_id"] == member["user_id"]
         for it in p["items"]:
             if it["status"] == "needs_clarification" and (mine or has_perm(member, "tasks.manage_all")):
-                out.append({"kind": "clarify", "proposal": {**p, "items": [it]}, "reason": it.get("attention_reason")})
+                out.append({"kind": "clarify", "proposal": {**p, "items": [it]}, "reason": it.get("attention_reason"), "plain": plain(p, it)})
             elif it["status"] == "needs_verification" and has_perm(member, PERM_FOR.get(it["type"], "treat.authorise")):
-                out.append({"kind": "verify_proposal", "proposal": {**p, "items": [it]}, "reason": it.get("attention_reason")})
+                out.append({"kind": "verify_proposal", "proposal": {**p, "items": [it]}, "reason": it.get("attention_reason"), "plain": plain(p, it)})
+    pus = await users_by_id({x["proposal"]["author_id"] for x in out})
+    for x in out:
+        x["plain"]["author"] = pus.get(x["proposal"]["author_id"], {}).get("name")
     if has_perm(member, "treat.authorise"):
         acts = await find_all("plans", {"subtype": "activity", "needs_verification": True, "status": "reported_completed"}, sort=[("completed_at", -1)], limit=50)
         acts += [a for a in await find_all("plans", {"subtype": "activity", "category": {"$in": list(MEDICAL)}, "status": {"$in": list(PLANNED)}}, limit=100)

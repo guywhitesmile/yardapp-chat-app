@@ -49,7 +49,8 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
         if st in ("overdue", "blocked"):
             cats["exceptions"].append(row("task", f"{st.upper()}: {t['title']}", st, hn((t.get("horse_ids") or [None])[0]), t["due_at"], {"task_id": t["id"]},
                                           detail=t.get("blocked_reason", "")))
-    us_src = await users_by_id({(p_.get("source") or {}).get("author_id") for p_ in instr} | {p_.get("verified_by") for p_ in instr})
+    us_src = await users_by_id({(p_.get("source") or {}).get("author_id") for p_ in instr} | {p_.get("verified_by") for p_ in instr}
+                               | {(p_.get("completion_source") or {}).get("author_id") for p_ in instr})
     for p_ in instr:
         v = act_view(p_, us_src, day)
         names = ", ".join(hs.get(h, {}).get("name", "?") for h in p_.get("horse_ids") or [])

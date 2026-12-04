@@ -2,7 +2,7 @@ import os
 import re
 import json
 import base64
-from datetime import datetime
+from datetime import datetime, date, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -63,6 +63,8 @@ DISTINGUISH carefully, one item per distinct thing:
 - activity_completed / service_completed = past-tense report that work WAS done ("farrier has replaced the shoe", "vet scoped him"). Reported by staff, not verified.
 - financial evidence (a price, cost, invoice or bill mentioned) = note with "financial_evidence": true and the amount quoted exactly; never compute or invent amounts.
 Every item must include "why": one short sentence quoting the words that made you choose that type.
+Every item must include "summary": one plain-English sentence of what you understood, as you would tell Henry (no field names).
+Capture every explicitly stated detail exactly, including durations ("for 3 days"): put a stated duration in "duration" and only set end_date if the start is stated.
 When only a day is given with no time ("tomorrow", "on Monday"), give due_local / new_due_local as "YYYY-MM-DD" with NO time. Never invent a time.
 Add "category" to instruction / activity_completed items: one of vet, exercise, clipping, farriery, movements, racing_travel, feed, treatments, general.
 Never use the words task, assign or deadline in questions; ask short, targeted clarification questions only when something is genuinely unclear."""
@@ -112,6 +114,12 @@ async def process_message(member: dict, msg: dict, force: bool = False):
         return
     if not force and await db.proposals.find_one({"message_id": msg["id"]}):
         return
+    if not tasks_enabled() and text:
+        try:
+            if await match_open_questions(member, {**msg, "text": text}):
+                return
+        except Exception as e:
+            log.error("clarification match failed: %s", e)
     ch = await db.channels.find_one({"id": msg["channel_id"]}, {"_id": 0})
     if ch and ch.get("confidential"):
         return
@@ -214,6 +222,113 @@ async def auto_handle(member, pid: str, msg: dict):
         await db.proposals.update_one({"id": pid, "items.idx": it["idx"]}, {"$set": {"items.$.status": st, "items.$.attention_reason": why}})
     sts = {x["status"] for x in (await db.proposals.find_one({"id": pid}, {"_id": 0, "items": 1}))["items"]}
     await db.proposals.update_one({"id": pid}, {"$set": {"status": "needs_attention" if sts & {"needs_clarification", "needs_verification"} else "auto_captured"}})
+
+
+PLAIN_Q = {"dose": "What dose?", "unit": "What unit is the dose in (g, ml…)?", "route": "How is it given (by mouth, injection…)?",
+           "frequency": "How often?", "start_date": "When should it start?", "end_date": "How long for?", "product": "Which medication?",
+           "title": "What needs doing?", "service": "Which service is it?", "task_ref": "Which earlier message does this refer to?",
+           "new_due_local": "What's the new day or time?", "horse": "Which horse?"}
+CLARIFY_SYS = """You update ONE yard record from a person's natural reply (text or transcribed voice note).
+Return JSON {"fields": {only fields the reply EXPLICITLY states, using the RECORD's field names}, "horse_mentions": [names] or [],
+"summary": one plain-English sentence describing the whole record now, "answers_it": true|false}.
+NEVER assume or default doses, units, routes, start dates, durations, times or products. If the reply doesn't say it, leave it out.
+Durations: "for 5 days" -> put "duration": "5 days"; set end_date only when the start date is known (start + days - 1).
+Dates: resolve "tomorrow", "Monday" from REPLY_TIME (Europe/Dublin) as YYYY-MM-DD; times as YYYY-MM-DDTHH:MM only if a time is said."""
+MATCH_SYS = """A new yard group-chat message arrived. OPEN_QUESTIONS are things the yard is still waiting to hear.
+Return JSON {"answers": [{"key": "<key>", "only_answer": true|false}]} for questions this message clearly answers
+(only_answer=true if the message contains nothing else worth recording). Return {"answers": []} if unsure."""
+CORE_FIELDS = ("type", "title", "notes", "product", "dose", "unit", "route", "frequency", "start_date", "end_date", "duration", "due_local",
+               "new_due_local", "occurred_local", "service", "task_ref", "category", "summary", "billable")
+
+
+def still_needed(it: dict) -> list:
+    qs = [q for q in it.get("questions") or [] if q]
+    unresolved = [h for h in it.get("horses") or [] if h.get("status") != "resolved"]
+    qs += [f"Which horse is “{h.get('mention')}”?" for h in unresolved if not any("horse" in q.lower() for q in qs)]
+    if not qs:
+        qs += [PLAIN_Q.get(m, "") for m in it.get("missing") or [] if PLAIN_Q.get(m)]
+    return [q for q in qs if q] or (["Please confirm the details are right."] if it.get("flags") else [])
+
+
+async def apply_answer(member, pid: str, idx: int, reply: str, source: dict) -> dict:
+    """Conversational clarification: interpret a natural reply, re-validate, then record if now safe."""
+    p = await db.proposals.find_one({"id": pid}, {"_id": 0})
+    it = next((x for x in (p or {}).get("items", []) if x["idx"] == idx), None)
+    if not it or it["status"] not in ("needs_clarification", "needs_verification", "pending"):
+        raise HTTPException(409, "This has already been resolved")
+    at = datetime.fromisoformat(source.get("at") or now_iso()).astimezone(TZ)
+    data = await llm_json(CLARIFY_SYS, f"RECORD: {json.dumps({k: it.get(k) for k in CORE_FIELDS if it.get(k) is not None})}\n"
+                                       f"HORSES_IN_RECORD: {[h.get('name') or h.get('mention') for h in it['horses']]}\n"
+                                       f"STILL_NEEDED: {still_needed(it)}\nORIGINAL_MESSAGE: {p['source_text']}\n"
+                                       f"REPLY_TIME: {at.strftime('%A %Y-%m-%d %H:%M')}\nREPLY from {member['name']}: {reply}", kind="clarification")
+    merged = {**{k: it.get(k) for k in CORE_FIELDS}, **{k: v for k, v in (data.get("fields") or {}).items() if k in CORE_FIELDS and v not in (None, "")}}
+    merged["horse_mentions"] = data.get("horse_mentions") or [h.get("name") or h.get("mention") for h in it["horses"]]
+    merged["confidence"] = 1.0
+    if merged.get("duration") and not merged.get("end_date") and merged.get("start_date"):
+        m = re.match(r"(\d+)\s*day", str(merged["duration"]))
+        if m:
+            merged["end_date"] = (date.fromisoformat(merged["start_date"]) + timedelta(days=int(m.group(1)) - 1)).isoformat()
+    from activities import open_activities
+    open_t = [{"id": x["id"], "title": x["text"], "due_at": x.get("planned_for")} for x in await open_activities(p["channel_id"], member["user_id"])]
+    staff = await find_all("users", {"role": {"$ne": "pending"}}, proj={"_id": 0, "user_id": 1, "name": 1, "role": 1})
+    new = await validate_item(member, idx, merged, f"{p['source_text']}\n{reply}", await horse_index(None), staff, open_t)
+    new["summary"] = data.get("summary") or it.get("summary")
+    new["conversation"] = (it.get("conversation") or []) + [{"by": member["user_id"], "name": member["name"], "text": reply, "at": source.get("at") or now_iso()}]
+    st, why = tier(member, new)
+    if st == "needs_verification" and has_perm(member, PERM_FOR.get(new["type"], "treat.authorise")):
+        st = "auto"
+    if st == "auto":
+        src = {"message_id": p["message_id"], "proposal_id": pid, "channel_id": p["channel_id"], "at": p["created_at"], "text": p["source_text"][:300],
+               "clarified_by": member["user_id"], "clarification": reply[:300], **{k: v for k, v in source.items() if k == "reply_message_id"}}
+        ref = await commit_item(member, new, src)
+        new.update({"status": "auto_captured", "ref": ref, "resolved_by": member["user_id"], "resolved_at": now_iso()})
+    else:
+        new.update({"status": st, "attention_reason": why})
+    await db.proposals.update_one({"id": pid, "items.idx": idx}, {"$set": {"items.$": new}})
+    await audit(member["user_id"], "proposal.clarify", "proposal", pid, {"idx": idx, "result": new["status"]})
+    return {"status": new["status"], "summary": new["summary"], "still_needed": still_needed(new) if new["status"] != "auto_captured" else []}
+
+
+class ReplyIn(BaseModel):
+    text: str
+
+
+@router.post("/attention/{pid}/{idx}/reply")
+async def attention_reply(pid: str, idx: int, body: ReplyIn, member: dict = Depends(active_member)):
+    p = await db.proposals.find_one({"id": pid}, {"_id": 0, "author_id": 1, "items": 1})
+    if not p:
+        raise HTTPException(404, "Not found")
+    it = next((x for x in p["items"] if x["idx"] == idx), {})
+    if not (p["author_id"] == member["user_id"] or has_perm(member, "tasks.manage_all")
+            or (it.get("status") == "needs_verification" and has_perm(member, PERM_FOR.get(it.get("type"), "treat.authorise")))):
+        raise HTTPException(403, "Only the person who sent it, a manager or an authorised vet/trainer can answer this")
+    if not body.text.strip():
+        raise HTTPException(422, "Say what's missing")
+    return await apply_answer(member, pid, idx, body.text.strip(), {"at": now_iso()})
+
+
+async def match_open_questions(member, msg: dict) -> bool:
+    """A normal group message that answers an open clarification resolves it. Returns True if the message was only an answer."""
+    since = (now_dt() - timedelta(days=7)).isoformat()
+    open_ = [(p, i) for p in await find_all("proposals", {"channel_id": msg["channel_id"], "created_at": {"$gte": since, "$lt": msg["created_at"]},
+                                                          "items.status": "needs_clarification"}, limit=20)
+             for i in p["items"] if i["status"] == "needs_clarification"]
+    if not open_ or not (msg.get("text") or msg.get("transcript")):
+        return False
+    qs = [{"key": f"{p['id']}:{i['idx']}", "about": i.get("summary") or i.get("title"), "original": p["source_text"][:200],
+           "waiting_for": still_needed(i)} for p, i in open_]
+    data = await llm_json(MATCH_SYS, f"OPEN_QUESTIONS: {json.dumps(qs)}\nNEW_MESSAGE from {member['name']}: {msg.get('text') or msg.get('transcript')}", kind="clarification_match")
+    only = False
+    for a in data.get("answers") or []:
+        pid, _, ix = str(a.get("key", "")).partition(":")
+        if not ix.isdigit() or pid not in {p["id"] for p, _ in open_}:
+            continue
+        try:
+            await apply_answer(member, pid, int(ix), msg.get("text") or msg.get("transcript"), {"at": msg["created_at"], "reply_message_id": msg["id"]})
+            only = only or bool(a.get("only_answer"))
+        except HTTPException:
+            pass
+    return only
 
 
 def _num_in_source(val, text):

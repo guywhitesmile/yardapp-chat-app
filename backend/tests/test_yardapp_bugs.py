@@ -1,18 +1,21 @@
 """Regression tests for defects found in iteration_1 (expected to FAIL until fixed by main agent)."""
 from datetime import date, timedelta
 from flags import requires_tasks
+from conftest import track
 
 import os as _os
 from pymongo import MongoClient as _MC
 from dotenv import load_dotenv as _ld
 _ld("/app/backend/.env")
-MM = _MC(_os.environ["MONGO_URL"])[_os.environ["DB_NAME"]].horses.find_one({"name": "Minella Machine"})["id"]
+MM = _MC(_os.environ["MONGO_URL"])[_os.environ["DB_NAME"]].horses.find_one({"aliases": "Helvick Dancer"})["id"]
 
 
 class TestInputValidation:
     # POST /api/trips spreads raw body into base_doc -> 'status' key causes TypeError 500
     def test_trip_with_status_field_not_500(self, api):
         r = api("racing").post("/api/trips", json={"name": "TEST_ edge", "status": "returned", "horse_ids": []})
+        if r.status_code == 200:
+            track("trips", r.json().get("id"))
         assert r.status_code in (200, 400, 422)
 
     # POST /api/racing/entries with empty body -> KeyError 500

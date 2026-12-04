@@ -11,8 +11,8 @@ from conftest import BASE_URL
 
 E = dotenv_values("/app/backend/.env")
 DB = MongoClient(E["MONGO_URL"])[E["DB_NAME"]]
-CT = DB.horses.find_one({"name": "Copper Tide"})["id"]
-KL = DB.horses.find_one({"name": "Knockeen Lantern"})["id"]
+CT = DB.horses.find_one({"aliases": "Ardmore Flyer"})["id"]
+KL = DB.horses.find_one({"aliases": "Portlaw Breeze"})["id"]
 WORK = DB.channels.find_one({"name": "Work"})["id"]
 S = {"msgs": [], "pids": [], "ins": [], "chg_before": DB.charge_candidates.count_documents({}), "tasks_before": DB.tasks.count_documents({})}
 
@@ -78,7 +78,7 @@ class TestFlag:
 @pytest.mark.skip(reason="Superseded 2026-12-04: V1 silent capture — low-risk items are auto-captured, no confirm cards")
 class TestChatV1:
     def test_01_instruction(self, api):
-        m, p = post(api, "TEST_ Give Copper Tide two easy days and get the vet to look at his near fore tomorrow")
+        m, p = post(api, "TEST_ Give Ardmore Flyer two easy days and get the vet to look at his near fore tomorrow")
         S["m1"], S["p1"] = m, p
         types = [i["type"] for i in p["items"]]
         print("ITEMS1", [(i["type"], i.get("title"), i.get("due_local"), i.get("billable")) for i in p["items"]])
@@ -124,7 +124,7 @@ class TestChatV1:
         assert DB.plans.count_documents({"subtype": "instruction", "horse_ids": CT}) == n_before
 
     def test_04_completion_billable(self, api):
-        m, p = post(api, "TEST_ Vet scanned Copper Tide near fore this morning, all clear")
+        m, p = post(api, "TEST_ Vet scanned Ardmore Flyer near fore this morning, all clear")
         print("ITEMS3", [(i["type"], i.get("task_ref"), i.get("billable"), i.get("charge_hint")) for i in p["items"]])
         ac = [i for i in p["items"] if i["type"] == "activity_completed"]
         assert ac and ac[0]["billable"] is True
@@ -142,7 +142,7 @@ class TestChatV1:
         assert any(r.get("id") == cc[0]["id"] for r in d["accounts"]["from_chats"]), "not in from_chats"
 
     def test_05_service_request_no_charge(self, api):
-        m, p = post(api, "TEST_ can Ted clip Knockeen Lantern on Friday")
+        m, p = post(api, "TEST_ can Ted clip Portlaw Breeze on Friday")
         print("ITEMS4", [(i["type"], i.get("service"), i.get("billable")) for i in p["items"]])
         sr = [i for i in p["items"] if i["type"] == "service_request"]
         assert sr and sr[0]["billable"] is False
@@ -159,7 +159,7 @@ class TestChatV1:
         assert cc and cc[0]["status"] != "potential"
 
     def test_06_cancel(self, api):
-        m, p = post(api, "TEST_ Get the vet to look at Copper Tide's off hind on Thursday")
+        m, p = post(api, "TEST_ Get the vet to look at Ardmore Flyer's off hind on Thursday")
         it = [i for i in p["items"] if i["type"] in ("instruction", "service_request")]
         print("ITEMS5", [(i["type"], i.get("title")) for i in p["items"]])
         inst = [i for i in p["items"] if i["type"] == "instruction"]
@@ -167,7 +167,7 @@ class TestChatV1:
             pytest.skip(f"AI produced {[i['type'] for i in p['items']]} (not instruction) — cannot test cancel on it")
         res = confirm(api, p, [inst[0]["idx"]])
         pid2 = res["results"][0]["ref"]["id"]
-        m2, p2 = post(api, "TEST_ forget the vet for Copper Tide", reply_to=m["id"])
+        m2, p2 = post(api, "TEST_ forget the vet for Ardmore Flyer", reply_to=m["id"])
         print("ITEMS6", [(i["type"], i.get("task_ref"), i.get("missing")) for i in p2["items"]])
         c = [i for i in p2["items"] if i["type"] == "instruction_cancel"]
         assert c and c[0]["task_ref"] == pid2
@@ -175,7 +175,7 @@ class TestChatV1:
         assert DB.plans.find_one({"id": pid2})["status"] == "cancelled"
 
     def test_07_ask_instructions(self, api):
-        r = api("trainer").post("/api/ask", json={"question": "what instructions are open for Knockeen Lantern?"})
+        r = api("trainer").post("/api/ask", json={"question": "what instructions are open for Portlaw Breeze?"})
         assert r.status_code == 200, r.text
         txt = " ".join(r.json()["lines"]).lower()
         print("ASK", txt[:400])

@@ -3,6 +3,7 @@ import base64, hashlib, time, uuid, re
 from datetime import date, timedelta
 import pytest
 from flags import requires_tasks
+from conftest import track, DB
 
 WORK = None
 
@@ -13,14 +14,14 @@ def chan(api, name="Work"):
 
 
 def horses(api, role="trainer"):
-    return {h["name"]: h for h in api(role).get("/api/horses").json()}
+    return {n: h for h in api(role).get("/api/horses").json() for n in [h["name"]] + list(h.get("aliases") or [])}
 
 
 # ---------- Security / RBAC ----------
 class TestSecurity:
     def test_no_token_401(self, api):
-        import os
-        if os.environ.get("PREVIEW_AUTO_LOGIN_EMAIL"):
+        from conftest import BE
+        if BE.get("PREVIEW_AUTO_LOGIN_EMAIL") or __import__("os").environ.get("PREVIEW_AUTO_LOGIN_EMAIL"):  # preview auto-login: no-token = owner
             return
         assert api(None).get("/api/channels").status_code == 401
 
@@ -42,8 +43,10 @@ class TestSecurity:
         assert r.status_code == 403 or r.json() == [] or all("description" not in i for i in r.json())
 
     def test_staff_cannot_activate(self, api):
-        ins = api("vet").get("/api/treatments").json()
-        r = api("staff_a").post(f"/api/treatments/{ins[0]['id']}/activate", json={})
+        hid = horses(api, "vet")["Helvick Dancer"]["id"]  # self-contained: a TEST_ draft instead of seeded treatments
+        d = api("vet").post("/api/treatments", json={"horse_id": hid, "product": "TEST_Altrenogest", "start_date": date.today().isoformat()})
+        assert d.status_code == 200, d.text
+        r = api("staff_a").post(f"/api/treatments/{d.json()['id']}/activate", json={})
         assert r.status_code == 403
 
 
@@ -57,7 +60,9 @@ class TestChat:
         assert r1.status_code == 200 and r2.status_code == 200
         assert r1.json()["id"] == r2.json()["id"], "client_id dedupe"
         mid = r1.json()["id"]
+        track("messages", mid)
         rr = api("staff_a").post(f"/api/channels/{c['id']}/messages", json={"text": "TEST_ reply", "client_id": "TEST_" + uuid.uuid4().hex, "reply_to": mid, "analyse": False})
+        track("messages", rr.json().get("id"))
         assert rr.status_code == 200 and rr.json()["reply_to"] == mid
         assert api("staff_a").post(f"/api/messages/{mid}/react", json={"emoji": "👍"}).status_code == 200
         assert api("staff_a").post(f"/api/messages/{mid}/ack", json={}).status_code == 200
@@ -83,6 +88,7 @@ class TestChat:
         r = api("trainer").post("/api/attachments", files=files)
         assert r.status_code == 200, r.text
         aid = r.json()["id"]
+        track("attachments", aid)
         u = api("trainer").get(f"/api/attachments/{aid}/url").json()["url"]
         assert api(None).get(u).status_code == 200
         assert api(None).get(re.sub(r"sig=\w", "sig=0", u)).status_code == 403
@@ -92,9 +98,9 @@ class TestChat:
 # ---------- Ask YardApp ----------
 class TestAsk:
     def test_treated_today(self, api):
-        r = api("trainer").post("/api/ask", json={"q": "Was Minella Machine treated today?", "question": "Was Minella Machine treated today?"}, timeout=120)
+        r = api("trainer").post("/api/ask", json={"q": "Was Helvick Dancer treated today?", "question": "Was Helvick Dancer treated today?"}, timeout=120)
         assert r.status_code == 200, r.text
-        assert "Minella Machine" in str(r.json())
+        assert "Helvick Dancer" in str(r.json())
 
     def test_staff_accounts_refused(self, api):
         r = api("staff_a").post("/api/ask", json={"q": "accounts pending", "question": "accounts pending"}, timeout=120)
@@ -110,7 +116,7 @@ class TestTasks:
         hs = horses(api, "staff_a")
         aoife = api("staff_a").get("/api/me").json()["user_id"]
         due = (date.today() + timedelta(days=2)).isoformat() + "T10:00:00+00:00"
-        r = api("barn_a").post("/api/tasks", json={"title": "TEST_ trot", "horse_ids": [hs["Minella Machine"]["id"]], "assignee_id": aoife, "due_at": due})
+        r = api("barn_a").post("/api/tasks", json={"title": "TEST_ trot", "horse_ids": [hs["Helvick Dancer"]["id"]], "assignee_id": aoife, "due_at": due})
         assert r.status_code == 200, r.text
         t = r.json()
         tid = t["id"] if "id" in t else t["tasks"][0]["id"]
@@ -129,13 +135,15 @@ class TestTasks:
 
     def test_staff_cannot_see_triage(self, api):
         r = api("staff_a").get("/api/tasks?scope=triage").json()
-        assert not any("Minella Mist" in x["title"] for v in r.values() for x in v)
+        assert not any("Clonea Whisper" in x["title"] for v in r.values() for x in v)
 
 
 # ---------- Treatments ----------
 class TestTreatments:
     def test_draft_cannot_activate(self, api):
-        ins = [i for i in api("vet").get("/api/treatments").json() if i["status"] == "draft" and "Altrenogest" in i["product"]]
+        hid = horses(api, "vet")["Helvick Dancer"]["id"]  # self-contained incomplete TEST_ draft (no dose/route/frequency)
+        api("vet").post("/api/treatments", json={"horse_id": hid, "product": "TEST_Altrenogest", "start_date": date.today().isoformat()})
+        ins = [i for i in api("vet").get("/api/treatments").json() if i["status"] == "draft" and "TEST_Altrenogest" in i["product"]]
         assert ins
         r = api("vet").post(f"/api/treatments/{ins[0]['id']}/activate", json={})
         assert r.status_code == 422 and "missing" in r.json()["detail"]
@@ -143,7 +151,7 @@ class TestTreatments:
     def test_full_course(self, api):
         hs = horses(api, "vet")
         tom = (date.today() + timedelta(days=1)).isoformat()
-        r = api("vet").post("/api/treatments", json={"horse_id": hs["Knockeen Lantern"]["id"], "product": "TEST_Bute", "dose": "1", "unit": "g", "route": "oral",
+        r = api("vet").post("/api/treatments", json={"horse_id": hs["Portlaw Breeze"]["id"], "product": "TEST_Bute", "dose": "1", "unit": "g", "route": "oral",
                                                      "frequency": "twice daily", "times_local": ["08:00", "18:00"], "start_date": date.today().isoformat(), "end_date": tom, "prescriber": "TEST_ Dr Vet"})
         assert r.status_code == 200, r.text
         iid = r.json()["id"]
@@ -171,7 +179,7 @@ class TestTreatments:
 class TestServices:
     def test_clip_done_one_candidate(self, api):
         hs = horses(api, "barn_a")
-        hid = hs["Minella Mist"]["id"]
+        hid = hs["Clonea Whisper"]["id"]
         r = api("barn_a").post("/api/services/requests", json={"service": "clipping", "horse_ids": [hid], "notes": "TEST_ clip"})
         assert r.status_code == 200, r.text
         rid = (r.json()[0] if isinstance(r.json(), list) else r.json().get("items", [r.json()])[0])["id"]
@@ -188,6 +196,7 @@ class TestServices:
 
 # ---------- Accounts ----------
 class TestAccounts:
+    @pytest.mark.skip(reason="Requires the removed demo seed charge marked already_in_yardman (demo data deleted 2026-12-04)")
     def test_dup_block_and_decisions(self, api):
         items = api("accounts").get("/api/accounts/candidates").json()["items"]
         dup = [c for c in items if c.get("dup_status") == "already_in_yardman"]
@@ -207,23 +216,29 @@ class TestAccounts:
         r = api("accounts").post("/api/accounts/rules", json={"code": "TEST_RULE", "name": "TEST_ rule", "service_type": "chiropractor", "unit_price": "10.00", "vat_rate": "0.23", "effective_from": "2026-01-01"})
         assert r.status_code == 200, r.text
         r2 = api("accounts").post("/api/accounts/rules", json={"code": "TEST_RULE", "name": "TEST_ rule", "service_type": "chiropractor", "unit_price": "12.00", "vat_rate": "0.23", "effective_from": "2026-06-01"})
+        track("charge_rules", r.json().get("id"), r2.json().get("id"))
         assert r2.json().get("version", 0) >= 2
 
 
 # ---------- Invoices ----------
 class TestInvoices:
     CSV = ("supplier,invoice_number,invoice_date,invoice_net,invoice_vat,invoice_gross,description,horse,service_date,quantity,unit_price,net,vat,gross\n"
-           "TEST_Clippers Ltd,TEST-INV-{n},2026-12-03,100.00,23.00,150.00,Full clip,Suir Whisper,{d},1,45.00,45.00,10.35,55.35\n"
+           "TEST_Clippers Ltd,TEST-INV-{n},2026-12-03,100.00,23.00,150.00,Full clip,Kilmeadan Quest,{d},1,45.00,45.00,10.35,55.35\n"
            "TEST_Clippers Ltd,TEST-INV-{n},2026-12-03,100.00,23.00,150.00,Clip,Unknown Horse ZZZ,{d},1,40.00,40.00,9.20,49.20\n"
            "TEST_Clippers Ltd,TEST-INV-{n},2026-12-03,100.00,23.00,150.00,haylage,,{d},1,15.00,15.00,3.45,18.45\n")
 
     def test_upload_flags_and_dup(self, api):
         n = uuid.uuid4().hex[:6]
         d = (date.today() - timedelta(days=1)).isoformat()
+        # self-contained: a completed TEST_ clip on the invoice horse gives the candidate the line should match
+        hid = horses(api, "barn_a")["Kilmeadan Quest"]["id"]
+        sr = api("barn_a").post("/api/services/requests", json={"service": "clipping", "horse_ids": [hid], "notes": "TEST_ inv clip"}).json()
+        api("barn_a").post(f"/api/services/requests/{sr[0]['id']}/complete", json={"outcome": "TEST_ done"})
         raw = self.CSV.format(n=n, d=d).encode()
         r = api("accounts").post("/api/invoices/upload", files={"file": (f"TEST_{n}.csv", raw, "text/csv")})
         assert r.status_code == 200, r.text
         iid = r.json()["id"]
+        track("invoices", iid); track("invoice_lines", iid, field="invoice_id")
         inv = api("accounts").get(f"/api/invoices/{iid}").json()
         for _ in range(10):
             if inv.get("status") not in ("processing", "received"):
@@ -242,6 +257,9 @@ class TestInvoices:
                 "attachments": [{"filename": "TEST_x.csv", "content_type": "text/csv", "content_base64": base64.b64encode(self.CSV.format(n=mid[-6:], d="2026-12-01").encode()).decode()}]}
         assert api(None).post("/api/invoices/inbound", json=body, headers={"x-inbound-secret": "bad"}).status_code == 401
         r = api(None).post("/api/invoices/inbound", json=body, headers={"x-inbound-secret": inbound_secret})
+        track("mailbox_ingestions", mid, field="message_id")
+        for i in (r.json().get("invoices") or []):
+            track("invoices", i["id"]); track("invoice_lines", i["id"], field="invoice_id")
         assert r.status_code == 200 and r.json()["invoices"]
         r = api(None).post("/api/invoices/inbound", json=body, headers={"x-inbound-secret": inbound_secret})
         assert r.json().get("duplicate") is True
@@ -249,6 +267,7 @@ class TestInvoices:
 
 # ---------- Racing / Travel / Incidents ----------
 class TestOps:
+    @pytest.mark.skip(reason="Requires removed demo seed race entries (demo data deleted 2026-12-04); race creation is covered in iter2 TestRacing")
     def test_racing_validate_gate(self, api):
         races = api("racing").get("/api/racing/races").json()
         entries = [e for r in races for e in r.get("entries", [])]
@@ -261,13 +280,14 @@ class TestOps:
 
     def test_trip_lifecycle(self, api):
         hs = horses(api)
-        hid = hs["Copper Tide"]["id"]
+        hid = hs["Ardmore Flyer"]["id"]
         loc0 = api("trainer").get(f"/api/horses/{hid}").json()["location"]
         r = api("racing").post("/api/trips", json={"name": "TEST_ trip", "destination": "Leopardstown", "horse_ids": [hid], "staff_ids": [],
                                                    "depart_at": f"{date.today()}T09:00:00+00:00", "return_at": f"{date.today()}T18:00:00+00:00",
                                                    "bookings": [{"type": "ferry", "ref": "TEST_REF123"}]})
         assert r.status_code == 200, r.text
         tid = r.json()["id"]
+        track("trips", tid)
         assert api("trainer").get(f"/api/horses/{hid}").json()["location"] == loc0
         assert api("racing").post(f"/api/trips/{tid}/depart", json={}).status_code == 200
         assert "travel" in str(api("trainer").get(f"/api/horses/{hid}").json()["location"]).lower()
@@ -283,6 +303,7 @@ class TestOps:
                                                         "description": "TEST_ slipped", "injured_person": "TEST_ person"})
         assert r.status_code == 200, r.text
         iid = r.json()["id"]
+        track("incidents", iid)
         assert api("staff_a").get(f"/api/incidents/{iid}").status_code == 404
         assert api("trainer").get(f"/api/incidents/{iid}").status_code == 404
         assert api("admin_demo").get(f"/api/incidents/{iid}").status_code == 404
@@ -300,8 +321,10 @@ class TestRoster:
         r = api("admin_demo").post("/api/imports/roster/dry-run", files={"file": ("TEST_roster.csv", csv.encode(), "text/csv")})
         assert r.status_code == 200, r.text
         b = r.json()
+        track("import_batches", b.get("id"))
         assert b["summary"] == {"create": 1, "skip_existing": 0, "error": 3}
         c = api("admin_demo").post(f"/api/imports/roster/{b['id']}/commit")
+        track("horses", *[h["id"] for h in DB.horses.find({"name": f"TEST_Horse{n}"}, {"id": 1})])
         assert c.status_code == 200 and c.json()["created"] == 1
         assert api("admin_demo").post(f"/api/imports/roster/{b['id']}/commit").status_code == 409
 

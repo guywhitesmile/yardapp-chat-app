@@ -38,7 +38,7 @@ async def create_service_requests(member, data: dict, source=None) -> list:
                      detail=data.get("detail", ""), provider=data.get("provider", ""), requested_for=data.get("requested_for"),
                      status="requested", appointment_id=None, source=source or {})
         await db.service_requests.insert_one(r)
-        await record_event(member["user_id"], f"service.{data['service']}.requested", [h], now_iso(), f"{data['service'].title()} requested {data.get('detail', '')}",
+        await record_event(member["user_id"], f"service.{data['service']}.requested", [h], (source or {}).get("at") or now_iso(), f"{data['service'].title()} requested {data.get('detail', '')}",
                            ref={"collection": "service_requests", "id": r["id"]}, source=source, status="planned")
         out.append(clean(r))
     await audit(member["user_id"], "service.request", "service_requests", ",".join(r["id"] for r in out))

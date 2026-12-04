@@ -10,8 +10,8 @@ from conftest import BASE_URL
 
 E = dotenv_values("/app/backend/.env")
 DB = MongoClient(E["MONGO_URL"])[E["DB_NAME"]]
-CT = DB.horses.find_one({"name": "Copper Tide"})["id"]
-MM = DB.horses.find_one({"name": "Minella Machine"})["id"]
+CT = DB.horses.find_one({"aliases": "Ardmore Flyer"})["id"]
+MM = DB.horses.find_one({"aliases": "Helvick Dancer"})["id"]
 CLIP_CH = DB.channels.find_one({"name": "Horses for clipping"})["id"]
 SEED_POT = {c["id"] for c in DB.charge_candidates.find({"status": "potential", "source.seed": True}, {"id": 1})}
 S = {"msgs": [], "pids": []}
@@ -80,15 +80,16 @@ class TestPreview:
 # ---------- Dailies accounts.from_chats ----------
 class TestDailiesFromChats:
     @SUPERSEDED
+    @pytest.mark.skip(reason="Requires the 3 removed demo seed potential charges (demo data deleted 2026-12-04)")
     def test_seed_flagged(self):
         d = requests.get(f"{BASE_URL}/api/dailies", timeout=30).json()
         fc = d["accounts"]["from_chats"]
         ids = {c["id"] for c in fc}
         assert SEED_POT <= ids and len(SEED_POT) == 3
         assert all(c["status"] == "potential" for c in fc)
-        ct = next(c for c in fc if c["horse_name"] == "Copper Tide" and c["service_code"] == "CHIRO")
+        ct = next(c for c in fc if c["horse_name"] == "Ardmore Flyer" and c["service_code"] == "CHIRO")
         assert ct["amount"] == "60.00"
-        kl = [c for c in fc if c["horse_name"] == "Knockeen Lantern"]
+        kl = [c for c in fc if c["horse_name"] == "Portlaw Breeze"]
         assert len(kl) == 2 and all(c["share"] == "0.5" for c in kl)
         assert not any(r["status"] == "potential" for r in d["accounts"]["rows"])
 
@@ -97,7 +98,7 @@ class TestDailiesFromChats:
 @SUPERSEDED
 class TestChatCharges:
     def test_01_billable_and_untick(self, api):
-        p = post_and_wait(api, "TEST_ Can Ted clip Copper Tide on Friday please, and get the farrier to reshoe Minella Machine")
+        p = post_and_wait(api, "TEST_ Can Ted clip Ardmore Flyer on Friday please, and get the farrier to reshoe Helvick Dancer")
         print("ITEMS", [(i["type"], i.get("service"), i.get("billable"), [h.get("name") for h in i["horses"]]) for i in p["items"]])
         srs = [i for i in p["items"] if i["type"] == "service_request"]
         assert len(srs) >= 2 and all(i.get("billable") is True for i in srs), p["items"]
@@ -118,7 +119,7 @@ class TestChatCharges:
         assert c[0]["id"] in {x["id"] for x in d["accounts"]["from_chats"]}
 
     def test_02_routine_not_billable(self, api):
-        p = post_and_wait(api, "TEST_ trot Minella Machine at 5pm tomorrow")
+        p = post_and_wait(api, "TEST_ trot Helvick Dancer at 5pm tomorrow")
         print("ITEMS", [(i["type"], i.get("billable")) for i in p["items"]])
         assert p["items"] and all(not i.get("billable") for i in p["items"]), p["items"]
         api("trainer").post(f"/api/proposals/{p['id']}/confirm", json={"items": [{"idx": i["idx"], "accept": False} for i in p["items"]]})
@@ -144,7 +145,7 @@ class TestChatCharges:
 
     def test_05_deferred_or_approved_then_complete_no_duplicate(self, api):
         """A flagged charge Henry deferred/queried/approved should still be reconciled with the real charge when work is done."""
-        p = post_and_wait(api, "TEST_ Please get the chiropractor to see Minella Machine on Friday")
+        p = post_and_wait(api, "TEST_ Please get the chiropractor to see Helvick Dancer on Friday")
         print("ITEMS", [(i["type"], i.get("service"), i.get("billable")) for i in p["items"]])
         sr = next(i for i in p["items"] if i["type"] == "service_request" and i.get("service") == "chiropractor")
         api("trainer").post(f"/api/proposals/{p['id']}/confirm", json={"items": [{"idx": i["idx"], "accept": i["idx"] == sr["idx"]} for i in p["items"]]})
@@ -161,7 +162,7 @@ class TestChatCharges:
 
     def test_06_accounts_amend_on_potential(self, api):
         # use the seeded potential? no — create via chat
-        p = post_and_wait(api, "TEST_ Ted to clip Copper Tide next Monday please")
+        p = post_and_wait(api, "TEST_ Ted to clip Ardmore Flyer next Monday please")
         sr = next(i for i in p["items"] if i["type"] == "service_request")
         api("trainer").post(f"/api/proposals/{p['id']}/confirm", json={"items": [{"idx": i["idx"], "accept": i["idx"] == sr["idx"]} for i in p["items"]]})
         (c,) = pots(p["id"])

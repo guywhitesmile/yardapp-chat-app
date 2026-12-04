@@ -13,8 +13,8 @@ from conftest import BASE_URL
 
 E = dotenv_values("/app/backend/.env")
 DB = MongoClient(E["MONGO_URL"])[E["DB_NAME"]]
-CT = DB.horses.find_one({"name": "Copper Tide"})["id"]
-MM = DB.horses.find_one({"name": "Minella Machine"})["id"]
+CT = DB.horses.find_one({"aliases": "Ardmore Flyer"})["id"]
+MM = DB.horses.find_one({"aliases": "Helvick Dancer"})["id"]
 WORK = DB.channels.find_one({"name": "Work"})["id"]
 TZ = ZoneInfo("Europe/Dublin")
 TOM = (datetime.now(TZ).date() + timedelta(days=1)).isoformat()
@@ -56,7 +56,7 @@ def acts_for(mid):
 
 class TestSilentCapture:
     def test_01_instruction_auto_captured(self, api):
-        m, p = post(api, "TEST_ Give Copper Tide two easy days and get the vet to look at his near fore tomorrow")
+        m, p = post(api, "TEST_ Give Ardmore Flyer two easy days and get the vet to look at his near fore tomorrow")
         S["m1"] = m
         acts = acts_for(m["id"])
         cats = {a["category"]: a for a in acts}
@@ -92,15 +92,15 @@ class TestSilentCapture:
         assert DB.plans.count_documents({"subtype": "activity", "horse_ids": CT}) == n
 
     def test_04_cancel_followup(self, api):
-        post(api, "TEST_ forget the vet for Copper Tide")
+        post(api, "TEST_ forget the vet for Ardmore Flyer")
         assert DB.plans.find_one({"id": S["vet"]})["status"] == "cancelled"
 
     def test_05_trot_then_done(self, api):
-        m, p = post(api, "TEST_ Copper Tide to trot at 5pm tomorrow")
+        m, p = post(api, "TEST_ Ardmore Flyer to trot at 5pm tomorrow")
         acts = acts_for(m["id"])
         assert len(acts) == 1 and acts[0]["time_specified"], acts
         S["trot"] = acts[0]["id"]
-        m2, p2 = post(api, "TEST_ Copper Tide trotted up sound")
+        m2, p2 = post(api, "TEST_ Ardmore Flyer trotted up sound")
         a = DB.plans.find_one({"id": S["trot"]})
         assert a["status"] == "reported_completed", (a["status"], [(i["type"], i.get("task_ref")) for i in p2["items"]])
         assert not acts_for(m2["id"]), "duplicate activity created for completion"
@@ -110,17 +110,17 @@ class TestSilentCapture:
         assert any(x["id"] == S["trot"] and x["verified_label"] == "staff-reported" for x in h["activities"])
 
     def test_06_multi_horse(self, api):
-        m, p = post(api, "TEST_ Minella Machine and Copper Tide to go on the walker tomorrow")
+        m, p = post(api, "TEST_ Helvick Dancer and Ardmore Flyer to go on the walker tomorrow")
         acts = acts_for(m["id"])
         assert len(acts) == 1 and set(acts[0]["horse_ids"]) == {CT, MM}, [(a["horse_ids"], a["text"]) for a in acts]
         d = api("trainer").get(f"/api/dailies?date={TOM}").json()
         r = [r for c in d["categories"] for r in c["rows"] if r["ref"].get("activity_id") == acts[0]["id"]]
-        assert r and "Minella Machine" in (r[0]["detail"] + r[0]["horse"]["name"]) and "Copper Tide" in (r[0]["detail"] + r[0]["horse"]["name"]), r
+        assert r and "Helvick Dancer" in (r[0]["detail"] + r[0]["horse"]["name"]) and "Ardmore Flyer" in (r[0]["detail"] + r[0]["horse"]["name"]), r
 
 
 class TestRiskTiers:
     def test_medication_not_auto(self, api):
-        m, p = post(api, "TEST_ Copper Tide to have 2g bute twice daily for 3 days starting tomorrow", who="vet")
+        m, p = post(api, "TEST_ Ardmore Flyer to have 2g bute twice daily for 3 days starting tomorrow", who="vet")
         assert DB.treatment_instructions.count_documents({"source.message_id": m["id"]}) == 0
         assert not [a for a in acts_for(m["id"]) if a["category"] == "treatments"]
         sts = {i["status"] for i in p["items"]}
@@ -138,7 +138,7 @@ class TestRiskTiers:
         assert x and x[0]["kind"] == "clarify" and x[0]["reason"], x
 
     def test_physio_done_verify(self, api):
-        m, p = post(api, "TEST_ Physio did Copper Tide's back this morning")
+        m, p = post(api, "TEST_ Physio did Ardmore Flyer's back this morning")
         acts = acts_for(m["id"])
         assert len(acts) == 1, acts
         a = acts[0]
@@ -160,7 +160,7 @@ class TestRiskTiers:
 
 class TestAsk:
     def test_ask_status_wording(self, api):
-        r = api("trainer").post("/api/ask", json={"question": "what was planned or done for Copper Tide?"})
+        r = api("trainer").post("/api/ask", json={"question": "what was planned or done for Ardmore Flyer?"})
         assert r.status_code == 200, r.text
         lines = r.json()["lines"]
         txt = " ".join(lines)

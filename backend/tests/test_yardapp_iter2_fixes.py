@@ -11,7 +11,7 @@ import os as _os
 from pymongo import MongoClient as _MC
 from dotenv import load_dotenv as _ld
 _ld("/app/backend/.env")
-MM = _MC(_os.environ["MONGO_URL"])[_os.environ["DB_NAME"]].horses.find_one({"name": "Minella Machine"})["id"]
+MM = _MC(_os.environ["MONGO_URL"])[_os.environ["DB_NAME"]].horses.find_one({"aliases": "Helvick Dancer"})["id"]
 CREATED = {}  # collection -> [ids]  (deleted by id at module end)
 
 
@@ -149,8 +149,8 @@ class TestTreatmentValidation:
 # ---------- Accounts: split dup, reverse, export ----------
 class TestAccountsFixes:
     def test_split_ownership_reverse_export(self, api):
-        hs = {h["name"]: h for h in api("barn_a").get("/api/horses").json()}
-        kl = hs["Knockeen Lantern"]["id"]
+        hs = {n: h for h in api("barn_a").get("/api/horses").json() for n in [h["name"]] + list(h.get("aliases") or [])}
+        kl = hs["Portlaw Breeze"]["id"]
         r = api("barn_a").post("/api/services/requests", json={"service": "clipping", "horse_ids": [kl], "notes": "TEST_ split"})
         assert r.status_code == 200, r.text
         rid = r.json()[0]["id"]; track("service_requests", rid)
@@ -279,23 +279,23 @@ def wait_proposal(mid, timeout=90):
 class TestAI:
     @requires_tasks
     def test_reply_move_it_half_four(self, api):
-        seeded = DB.messages.find_one({"text": "Minella Machine to trot at 4pm"})
+        seeded = DB.messages.find_one({"text": "Helvick Dancer to trot at 4pm"})
         assert seeded
         due = datetime.fromisoformat(tomorrow_iso(16))
-        t = api("trainer").post("/api/tasks", json={"title": "TEST_ Trot up Minella Machine for Henry", "horse_ids": [MM], "due_at": due.isoformat(), "priority": "high"}).json()
+        t = api("trainer").post("/api/tasks", json={"title": "TEST_ Trot up Helvick Dancer for Henry", "horse_ids": [MM], "due_at": due.isoformat(), "priority": "high"}).json()
         track("tasks", t["id"])
         m = api("trainer").post(f"/api/channels/{seeded['channel_id']}/messages", json={"text": "Move it to half four", "client_id": "TEST_" + uuid.uuid4().hex, "reply_to": seeded["id"]}).json()
         track("messages", m["id"])
         p = wait_proposal(m["id"]); track("proposals", p["id"])
         print("PROPOSAL", p["status"], [(i["type"], i.get("task_ref"), i.get("new_due_local"), i.get("missing")) for i in p["items"]])
         upd = [i for i in p["items"] if i["type"] == "task_update"]
-        linked = {x["id"] for x in DB.tasks.find({"$or": [{"source.message_id": seeded["id"]}, {"title": "Trot up Minella Machine for Henry"}]}, {"id": 1})} | {t["id"]}
+        linked = {x["id"] for x in DB.tasks.find({"$or": [{"source.message_id": seeded["id"]}, {"title": "Trot up Helvick Dancer for Henry"}]}, {"id": 1})} | {t["id"]}
         assert upd and upd[0]["task_ref"] in linked and upd[0]["new_due_local"].endswith("16:30"), p["items"]
 
     @pytest.mark.skip(reason="Superseded 2026-12-04: V1 auto-captures clear items, so there is nothing pending to confirm")
     def test_confirm_non_http_failure_resets(self, api):
         work = next(c for c in api("trainer").get("/api/channels").json() if c["name"] == "Work")
-        m = api("trainer").post(f"/api/channels/{work['id']}/messages", json={"text": "TEST_ Copper Tide to trot at 5pm tomorrow", "client_id": "TEST_" + uuid.uuid4().hex}).json()
+        m = api("trainer").post(f"/api/channels/{work['id']}/messages", json={"text": "TEST_ Ardmore Flyer to trot at 5pm tomorrow", "client_id": "TEST_" + uuid.uuid4().hex}).json()
         track("messages", m["id"])
         p = wait_proposal(m["id"]); track("proposals", p["id"])
         it = next(i for i in p["items"] if i["type"] in ("task", "instruction"))
@@ -311,7 +311,7 @@ class TestAI:
 
     def test_clip_tomorrow_due_local(self, api):
         work = next(c for c in api("trainer").get("/api/channels").json() if c["name"] == "Horses for clipping")
-        m = api("trainer").post(f"/api/channels/{work['id']}/messages", json={"text": "clip Copper Tide tomorrow", "client_id": "TEST_" + uuid.uuid4().hex}).json()
+        m = api("trainer").post(f"/api/channels/{work['id']}/messages", json={"text": "clip Ardmore Flyer tomorrow", "client_id": "TEST_" + uuid.uuid4().hex}).json()
         track("messages", m["id"])
         p = wait_proposal(m["id"]); track("proposals", p["id"])
         print("PROPOSAL", p["status"], [(i["type"], i.get("due_local"), i.get("service")) for i in p["items"]])
