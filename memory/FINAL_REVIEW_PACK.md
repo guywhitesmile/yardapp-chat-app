@@ -182,7 +182,7 @@ Text from documents is marked as untrusted. What the AI writes is shown only to 
 
 ## F. Automated tests
 
-**Latest runs:** two consecutive full runs, each with **194 passed, 25 skipped**. See `final_suite_run7.log` and `final_suite_run8.log`; the chat summary reports the exact counts.
+**Latest runs:** two consecutive full runs, each with **195 passed, 25 skipped, 0 failed**. See `final_suite_run7.log` and `final_suite_run8.log`.
 
 **Why the 25 skipped tests are skipped:**
 
@@ -196,7 +196,7 @@ Text from documents is marked as untrusted. What the AI writes is shown only to 
 **Run conditions:**
 - AI-dependent tests make live model calls.
 - The processing test harness is run separately: 13/13 passed.
-- The frontend was checked by the testing agent, plus screenshots.
+- The frontend was checked by the testing agent (`iteration_9.json`, all checks passed), plus screenshots.
 
 ---
 

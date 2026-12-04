@@ -36,7 +36,7 @@ function AuthPage({ children }) {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-8 p-4 bg-white">
       <Logo />
-      {viewingReplay() && <p className="text-sm text-[#B45309] max-w-sm text-center" data-testid="replay-view-signin-note">Historical replay data needs a real sign-in. <button className="underline" onClick={() => setReplayView(false)}>Leave replay view</button></p>}
+      {viewingReplay() && <p className="text-sm text-[#B45309] max-w-sm text-center" data-testid="replay-view-signin-note">Historical replay data needs a real sign-in. <button className="underline" onClick={() => setReplayView(false)} data-testid="replay-view-leave-signin">Leave replay view</button></p>}
       {children}
       <p className="text-xs text-[#6b7280] max-w-sm text-center">Invite-only. New accounts wait for administrator approval. Synthetic demonstration environment.</p>
     </div>

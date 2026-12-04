@@ -148,3 +148,9 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Tests: 190 passed, 25 skipped, twice in a row. Frontend iteration_8 passed.
 - MOCKED: Yardman, email inbox. Next: user sign-off of the checkpoint, then a one-day real replay (needs approval).
 
+## 2026-12-04: Final review and replay preparation (no real data imported). Pack: memory/FINAL_REVIEW_PACK.md
+- User instruction: no further major phase; next objective is one controlled genuine day across all seven groups; no automatic week/month; no tuning on fictional examples; no real import until checkpoint approval.
+- Added: HEIC→JPEG for vision (original kept); replay context days (0–7, marked "context"); read-only replay view (X-Yard-Env replay, real sign-in only); review CSV/JSON export; purge of all historical data (typed confirm); reference spreadsheet template/upload with role validation; cost cap pauses run; preview auto-login locked out of replay once real data exists; scheduled-backup status on checkpoint and restore retry.
+- Findings from Emergent support: not yet GDPR compliant and no DPA published; preview DB is dev-only; object storage refuses deletion. Decisions A1–A6 are pending with the user.
+- Tests: 195 passed, 25 skipped, twice (final_suite_run7/8). Frontend iteration_9 passed.
+

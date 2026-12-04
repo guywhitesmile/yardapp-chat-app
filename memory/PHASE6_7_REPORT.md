@@ -1,5 +1,18 @@
 # YardApp: Phase 6 + 7 and reliability corrections — implementation report (2026-12-04)
 
+> **Addendum 2026-12-04 (final review):** the following were added and tested since this report:
+> - HEIC photos are converted for reading; the original is kept.
+> - A replay context period (0–7 days) marks context rows separately from the evaluated day.
+> - A read-only view of the replayed yard needs a real sign-in.
+> - A review-sheet CSV/JSON export.
+> - "Delete all historical data".
+> - A reference spreadsheet template and upload.
+> - Each run pauses when its approved cost is reached.
+> - Preview auto-login is locked out once real data exists.
+> - The scheduled backup shows on the checkpoint and retries its restore once.
+>
+> Current status, decisions and step-by-step instructions are in `memory/FINAL_REVIEW_PACK.md`. That file supersedes the "Preparing the first genuine historical replay" section below. Tests now: 195 passed, 25 skipped, twice.
+
 Only fictional data was used. No real WhatsApp messages, attachments or records were imported. Nothing was deployed. Yardman and email ingestion are still **MOCKED / not connected**.
 
 ## Status of each requirement

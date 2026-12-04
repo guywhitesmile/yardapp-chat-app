@@ -1,0 +1,33 @@
+{
+  "summary": "Frontend-only test at a 390x800 mobile viewport of the admin Historical replay screen (/replay) plus a regression check of the trainer views. Every requested check passed. Nothing was uploaded, started, reset, purged or backed up.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "App.js sign-in note", "issue": "The 'Leave replay view' button inside [data-testid=replay-view-signin-note] has no data-testid of its own (it works; I found it by its text)", "selector": "[data-testid=replay-view-signin-note] button", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_checks": [
+    "Admin is set through /api/preview-role. /replay loads with no page errors.",
+    "reference-template-btn starts a download of yardapp_reference_template.xlsx, with no error toast.",
+    "reference-file-input is present. reference-upload-btn is disabled when no file is chosen.",
+    "replay-context-select has options [0,1,2,3,5,7] and defaults to 1.",
+    "Estimate with start and end 2026-10-28 and context 2 shows replay-estimate-empty ('Nothing pending in this range (5 already replayed)...'). No crash and no toast.",
+    "The 2026-10-26 run card shows replay-run-context: 'Context from 2026-10-24 (not evaluated): 8 messages · 10 items · cost $0.2332. Total $0.4177.'",
+    "replay-export-csv downloads replay_2026-10-26.csv and replay-export-json downloads replay_2026-10-26.json. No error toast.",
+    "replay-purge-card exists. replay-purge-btn stays disabled when the box is empty, for lowercase text and for partial text, and is enabled only for the exact phrase. The box was cleared afterwards and the button was never clicked.",
+    "replay-reset-btn is disabled (never clicked).",
+    "replay-view-btn sets ya_view_env=replay and goes to /sign-in, which shows replay-view-signin-note. 'Leave replay view' returns to /replay with no replay-view-banner, and ya_view_env is removed.",
+    "Trainer regression: /, /dailies, /horses and /you all render with no banner and no page errors. /replay shows the 'only available to administrators' guard for the trainer."
+  ],
+  "test_report_links": [],
+  "action_items": ["Optional: add data-testid='replay-view-signin-exit' to the 'Leave replay view' button in the App.js sign-in note"],
+  "critical_code_review_comments": [],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (not requested)", "frontend": "100%"},
+  "seed_data_creation": "None",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Preview role restored to trainer. The ya_view_env sessionStorage key is cleared. The replay DB holds a completed run for 2026-10-26 with a context window from 2026-10-24. The 2026-10-28 estimate is empty (5 already replayed)."
+}
