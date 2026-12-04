@@ -15,7 +15,7 @@ export default function Services() {
   const [ap, setAp] = useState({ provider: svc === "chiropractor" ? "Ted" : "", date: todayDublin(), time_local: "09:00" });
   const request = async () => { try { await api.post("/services/requests", { service: svc, ...f }); toast.success("Requested — no charge until completed"); reqs.reload(); } catch (e) { toast.error(errMsg(e)); } };
   const act = async (id, action, body = {}) => { try { await api.post(`/services/requests/${id}/${action}`, body); toast.success(action === "complete" ? "Completed — draft charge only if an approved rule applies" : "Updated"); reqs.reload(); } catch (e) { toast.error(errMsg(e)); } };
-  const book = async () => { try { await api.post("/services/appointments", { service: svc, ...ap, request_ids: sel }); toast.success("Appointment booked & tasks created"); setSel([]); reqs.reload(); appts.reload(); } catch (e) { toast.error(errMsg(e)); } };
+  const book = async () => { try { await api.post("/services/appointments", { service: svc, ...ap, request_ids: sel }); toast.success(me.features?.tasks ? "Appointment booked & tasks created" : "Appointment booked"); setSel([]); reqs.reload(); appts.reload(); } catch (e) { toast.error(errMsg(e)); } };
   return (
     <div className="max-w-[760px] mx-auto pb-safe" data-testid="services-page">
       <PageHeader title="Clipping, farrier & chiropractor" subtitle="Sedation is never inferred — it is a separate authorised medication instruction." />

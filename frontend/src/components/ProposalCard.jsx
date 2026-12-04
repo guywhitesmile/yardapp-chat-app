@@ -4,15 +4,17 @@ import { toast } from "sonner";
 import { api, errMsg } from "@/lib/api";
 import { Badge, Btn, inputCls } from "@/components/Shell";
 
-const LABEL = { task: "Task", task_update: "Change task time", task_cancel: "Cancel task", treatment_instruction: "Treatment instruction", administration: "Administration",
+const LABEL = { task: "Task", task_update: "Change task time", task_cancel: "Cancel task", instruction: "Instruction (for the record)", instruction_update: "Change to instruction",
+  instruction_cancel: "Instruction cancelled", activity_completed: "Completed work", treatment_instruction: "Treatment instruction", administration: "Administration",
   measurement: "Reading", observation: "Observation", service_request: "Service request", service_completed: "Service completed", movement: "Movement (planned)",
   exercise_plan: "Exercise plan", feed_change: "Feed change", equipment_request: "Equipment request", note: "Note" };
-const EDITABLE = { task: ["title", "due_local", "priority"], task_update: ["new_due_local"], treatment_instruction: ["product", "dose", "unit", "route", "frequency", "start_date", "end_date"],
+const EDITABLE = { task: ["title", "due_local", "priority"], task_update: ["new_due_local"], instruction: ["title", "due_local"], instruction_update: ["new_due_local"],
+  instruction_cancel: [], activity_completed: ["title", "occurred_local"], treatment_instruction: ["product", "dose", "unit", "route", "frequency", "start_date", "end_date"],
   measurement: ["measure_type", "value", "value_unit"], service_request: ["service", "due_local"], service_completed: ["service"], observation: ["title"], note: ["title"],
   exercise_plan: ["title", "due_local"], feed_change: ["title"], equipment_request: ["title"], movement: ["title", "due_local"] };
 
 function Item({ it, st, set, staff }) {
-  const editable = EDITABLE[it.type] || ["title"];
+  const editable = EDITABLE[it.type] ?? ["title"];
   const done = it.status !== "pending";
   return (
     <div className={`rounded-xl border p-3 space-y-2 ${done ? "opacity-70" : ""} ${it.missing.length || it.flags.length ? "border-[#fcd34d]" : "border-[#e5e7eb]"} bg-white`} data-testid={`proposal-item-${it.idx}`}>
@@ -22,7 +24,7 @@ function Item({ it, st, set, staff }) {
         {done && <Badge status={it.status} testid={`proposal-item-status-${it.idx}`} />}
         <span className="ml-auto text-[11px] text-[#6b7280]">confidence {Math.round((it.confidence || 0) * 100)}%</span>
       </div>
-      {it.ref_task && <p className="text-xs text-[#6b7280]">Task: {it.ref_task.title} (currently {it.ref_task.due})</p>}
+      {it.ref_task && <p className="text-xs text-[#6b7280]">{it.type.startsWith("task") ? "Task" : "Original instruction"}: {it.ref_task.title}{it.ref_task.due ? ` (currently ${it.ref_task.due})` : ""}</p>}
       {it.horses.map((h, i) => (
         <div key={i} className="text-sm">
           {h.status === "resolved" ? <span className="font-semibold">Horse: {h.name}</span> : (
@@ -49,13 +51,13 @@ function Item({ it, st, set, staff }) {
         )}
       </div>
       {it.type === "task" && it.assignee_name && !st.edits.assignee_id && <p className="text-xs text-[#146c36]">→ {it.assignee_name} ({it.routing?.reason})</p>}
-      {!["task_update", "task_cancel", "service_completed", "note"].includes(it.type) && (
+      {it.type === "activity_completed" && (
         <label className="flex items-center gap-2 text-xs font-medium text-[#0a3b1e]" data-testid={`proposal-billable-${it.idx}`}>
           <input type="checkbox" className="h-4 w-4 accent-[#0a3b1e]" disabled={done} checked={!!(st.edits.billable ?? it.billable)}
             onChange={(e) => set({ edits: { ...st.edits, billable: e.target.checked } })} />
           Possible charge to owner — send to Dailies › Accounts for checking</label>)}
 
-      {[...it.missing.map((m) => `Missing: ${m}`), ...it.flags, ...(it.missing.length || it.flags.length || !it.assignee_id ? it.questions || [] : [])].map((f, i) => (
+      {[...it.missing.map((m) => `Missing: ${m === "task_ref" ? "which earlier instruction this refers to" : m}`), ...it.flags, ...(it.missing.length || it.flags.length || (it.type === "task" && !it.assignee_id) ? it.questions || [] : [])].map((f, i) => (
         <p key={i} className="text-xs text-[#92400e] flex gap-1"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />{f}</p>
       ))}
       {it.error && <p className="text-xs text-[#991b1b]">{it.error}</p>}

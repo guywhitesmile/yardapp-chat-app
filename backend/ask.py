@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core import (db, now_iso, find_all, active_member, has_perm, resolve_horse, horse_index, day_bounds, today_local,
-                  local_fmt, users_by_id, horses_by_id, audit, allowed_horse_ids, log)
+                  local_fmt, users_by_id, horses_by_id, audit, allowed_horse_ids, log, tasks_enabled)
 
 router = APIRouter(prefix="/api")
 INTENTS = ["treatment_status", "horse_location", "horse_history", "tasks_outstanding", "staff_workload", "temperatures_outstanding",
@@ -134,6 +134,16 @@ async def answer(member, p, q) -> dict:
         evs = await find_all("events", f, sort=[("occurred_at", -1)], limit=15)
         lines += [f"{local_fmt(e['occurred_at'])} — {e['summary']} [{e['status']}]" for e in evs] or [f"No records for {hname} in that period."]
         records.append({"label": f"Timeline: {hname}", "link": f"/horses/{hid}"})
+    elif intent == "tasks_outstanding" and not tasks_enabled():
+        f = {"subtype": {"$in": ["instruction", "exercise_plan", "feed_change", "movement"]}, "status": "planned"}
+        if hid:
+            f["$or"] = [{"horse_ids": hid}, {"horse_id": hid}]
+        ps = await find_all("plans", f, sort=[("planned_for", 1)], limit=25)
+        lines += [f"Instruction: {x['text']}" + (f" — planned {local_fmt(x['planned_for'])}" if x.get("planned_for") else "")
+                  + " (instruction only — not confirmed as done)" for x in ps] or ["No open instructions found."]
+        records += [{"label": x["text"], "link": f"/horses/{x['horse_id']}" if x.get("horse_id") else "/dailies"} for x in ps[:8]]
+    elif intent == "staff_workload" and not tasks_enabled():
+        return {"lines": ["Staff workload tracking is not part of YardApp V1."], "records": []}
     elif intent == "tasks_outstanding":
         f = {"status": {"$in": ["proposed", "assigned", "acknowledged", "in_progress", "blocked"]}}
         if hid:

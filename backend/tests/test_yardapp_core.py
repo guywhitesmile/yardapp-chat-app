@@ -2,6 +2,7 @@
 import base64, hashlib, time, uuid, re
 from datetime import date, timedelta
 import pytest
+from flags import requires_tasks
 
 WORK = None
 
@@ -103,6 +104,7 @@ class TestAsk:
 
 
 # ---------- Tasks ----------
+@requires_tasks
 class TestTasks:
     def test_staff_lifecycle(self, api):
         hs = horses(api, "staff_a")

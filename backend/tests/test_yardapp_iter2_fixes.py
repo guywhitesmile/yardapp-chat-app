@@ -61,6 +61,10 @@ def bucket_ids(resp):
 
 
 # ---------- Tasks validation ----------
+from flags import requires_tasks
+
+
+@requires_tasks
 class TestTaskValidation:
     def test_bad_due_at_422_not_saved(self, api):
         title = "TEST_bad_due_" + uuid.uuid4().hex[:6]
@@ -89,6 +93,7 @@ class TestTaskValidation:
 
 
 # ---------- Medication safety ----------
+@requires_tasks
 class TestAdministrationGuards:
     def test_staff_blocked_on_admin_task(self, api):
         d = (date.today() + timedelta(days=3)).isoformat()
@@ -272,6 +277,7 @@ def wait_proposal(mid, timeout=90):
 
 
 class TestAI:
+    @requires_tasks
     def test_reply_move_it_half_four(self, api):
         seeded = DB.messages.find_one({"text": "Minella Machine to trot at 4pm"})
         assert seeded
@@ -291,7 +297,7 @@ class TestAI:
         m = api("trainer").post(f"/api/channels/{work['id']}/messages", json={"text": "TEST_ Copper Tide to trot at 5pm tomorrow", "client_id": "TEST_" + uuid.uuid4().hex}).json()
         track("messages", m["id"])
         p = wait_proposal(m["id"]); track("proposals", p["id"])
-        it = next(i for i in p["items"] if i["type"] == "task")
+        it = next(i for i in p["items"] if i["type"] in ("task", "instruction"))
         r = api("trainer").post(f"/api/proposals/{p['id']}/confirm", json={"items": [{"idx": it["idx"], "accept": True, "edits": {"due_local": "not-a-date"}}]})
         assert r.status_code == 200, r.text
         res = r.json()["results"][0]

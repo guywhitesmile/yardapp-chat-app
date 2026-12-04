@@ -28,7 +28,7 @@ function Push() {
     try {
       if (!("serviceWorker" in navigator) || !("PushManager" in window)) { setState("unsupported"); return toast.error("Push not supported here. On iPhone: Share → Add to Home Screen, then open YardApp from the icon."); }
       const p = await Notification.requestPermission(); setState(p);
-      if (p !== "granted") return toast.warning("Notifications blocked — you'll still see the in-app inbox; managers see unacknowledged tasks.");
+      if (p !== "granted") return toast.warning("Notifications blocked — you'll still see the in-app inbox and medication alerts.");
       const reg = await navigator.serviceWorker.ready;
       const key = (await api.get("/push/public-key")).data.key;
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(key) });

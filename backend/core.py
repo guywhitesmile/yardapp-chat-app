@@ -78,6 +78,12 @@ def today_local() -> str:
     return now_dt().astimezone(TZ).date().isoformat()
 
 
+def tasks_enabled() -> bool:
+    """Formal staff task management (V1: off unless FEATURE_TASK_MANAGEMENT=on)."""
+    return os.environ.get("FEATURE_TASK_MANAGEMENT", "").strip().lower() in ("1", "true", "on", "yes")
+
+
+
 def money(v) -> str | None:
     if v is None or v == "":
         return None

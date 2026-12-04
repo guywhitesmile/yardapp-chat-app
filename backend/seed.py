@@ -6,7 +6,7 @@ import asyncio
 import urllib.request
 from datetime import timedelta, datetime, timezone
 
-from core import db, uid, now_dt, now_iso, TZ, today_local, YARD_ID, local_to_utc, get_config, set_config
+from core import db, uid, now_dt, now_iso, TZ, today_local, YARD_ID, local_to_utc, get_config, set_config, parse_dt, record_event
 
 DEMO_PASSWORD = "YardDemo-2026!"
 STAFF = [
@@ -152,10 +152,20 @@ async def seed(reset: bool = False):
     tr, va = users["trainer"], users["vet"]
     loc = now.astimezone(TZ)
     trot = (loc.replace(hour=16, minute=0, second=0, microsecond=0) + (timedelta(days=1) if loc.hour >= 16 else timedelta())).astimezone(timezone.utc).isoformat()
-    await create_task(tr, {"title": "Trot up Minella Machine for Henry", "horse_ids": [H["Minella Machine"]["id"]], "due_at": trot, "priority": "high"}, {"seed": True})
-    await create_task(tr, {"title": "Check Knockeen Lantern's off-fore after work", "horse_ids": [H["Knockeen Lantern"]["id"]],
-                           "due_at": (now - timedelta(hours=2)).isoformat()}, {"seed": True})
-    await create_task(tr, {"title": "Pick up spare girths from saddler", "horse_ids": []}, {"seed": True})
+    from core import tasks_enabled
+    from ai import commit_item
+    if tasks_enabled():
+        await create_task(tr, {"title": "Trot up Minella Machine for Henry", "horse_ids": [H["Minella Machine"]["id"]], "due_at": trot, "priority": "high"}, {"seed": True})
+        await create_task(tr, {"title": "Check Knockeen Lantern's off-fore after work", "horse_ids": [H["Knockeen Lantern"]["id"]],
+                               "due_at": (now - timedelta(hours=2)).isoformat()}, {"seed": True})
+        await create_task(tr, {"title": "Pick up spare girths from saddler", "horse_ids": []}, {"seed": True})
+    else:
+        tm = await db.messages.find_one({"text": "Minella Machine to trot at 4pm"}, {"_id": 0, "id": 1, "channel_id": 1}) or {}
+        await commit_item(tr, {"type": "instruction", "title": "Trot up Minella Machine for Henry", "horses": [{"horse_id": H["Minella Machine"]["id"]}],
+                               "due_local": parse_dt(trot).astimezone(TZ).strftime("%Y-%m-%dT%H:%M")},
+                          {"message_id": tm.get("id"), "channel_id": tm.get("channel_id"), "seed": True})
+        await commit_item(tr, {"type": "instruction", "title": "Give Knockeen Lantern two easy days and get the vet to look at his off-fore tomorrow",
+                               "horses": [{"horse_id": H["Knockeen Lantern"]["id"]}]}, {"seed": True})
     y = (loc.date() - timedelta(days=1)).isoformat()
     ins = await create_instruction(va, {"horse_id": H["Minella Machine"]["id"], "product": "Phenylbutazone (synthetic)", "dose": "2", "unit": "g", "route": "oral",
                                         "frequency": "twice daily", "times_local": ["07:30", "17:30"], "start_date": y,
@@ -179,15 +189,15 @@ async def seed(reset: bool = False):
                                                    "entered_by": "Manually entered in Yardman by office (synthetic)", "label": "MOCK", "created_at": now_iso()})
     await ym_sync(users["accounts"])
     from accounts import potential_charges
-    for ch, who, text, svc, code, hname, hint in [("Ted / Chiropractor", "barn_a", "Can Ted look at Copper Tide's back Thursday?", "chiropractor", "CHIRO", "Copper Tide", "Chiropractor visit"),
-                                                  ("Work", "staff_a", "Farrier needed — Knockeen Lantern lost a front shoe at second lot", "farrier", "FARR", "Knockeen Lantern", "Replace front shoe")]:
+    for ch, who, text, code, hname, hint in [("Ted / Chiropractor", "barn_a", "Ted did Copper Tide's back this morning, much freer behind", "CHIRO", "Copper Tide", "Chiropractor visit"),
+                                             ("Work", "staff_a", "Farrier replaced Knockeen Lantern's front shoe after second lot", "FARR", "Knockeen Lantern", "Replace front shoe")]:
         mid = _u()
         await db.messages.insert_one({"id": mid, "channel_id": chans[ch], "author_id": users[who]["user_id"], "text": text, "kind": "text", "client_id": _u(),
                                       "reply_to": None, "attachment_ids": [], "mentions": [], "reactions": {}, "acks": [], "transcript": None,
                                       "created_at": (now - timedelta(minutes=50)).isoformat(), "seed": True})
-        rs = await create_service_requests(users[who], {"service": svc, "horse_ids": [H[hname]["id"]], "notes": text}, {"message_id": mid, "seed": True})
-        await potential_charges(users[who]["user_id"], [H[hname]["id"]], code, hint, today_local(), {"message_id": mid, "channel_id": chans[ch], "seed": True}, f"seed|{mid}",
-                                {H[hname]["id"]: rs[0]["id"]})
+        await record_event(users[who]["user_id"], "activity.completed", [H[hname]["id"]], (now - timedelta(minutes=50)).isoformat(), f"Done: {hint}",
+                           source={"message_id": mid, "seed": True})
+        await potential_charges(users[who]["user_id"], [H[hname]["id"]], code, hint, today_local(), {"message_id": mid, "channel_id": chans[ch], "seed": True}, f"seed|{mid}")
 
     races = [("Punchestown", "Synthetic Novice Hurdle", 2), ("Fairyhouse", "Synthetic Beginners Chase", 5)]
     for course, rn, d in races:

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core import (db, uid, now_iso, find_all, active_member, require_perm, has_perm, base_doc, audit, record_event,
-                  update_versioned, local_date, horses_by_id, users_by_id, clean, today_local, parse_dt)
+                  update_versioned, local_date, horses_by_id, users_by_id, clean, today_local, parse_dt, tasks_enabled)
 from tasks import create_task
 from notify import notify
 from accounts import generate_candidates
@@ -122,9 +122,10 @@ async def create_appt(body: ApptIn, member: dict = Depends(require_perm("service
     for r in reqs:
         await db.service_requests.update_one({"id": r["id"]}, {"$set": {"status": "scheduled", "appointment_id": a["id"], "provider": body.provider,
                                                                        "scheduled_for": a["due_at"]}})
-        await create_task(member, {"title": f"{body.service.title()} with {body.provider}", "horse_ids": [r["horse_id"]], "due_at": a["due_at"],
-                                   "assignee_id": body.assignee_id, "kind": "service", "link": {"service_request_id": r["id"], "appointment_id": a["id"]}},
-                          {"appointment_id": a["id"]})
+        if tasks_enabled():
+            await create_task(member, {"title": f"{body.service.title()} with {body.provider}", "horse_ids": [r["horse_id"]], "due_at": a["due_at"],
+                                       "assignee_id": body.assignee_id, "kind": "service", "link": {"service_request_id": r["id"], "appointment_id": a["id"]}},
+                              {"appointment_id": a["id"]})
     await audit(member["user_id"], "appointment.create", "appointments", a["id"])
     return clean(a)
 
@@ -247,10 +248,10 @@ async def entry_action(eid: str, action: str, body: dict, member: dict = Depends
     await record_event(member["user_id"], f"racing.{ENTRY_FLOW[action]}", [e["horse_id"]], now_iso(),
                        f"{race['race_name']} {race['course']} {race['date']}: {ENTRY_FLOW[action]}" + (f" ({body['reason']})" if body.get("reason") else ""),
                        ref={"collection": "race_entries", "id": eid}, status="confirmed" if action in ("declare", "ran", "withdraw") else "planned")
-    if action == "withdraw":
+    if action == "withdraw" and tasks_enabled():
         await create_task(member, {"title": f"Withdrawn from {race['race_name']}: update travel & plan", "horse_ids": [e["horse_id"]],
                                    "instructions": body["reason"], "priority": "high"}, {"race_entry_id": eid})
-    if action == "ran":
+    if action == "ran" and tasks_enabled():
         await create_task(member, {"title": f"Post-race follow-up ({race['course']})", "horse_ids": [e["horse_id"]],
                                    "instructions": "Post-race check, legs, temperature, feed. Record findings.", "priority": "high"}, {"race_entry_id": eid})
     return e2

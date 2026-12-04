@@ -1,5 +1,6 @@
 """Regression tests for defects found in iteration_1 (expected to FAIL until fixed by main agent)."""
 from datetime import date, timedelta
+from flags import requires_tasks
 
 import os as _os
 from pymongo import MongoClient as _MC
@@ -33,6 +34,7 @@ class TestInputValidation:
 
 class TestMedicationSafety:
     # yard staff can cancel an administration task; occurrence stays 'due' (inconsistent, bypasses dose recording)
+    @requires_tasks
     def test_staff_cannot_cancel_administration_task(self, api):
         d = (date.today() + timedelta(days=3)).isoformat()
         i = api("vet").post("/api/treatments", json={"horse_id": MM, "product": "TEST_Safety2", "dose": "1", "unit": "g", "route": "oral",

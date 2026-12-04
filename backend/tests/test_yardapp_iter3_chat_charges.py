@@ -1,6 +1,8 @@
 """Iteration 3: preview auto-login / view-as, Dailies > Accounts 'flagged from chats', chat -> potential charge -> decisions -> conversion."""
 import time, uuid
 import pytest
+
+SUPERSEDED = pytest.mark.skip(reason="Superseded 2026-12-04: chat charges now come only from confirmed completed activities (instructions/service requests never flag a charge)")
 import requests
 from dotenv import dotenv_values
 from pymongo import MongoClient
@@ -91,6 +93,7 @@ class TestDailiesFromChats:
 
 
 # ---------- chat -> potential charge flow ----------
+@SUPERSEDED
 class TestChatCharges:
     def test_01_billable_and_untick(self, api):
         p = post_and_wait(api, "TEST_ Can Ted clip Copper Tide on Friday please, and get the farrier to reshoe Minella Machine")

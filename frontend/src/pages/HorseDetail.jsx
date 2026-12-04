@@ -6,7 +6,7 @@ import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
 import { PageHeader, Badge, Spinner, ErrorNote, Section, Btn, inputCls, Card } from "@/components/Shell";
 import { useMe, can } from "@/App";
 
-const TYPES = [["", "All"], ["task", "Tasks"], ["administration", "Administrations"], ["treatment", "Instructions"], ["measurement", "Readings"], ["service", "Services"],
+const TYPES = [["", "All"], ["plans", "Instructions"], ["activity", "Completed work"], ["administration", "Administrations"], ["treatment", "Treatments"], ["measurement", "Readings"], ["service", "Services"],
   ["movement", "Movements"], ["racing", "Racing"], ["vet", "Veterinary"], ["observations", "Observations"]];
 
 function QuickRecord({ hid, reload }) {
@@ -44,7 +44,8 @@ export default function HorseDetail() {
         </Card>
       </Section>
       <QuickRecord hid={id} reload={reload} />
-      {h.instructions.length > 0 && <Section title="Current instructions">{h.instructions.map((t) => <p key={t.id} className="text-sm py-1">{fmtDT(t.due_at)} — {t.title} <Badge status={t.status} /></p>)}</Section>}
+      {h.yard_instructions?.length > 0 && <Section title="Current instructions">{h.yard_instructions.map((t) => <p key={t.id} className="text-sm py-1" data-testid={`horse-instruction-${t.id}`}>{t.planned_for ? `${fmtDT(t.planned_for)} — ` : ""}{t.text}</p>)}</Section>}
+      {h.instructions.length > 0 && <Section title="Open tasks">{h.instructions.map((t) => <p key={t.id} className="text-sm py-1">{fmtDT(t.due_at)} — {t.title} <Badge status={t.status} /></p>)}</Section>}
       {h.treatments.length > 0 && <Section title="Treatments">{h.treatments.map((t) => <p key={t.id} className="text-sm py-1"><b>{t.product}</b> {t.dose}{t.unit} {t.route} {t.frequency} <Badge status={t.status} /></p>)}</Section>}
       {temps.length > 0 && <Section title="Temperatures"><div className="h-40"><ResponsiveContainer><LineChart data={temps}><XAxis dataKey="t" fontSize={10} /><YAxis domain={[36.5, 40]} fontSize={10} /><Tooltip /><ReferenceLine y={38.5} stroke="#dc2626" strokeDasharray="4 4" /><Line dataKey="v" stroke="#1f8a44" strokeWidth={2} /></LineChart></ResponsiveContainer></div>
         <p className="text-[11px] text-[#6b7280]">Dashed line: yard-approved threshold (not a diagnosis).</p></Section>}

@@ -6,8 +6,10 @@ from pydantic import BaseModel, field_validator, model_validator
 import re as _re
 
 from core import (db, uid, now_iso, now_dt, TZ, find_all, active_member, require_perm, has_perm, base_doc, audit,
-                  record_event, update_versioned, local_date, horses_by_id, users_by_id, allowed_horse_ids, clean, get_config)
-from tasks import create_task, OPEN
+                  record_event, update_versioned, local_date, horses_by_id, users_by_id, allowed_horse_ids, clean, get_config, tasks_enabled,
+                  local_fmt, parse_dt)
+from tasks import create_task, OPEN, barn_manager_for
+from notify import notify, schedule_job, JOB_HANDLERS, notify_cfg
 from notify import cancel_jobs
 from accounts import generate_candidates
 
@@ -111,14 +113,53 @@ async def activate(member: dict, ins_id: str, version: int | None = None) -> dic
             occ = base_doc(member["user_id"], instruction_id=ins_id, horse_id=ins["horse_id"], product=ins["product"], planned_dose=ins["dose"],
                            unit=ins["unit"], route=ins["route"], due_at=due, status="due", occurrence_key=key, local_date=d.isoformat())
             await db.administrations.insert_one(occ)
-            t = await create_task(member, {"title": f"Give {ins['product']} {ins['dose']}{ins['unit']} {ins['route']}", "horse_ids": [ins["horse_id"]],
-                                           "due_at": due, "kind": "administration", "priority": "high", "occurrence_key": f"adm:{key}",
-                                           "link": {"administration_id": occ["id"]}}, {"instruction_id": ins_id})
-            await db.administrations.update_one({"id": occ["id"]}, {"$set": {"task_id": t["id"]}})
+            if tasks_enabled():
+                t = await create_task(member, {"title": f"Give {ins['product']} {ins['dose']}{ins['unit']} {ins['route']}", "horse_ids": [ins["horse_id"]],
+                                               "due_at": due, "kind": "administration", "priority": "high", "occurrence_key": f"adm:{key}",
+                                               "link": {"administration_id": occ["id"]}}, {"instruction_id": ins_id})
+                await db.administrations.update_one({"id": occ["id"]}, {"$set": {"task_id": t["id"]}})
+            else:
+                await schedule_dose_alerts(occ)
             n += 1
         d += timedelta(days=1)
     await audit(member["user_id"], "treatment.activate", "treatment_instruction", ins_id, {"occurrences": n})
     return {**ins, "occurrences_created": n}
+
+
+async def schedule_dose_alerts(occ: dict):
+    """Medication alerts tied to the scheduled dose itself (no staff task involved)."""
+    cfg = await notify_cfg()
+    due = parse_dt(occ["due_at"])
+    for m in cfg["reminder_minutes"]:
+        at = due - timedelta(minutes=m)
+        if at > now_dt():
+            await schedule_job("dose_due", at.isoformat(), {"administration_id": occ["id"], "minutes": m}, f"dose:{occ['id']}:{m}")
+    await schedule_job("dose_unrecorded", (due + timedelta(minutes=cfg["overdue_escalation_minutes"])).isoformat(),
+                       {"administration_id": occ["id"]}, f"dosemiss:{occ['id']}")
+
+
+async def _dose_due(p):
+    a = await db.administrations.find_one({"id": p["administration_id"]}, {"_id": 0})
+    if not a or a["status"] != "due":
+        return
+    mgr = await barn_manager_for([a["horse_id"]])
+    h = await db.horses.find_one({"id": a["horse_id"]}, {"_id": 0, "name": 1}) or {}
+    await notify(mgr, f"Medication due in {p['minutes']} min", f"{h.get('name', '?')}: {a['product']} {a['planned_dose']}{a['unit']} {a['route']} at {local_fmt(a['due_at'])[-5:]}",
+                 f"/treatments?horse={a['horse_id']}", urgent=True, dedupe_key=f"dose:{a['id']}:{p['minutes']}", kind="medication")
+
+
+async def _dose_unrecorded(p):
+    a = await db.administrations.find_one({"id": p["administration_id"]}, {"_id": 0})
+    if not a or a["status"] != "due":
+        return
+    h = await db.horses.find_one({"id": a["horse_id"]}, {"_id": 0, "name": 1}) or {}
+    who = {await barn_manager_for([a["horse_id"]])} | {u["user_id"] for u in await find_all("users", {"role": "trainer", "active": True}, proj={"_id": 0, "user_id": 1})}
+    for u in who - {None}:
+        await notify(u, "Medication not recorded", f"{h.get('name', '?')}: {a['product']} was due {local_fmt(a['due_at'])} — no administration recorded",
+                     f"/treatments?horse={a['horse_id']}", urgent=True, dedupe_key=f"dosemiss:{a['id']}:{u}", kind="medication")
+
+
+JOB_HANDLERS.update({"dose_due": _dose_due, "dose_unrecorded": _dose_unrecorded})
 
 
 async def stop_course(member, ins_id, reason):

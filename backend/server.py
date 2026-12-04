@@ -93,6 +93,13 @@ async def startup():
     from seed import seed
     with suppress(Exception):
         await seed()
+    with suppress(Exception):
+        from core import tasks_enabled, now_iso, find_all
+        if not tasks_enabled():
+            from treatments import schedule_dose_alerts
+            for a in await find_all("administrations", {"status": "due", "due_at": {"$gt": now_iso()}}, limit=2000):
+                await schedule_dose_alerts(a)
+
 
 
 @app.on_event("shutdown")

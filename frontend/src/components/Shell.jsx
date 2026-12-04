@@ -17,18 +17,18 @@ export const Logo = ({ small }) => (
 
 const TABS = [
   { to: "/", label: "Chats", icon: MessageCircle, match: (p) => p === "/" || p.startsWith("/chat") },
-  { to: "/tasks", label: "Tasks", icon: ListChecks },
+  { to: "/tasks", label: "Tasks", icon: ListChecks, feature: "tasks" },
   { to: "/dailies", label: "Dailies", icon: NotebookPen },
   { to: "/horses", label: "Horses", icon: Search },
   { to: "/you", label: "You", icon: CircleUserRound },
 ];
 
-export function BottomNav() {
+export function BottomNav({ features = {} }) {
   const { pathname } = useLocation();
   return (
     <nav className="no-print fixed bottom-3 inset-x-0 z-40 flex justify-center px-3" aria-label="Main" data-testid="bottom-nav">
       <div className="w-full max-w-[480px] rounded-full bg-white/95 backdrop-blur-xl border border-[#e5e7eb] shadow-[0_8px_30px_rgba(0,0,0,0.10)] px-2 py-1.5 flex justify-between">
-        {TABS.map((t) => {
+        {TABS.filter((t) => !t.feature || features[t.feature]).map((t) => {
           const active = t.match ? t.match(pathname) : pathname.startsWith(t.to);
           const Icon = t.icon;
           return (

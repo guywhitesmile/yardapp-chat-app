@@ -198,7 +198,11 @@ async def push_test(member: dict = Depends(active_member)):
 
 @router.get("/notifications")
 async def inbox(member: dict = Depends(active_member)):
-    items = await find_all("notifications", {"user_id": member["user_id"]}, sort=[("created_at", -1)], limit=100)
+    q = {"user_id": member["user_id"]}
+    from core import tasks_enabled
+    if not tasks_enabled():
+        q["task_id"] = None
+    items = await find_all("notifications", q, sort=[("created_at", -1)], limit=100)
     ids = [i["id"] for i in items]
     atts = await find_all("notification_attempts", {"notification_id": {"$in": ids}}, proj={"_id": 0, "notification_id": 1, "status": 1})
     by = {}

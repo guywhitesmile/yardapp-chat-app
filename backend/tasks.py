@@ -7,10 +7,15 @@ from pymongo.errors import DuplicateKeyError
 
 from core import (db, uid, now_iso, now_dt, parse_dt, TZ, find_all, active_member, has_perm, base_doc, audit,
                   record_event, update_versioned, local_fmt, local_date, today_local, users_by_id, horses_by_id, clean,
-                  allowed_horse_ids)
+                  allowed_horse_ids, tasks_enabled)
 from notify import notify, schedule_job, cancel_jobs, notify_cfg, JOB_HANDLERS
 
-router = APIRouter(prefix="/api")
+def _feature_on():
+    if not tasks_enabled():
+        raise HTTPException(404, "Task management is not enabled")
+
+
+router = APIRouter(prefix="/api", dependencies=[Depends(_feature_on)])
 OPEN = ["proposed", "assigned", "acknowledged", "in_progress", "blocked"]
 TRANSITIONS = {
     "assign": (["proposed", "blocked"], "assigned"),
@@ -76,6 +81,8 @@ async def schedule_task_jobs(task: dict):
 
 
 async def _task_reminder(p):
+    if not tasks_enabled():
+        return
     t = await db.tasks.find_one({"id": p["task_id"]}, {"_id": 0})
     if not t or t["status"] not in OPEN or t.get("due_at") != p["due_at"]:
         return  # stale reminder never fires
@@ -84,6 +91,8 @@ async def _task_reminder(p):
 
 
 async def _task_overdue(p):
+    if not tasks_enabled():
+        return
     t = await db.tasks.find_one({"id": p["task_id"]}, {"_id": 0})
     if not t or t["status"] not in OPEN or t.get("due_at") != p["due_at"]:
         return
@@ -94,6 +103,8 @@ async def _task_overdue(p):
 
 
 async def _ack_timeout(p):
+    if not tasks_enabled():
+        return
     t = await db.tasks.find_one({"id": p["task_id"]}, {"_id": 0})
     if not t or t["status"] != "assigned" or t.get("assignee_id") != p["assignee_id"]:
         return
@@ -261,7 +272,7 @@ async def materialize_series(series: dict):
 
 
 async def _materialize_all(_p):
-    for s in await find_all("task_series", {"status": "active"}):
+    for s in (await find_all("task_series", {"status": "active"})) if tasks_enabled() else []:
         try:
             await materialize_series(s)
         except Exception as e:

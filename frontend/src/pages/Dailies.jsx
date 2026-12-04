@@ -103,7 +103,7 @@ function AccountsSection({ acc, reload }) {
       <CollapsibleContent className="px-4 pb-3">
         {acc.from_chats?.length > 0 && <div className="mt-2 mb-3 rounded-xl border-2 border-[#0a3b1e]/20 bg-[#f2f8f4] px-3 pt-2" data-testid="accounts-from-chats">
           <p className="text-sm font-bold text-[#0a3b1e]">Flagged from chats — to check ({acc.from_chats.length})</p>
-          <p className="text-[11px] text-[#6b7280]">Possible owner charges picked up in the chats. Nothing goes to Yardman until it is approved.</p>
+          <p className="text-[11px] text-[#6b7280]">Completed work reported in the chats that may be chargeable to an owner. Instructions are never billed. Nothing goes to Yardman until it is approved.</p>
           {acc.from_chats.map((c) => <ChargeRow key={c.id} c={c} reload={reload} rights={mine} />)}</div>}
         <p className="text-xs font-bold uppercase text-[#6b7280] mt-2">Charges for this day</p>
         {acc.rows.length ? acc.rows.map((c) => <ChargeRow key={c.id} c={c} reload={reload} rights={mine} />) : <p className="text-sm text-[#6b7280] py-2">No charges with this service date.</p>}

@@ -1,12 +1,12 @@
 from fastapi import APIRouter, Depends
 
 from core import (db, uid, now_iso, find_all, active_member, has_perm, day_bounds, horses_by_id, users_by_id, allowed_horse_ids,
-                  today_local, local_fmt)
+                  today_local, local_fmt, tasks_enabled)
 from accounts import decorate as dec_charges, totals, OUTSTANDING
 
 router = APIRouter(prefix="/api")
 CATEGORIES = ["instructions", "treatments", "temperatures", "weights", "vet", "observations", "movements", "services", "racing_travel", "exceptions", "accounts"]
-LABELS = {"instructions": "Staff instructions & tasks", "treatments": "Treatments", "temperatures": "Temperatures", "weights": "Weights",
+LABELS = {"instructions": "Instructions & completed work", "treatments": "Treatments", "temperatures": "Temperatures", "weights": "Weights",
           "vet": "Veterinary", "observations": "Injuries & observations", "movements": "Arrivals, departures & movements", "services": "Clipping, farrier & chiropractor",
           "racing_travel": "Racing & travel", "exceptions": "Exceptions", "accounts": "Accounts"}
 
@@ -26,11 +26,14 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
         allowed = bh if allowed is None else allowed & bh
     hq = (lambda f: {f: {"$in": list(allowed)}}) if allowed is not None else (lambda f: {})
     cats = {c: [] for c in CATEGORIES}
-    tasks = await find_all("tasks", {"due_at": {"$gte": s, "$lt": e}, "kind": {"$ne": "administration"}, "personal": {"$ne": True}, **hq("horse_ids")}, sort=[("due_at", 1)])
+    tasks = (await find_all("tasks", {"due_at": {"$gte": s, "$lt": e}, "kind": {"$ne": "administration"}, "personal": {"$ne": True}, **hq("horse_ids")},
+                            sort=[("due_at", 1)])) if tasks_enabled() else []
+    instr = await find_all("plans", {"subtype": "instruction", "$or": [{"planned_for": {"$gte": s, "$lt": e}}, {"planned_for": None, "occurred_at": {"$gte": s, "$lt": e}}],
+                                     **hq("horse_ids")}, sort=[("planned_for", 1)])
     adms = await find_all("administrations", {"local_date": day, **hq("horse_id")}, sort=[("due_at", 1)])
     meas = await find_all("measurements", {"local_date": day, **hq("horse_id")}, sort=[("occurred_at", 1)])
     evs = await find_all("events", {"local_date": day, **hq("horse_ids")}, sort=[("occurred_at", 1)], limit=2000)
-    hids = {h for t in tasks for h in t.get("horse_ids", [])} | {a["horse_id"] for a in adms} | {m["horse_id"] for m in meas} | {h for x in evs for h in x.get("horse_ids", [])}
+    hids = {h for t in tasks for h in t.get("horse_ids", [])} | {h for p_ in instr for h in p_.get("horse_ids") or []} | {a["horse_id"] for a in adms} | {m["horse_id"] for m in meas} | {h for x in evs for h in x.get("horse_ids", [])}
     hs = await horses_by_id(hids)
     hn = lambda i: {"id": i, "name": hs.get(i, {}).get("name", "?")} if i else None
     us = await users_by_id({t.get("assignee_id") for t in tasks if t.get("assignee_id")})
@@ -43,6 +46,12 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
         if st in ("overdue", "blocked"):
             cats["exceptions"].append(row("task", f"{st.upper()}: {t['title']}", st, hn((t.get("horse_ids") or [None])[0]), t["due_at"], {"task_id": t["id"]},
                                           detail=t.get("blocked_reason", "")))
+    for p_ in instr:
+        names = ", ".join(hs.get(h, {}).get("name", "?") for h in p_.get("horse_ids") or [])
+        st = {"planned": "instruction", "reported_done": "reported done", "cancelled": "cancelled"}.get(p_["status"], p_["status"])
+        cats["instructions"].append(row("instruction", p_["text"], st, hn((p_.get("horse_ids") or [None])[0]), p_.get("planned_for") or p_["occurred_at"],
+                                        {"plan_id": p_["id"]}, planned=p_["status"] == "planned", updated_at=p_.get("updated_at") or p_["created_at"],
+                                        detail=(names + " · " if len(p_.get("horse_ids") or []) > 1 else "") + ("changed in chat" if p_.get("version", 1) > 1 else "from chat")))
     for a in adms:
         st = a["status"]
         if st == "due" and a["due_at"] < now:
@@ -66,9 +75,9 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
             if h["id"] not in have:
                 cats["temperatures"].append(row("missing", "No reading recorded", "missing", {"id": h["id"], "name": h["name"]}))
     em = {"vet_encounters": "vet", "vaccinations": "vet", "observations": "observations", "movement": "movements", "horse": "movements",
-          "service": "services", "racing": "racing_travel", "plans": "instructions"}
+          "service": "services", "racing": "racing_travel", "plans": "instructions", "activity": "instructions"}
     for x in evs:
-        if x["type"].startswith(("task.", "administration.", "measurement.", "treatment.")):
+        if x["type"].startswith(("task.", "administration.", "measurement.", "treatment.")) or (x["type"].startswith("plans.") and (x.get("ref") or {}).get("subtype") == "instruction"):
             if x["type"] == "treatment.instructed":
                 cats["treatments"].append(row("event", x["summary"], x["status"], hn((x["horse_ids"] or [None])[0]), x["occurred_at"], {"event_id": x["id"]},
                                               planned=True, updated_at=x["updated_at"]))
@@ -106,7 +115,7 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
     snaps = await find_all("diary_reviews", {"date": day}, sort=[("reviewed_at", -1)], limit=20, proj={"_id": 0, "items": 0})
     return {"date": day, "categories": [{"key": k, "label": LABELS[k], "rows": cats[k]} for k in order if k in cats and k not in hidden],
             "accounts": acc if "accounts" not in hidden else None, "last_review": last, "reviews": snaps, "labels": LABELS, "prefs": prefs,
-            "personal": await find_all("tasks", {"personal": True, "requester_id": member["user_id"], "due_at": {"$gte": s, "$lt": e}})}
+            "personal": (await find_all("tasks", {"personal": True, "requester_id": member["user_id"], "due_at": {"$gte": s, "$lt": e}})) if tasks_enabled() else []}
 
 
 @router.post("/dailies/review")

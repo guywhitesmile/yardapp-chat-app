@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from pydantic import BaseModel
 
 from core import (db, uid, now_iso, find_all, active_member, require_perm, has_perm, base_doc, audit, record_event,
-                  update_versioned, horse_scope, horses_by_id, users_by_id, clean, sha256, _norm, today_local, local_date)
+                  update_versioned, horse_scope, horses_by_id, users_by_id, clean, sha256, _norm, today_local, local_date, tasks_enabled)
 
 router = APIRouter(prefix="/api")
 YM_ID = re.compile(r"^YM\d{4,8}$")
@@ -55,7 +55,9 @@ async def horse_detail(hid: str, type: str = "", frm: str = "", to: str = "", me
     us = await users_by_id({e["created_by"] for e in h["timeline"]})
     for e in h["timeline"]:
         e["actor_name"] = us.get(e["created_by"], {}).get("name")
-    h["instructions"] = await find_all("tasks", {"horse_ids": hid, "status": {"$in": ["proposed", "assigned", "acknowledged", "in_progress", "blocked"]}}, sort=[("due_at", 1)])
+    h["instructions"] = (await find_all("tasks", {"horse_ids": hid, "status": {"$in": ["proposed", "assigned", "acknowledged", "in_progress", "blocked"]}}, sort=[("due_at", 1)])
+                          if tasks_enabled() else [])
+    h["yard_instructions"] = await find_all("plans", {"horse_ids": hid, "subtype": "instruction", "status": "planned"}, sort=[("planned_for", 1)])
     h["treatments"] = await find_all("treatment_instructions", {"horse_id": hid}, sort=[("created_at", -1)])
     h["administrations"] = await find_all("administrations", {"horse_id": hid}, sort=[("due_at", -1)], limit=60)
     h["measurements"] = await find_all("measurements", {"horse_id": hid}, sort=[("occurred_at", 1)], limit=200)

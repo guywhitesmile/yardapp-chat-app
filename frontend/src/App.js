@@ -81,7 +81,7 @@ function Signed() {
         <Routes>
           <Route path="/" element={<Chats />} />
           <Route path="/chat/:id" element={<ChatThread />} />
-          <Route path="/tasks" element={<Tasks />} />
+          <Route path="/tasks" element={me.features?.tasks ? <Tasks /> : <Navigate to="/" replace />} />
           <Route path="/dailies" element={<Dailies />} />
           <Route path="/horses" element={<Horses />} />
           <Route path="/horses/:id" element={<HorseDetail />} />
@@ -97,7 +97,7 @@ function Signed() {
           <Route path="/imports" element={<Imports />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-        {!loc.pathname.startsWith("/chat/") && <BottomNav />}
+        {!loc.pathname.startsWith("/chat/") && <BottomNav features={me.features} />}
       </div>
     </MeCtx.Provider>
   );

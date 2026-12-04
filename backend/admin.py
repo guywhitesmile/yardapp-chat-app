@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core import (db, now_iso, find_all, current_member, require_perm, has_perm, audit, ROLES, RANK, ROLE_LABELS, IN_ENV, effective_role,
-                  get_config, set_config, PERMS, uid)
+                  get_config, set_config, PERMS, uid, tasks_enabled)
 from notify import DEFAULT_NOTIFY
 from accounts import DEFAULT_RIGHTS
 
@@ -13,6 +13,7 @@ router = APIRouter(prefix="/api")
 async def me(member: dict = Depends(current_member)):
     perms = [p for p in PERMS if has_perm(member, p)] if member["role"] != "pending" else []
     return {**member, "role_label": ROLE_LABELS[member["role"]], "perms": perms, "demo_environment": True,
+            "features": {"tasks": tasks_enabled()},
             "view_as_roles": [{"role": r, "label": ROLE_LABELS[r]} for r in ROLES if r != "pending"] if member.get("preview_auto") else []}
 
 
