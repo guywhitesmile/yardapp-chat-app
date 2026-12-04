@@ -91,7 +91,7 @@ class TestChat:
         track("attachments", aid)
         u = api("trainer").get(f"/api/attachments/{aid}/url").json()["url"]
         assert api(None).get(u).status_code == 200
-        assert api(None).get(re.sub(r"sig=\w", "sig=0", u)).status_code == 403
+        assert api(None).get(re.sub(r"sig=(\w)", lambda m: "sig=" + ("1" if m.group(1) == "0" else "0"), u)).status_code == 403  # always a real change
         assert api(None).get(re.sub(r"exp=\d+", "exp=1000", u)).status_code == 403
 
 

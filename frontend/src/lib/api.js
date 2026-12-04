@@ -6,11 +6,21 @@ let tokenGetter = async () => null;
 export const setTokenGetter = (fn) => { tokenGetter = fn; };
 
 export const api = axios.create({ baseURL: `${BACKEND}/api`, timeout: 90000 });
+export const viewingReplay = () => sessionStorage.getItem("ya_view_env") === "replay";
+export const setReplayView = (on) => { if (on) sessionStorage.setItem("ya_view_env", "replay"); else sessionStorage.removeItem("ya_view_env"); window.location.assign(on ? "/" : "/replay"); };
 api.interceptors.request.use(async (cfg) => {
   const t = await tokenGetter();
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
+  if (viewingReplay()) cfg.headers["X-Yard-Env"] = "replay";
   return cfg;
 });
+export async function download(path, name) {
+  const r = await api.get(path, { responseType: "blob" });
+  const url = URL.createObjectURL(r.data);
+  const a = Object.assign(document.createElement("a"), { href: url, download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 api.interceptors.response.use(undefined, async (e) => {
   const cfg = e.config;
   if (e.response?.status === 401 && cfg && !cfg._retried) {

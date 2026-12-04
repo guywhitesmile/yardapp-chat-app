@@ -139,6 +139,65 @@ class TestReplayDeterministic:
 class TestSecurityCheckpoint:
     def test_real_data_env_refuses_auto_login(self):
         assert requests.get(f"{BASE_URL}/api/me", headers={"X-Yard-Env": "replay"}, timeout=20).status_code == 401
+        assert requests.get(f"{BASE_URL}/api/preview-login", headers={"X-Yard-Env": "replay"}, timeout=20).json()["enabled"] is False
+
+    def test_replay_view_is_read_only(self):
+        r = requests.post(f"{BASE_URL}/api/channels/x/messages", json={"text": "hi"}, headers={"X-Yard-Env": "replay"}, timeout=20)
+        assert r.status_code == 403 and "read-only" in r.text
+
+    def test_preview_auto_login_locked_out_once_real_data_exists(self):
+        code = """
+import asyncio, os, sys, uuid
+sys.path.insert(0, '/app/backend')
+import replay
+from fastapi import HTTPException as H
+from core import CURRENT_ENV, db
+async def go():
+    replay.use_replay()
+    assert db.name.endswith('_autotest_replay'), db.name
+    iid = 'TEST_imp_' + uuid.uuid4().hex[:8]
+    await db.replay_imports.insert_one({'id': iid, 'sample': False, 'group': 'Work'})
+    try:
+        try:
+            await replay.admin({'preview_auto': True, 'user_id': 'x'})
+            print('NOT REFUSED')
+        except H as e:
+            print('refused', e.status_code)
+        print('real', (await replay.admin({'user_id': 'real'}))['user_id'])
+    finally:
+        await db.replay_imports.delete_one({'id': iid})
+asyncio.run(go())
+"""
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env={**os.environ, "DB_NAME": TEST_DB_NAME})
+        assert "refused 403" in out.stdout and "real real" in out.stdout, out.stdout + out.stderr
+
+    def test_heic_converted_copy_original_untouched(self):
+        import pillow_heif
+        from PIL import Image
+        from ai import heic_to_jpeg
+        pillow_heif.register_heif_opener()
+        buf = io.BytesIO()
+        Image.new("RGB", (3000, 2000), (180, 40, 40)).save(buf, "HEIF")
+        raw = buf.getvalue()
+        out = heic_to_jpeg(raw)
+        im = Image.open(io.BytesIO(out))
+        assert im.format == "JPEG" and max(im.size) == 2048 and buf.getvalue() == raw
+
+    def test_reference_spreadsheet_template_round_trip(self, api):
+        from replay import pack_from_xlsx
+        r = api("admin_demo").get("/api/admin/replay/reference/template")
+        assert r.status_code == 200 and r.content[:2] == b"PK"
+        p = pack_from_xlsx(r.content)
+        assert [h["name"] for h in p["horses"]][:2] == ["Kilmeadan Quest", "Helvick Dancer"] and p["horses"][0]["aliases"] == ["Quest"]
+        assert p["staff"][1]["grants"] == ["horses.read_all"] and p["approved_by"].startswith("FICTIONAL")
+        assert {o["share"] for o in p["horse_owners"]} == {"1", "0.5"} and p["charge_rules"][0]["office_signed_off"] is True
+        assert p["horse_owners"][0]["from"] == "2020-01-01"
+
+    def test_context_period_limits(self, api):
+        r = api("admin_demo").post("/api/admin/replay/runs", json={"start": "2026-10-24", "end": "2026-10-24", "stage": "day", "context_days": 9, "approved_cost_usd": 5})
+        assert r.status_code == 422 and "context" in r.text
+        e = api("admin_demo").post("/api/admin/replay/estimate", json={"start": "2026-10-24", "end": "2026-10-24", "context_days": 2})
+        assert e.status_code == 200 and e.json()["context_start"] == "2026-10-22"
 
     def test_sign_off_rules(self, api):
         r = requests.get(f"{BASE_URL}/api/admin/security/checkpoint", headers=AUTO, timeout=20)
@@ -165,12 +224,15 @@ class TestSecurityCheckpoint:
         DB.attachments.delete_one({"id": aid})
 
     def test_confidential_group_never_reaches_ai(self):
-        import asyncio
-        from core import CURRENT_ENV
-        from invoices import route_chat_documents
-        CURRENT_ENV.set("main")  # test process: DB_NAME already points at the autotest database
         ch = DB.channels.find_one({"confidential": True})
-        assert asyncio.run(route_chat_documents({"id": "TEST_m", "channel_id": ch["id"], "attachment_ids": ["x"], "author_id": "u"})) == []
+        code = f"""
+import asyncio, sys
+sys.path.insert(0, '/app/backend')
+from invoices import route_chat_documents
+print('routed', asyncio.run(route_chat_documents({{'id': 'TEST_m', 'channel_id': '{ch["id"]}', 'attachment_ids': ['x'], 'author_id': 'u'}})))
+"""
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, env={**os.environ, "DB_NAME": TEST_DB_NAME})
+        assert "routed []" in out.stdout, out.stdout + out.stderr
         conf_msgs = [m["id"] for m in DB.messages.find({"channel_id": ch["id"]}, {"id": 1})]
         assert DB.ai_usage.count_documents({"message_id": {"$in": conf_msgs}}) == 0
 

@@ -93,6 +93,9 @@ async def request_context(request: Request, call_next):
         if env not in ENVS or not env_switch_allowed():
             return JSONResponse({"detail": "Environment selection is not available here"}, status_code=403)
         CURRENT_ENV.set(env)
+        # viewing replayed history is read-only apart from the replay controls and Ask YardApp
+        if env == "replay" and request.method not in ("GET", "HEAD") and not request.url.path.startswith(("/api/admin/replay", "/api/ask", "/api/admin/security")):
+            return JSONResponse({"detail": "Replay data is read-only"}, status_code=403)
     resp = await call_next(request)
     resp.headers["X-Request-ID"] = rid
     resp.headers["X-Content-Type-Options"] = "nosniff"

@@ -52,8 +52,10 @@ def _restore_check(raw: bytes, src: str) -> dict:
     with tempfile.NamedTemporaryFile(suffix=".gz") as f:
         f.write(raw)
         f.flush()
-        subprocess.run(["mongorestore", f"--uri={os.environ['MONGO_URL']}", f"--archive={f.name}", "--gzip", f"--nsFrom={src}.*", f"--nsTo={tgt}.*",
-                        "--drop", "--bypassDocumentValidation"], check=True, capture_output=True, timeout=600)
+        r = subprocess.run(["mongorestore", f"--uri={os.environ['MONGO_URL']}", f"--archive={f.name}", "--gzip", f"--nsFrom={src}.*", f"--nsTo={tgt}.*",
+                            "--drop", "--bypassDocumentValidation"], capture_output=True, text=True, timeout=600)
+        if r.returncode:
+            raise RuntimeError("mongorestore failed: " + (r.stderr or "")[-400:])
     return {c: _sync[tgt][c].count_documents({}) for c in _sync[tgt].list_collection_names()}
 
 
@@ -73,6 +75,7 @@ async def automated_checks() -> list[dict]:
     m = _main()
     rep = _sync[ENVS["replay"]]
     last_b = m.backups.find_one({"env": "replay"}, {"_id": 0}, sort=[("at", -1)])
+    last_cron = m.cron_runs.find_one({"kind": "backup", "run_id": {"$not": {"$regex": "^TEST_"}}}, {"_id": 0}, sort=[("at", -1)])
     last_r = m.restore_tests.find_one({}, {"_id": 0}, sort=[("at", -1)])
     conf = [c["id"] for c in rep.channels.find({"confidential": True}, {"id": 1})]
     conf_msgs = [x["id"] for x in rep.messages.find({"channel_id": {"$in": conf}}, {"id": 1}).limit(50000)]
@@ -86,6 +89,8 @@ async def automated_checks() -> list[dict]:
          "detail": f"Knockeen Accidents flagged confidential in the replay database; AI calls on its messages: {leaked}" if conf else "Load the reference pack first (creates the groups)"},
         {"key": "signed_attachments", "ok": True, "detail": "Files are served only through expiring signed links after a group-membership check (tested)"},
         {"key": "backup_recent", "ok": bool(last_b), "detail": f"Last replay-database backup: {last_b['at'][:16] if last_b else 'none yet'}"},
+        {"key": "scheduled_backup", "ok": bool(last_cron and last_cron["status"] == "done"),
+         "detail": f"Last scheduled backup (03:15 nightly): {last_cron['at'][:16] + ' ' + last_cron['status'] if last_cron else 'not run yet'}"},
         {"key": "restore_tested", "ok": bool(last_r and last_r["passed"]), "detail": f"Last restore test: {(last_r or {}).get('at', 'none yet')[:16]} {'passed' if (last_r or {}).get('passed') else ''}"},
         {"key": "exports_exclude_data", "ok": all(p in gi for p in ("test_reports/replay_", "backups/")),
          "detail": "Replay reports and backups are excluded from Git; the audit ZIP excludes data, .env files and credentials"},
@@ -132,11 +137,15 @@ async def _scheduled(run_id: str):
         for env in ("replay", "main"):
             b = await backup(env, "schedule")
             if env == "replay":
-                await restore_test(b["id"], "schedule")
+                try:
+                    await restore_test(b["id"], "schedule")
+                except Exception as e:  # one retry; a second failure is recorded and shown on the checkpoint
+                    log.warning("restore test retry after: %s", e)
+                    await restore_test(b["id"], "schedule")
         _main().cron_runs.update_one({"run_id": run_id}, {"$set": {"status": "done", "finished_at": real_now_iso()}})
     except Exception as e:
         log.error("scheduled backup failed: %s", e)
-        _main().cron_runs.update_one({"run_id": run_id}, {"$set": {"status": "failed", "error": str(e)[:200]}})
+        _main().cron_runs.update_one({"run_id": run_id}, {"$set": {"status": "failed", "error": str(e)[-500:]}})
 
 
 @router.post("/cron/backup")

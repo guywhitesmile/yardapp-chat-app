@@ -159,6 +159,19 @@ def escalation_reason(data: dict, images: list, text: str = "", named: list | No
 QUICK_SKIP = re.compile(r"^(ok|okay|thanks|thank you|grand|great|cheers|yes|no|👍|lol|nice|sound)[.! ]*$", re.I)
 
 
+def heic_to_jpeg(raw: bytes) -> bytes:
+    """iPhone HEIC -> JPEG copy for the vision model only; the stored original is never changed."""
+    import io
+    import pillow_heif
+    from PIL import Image, ImageOps
+    pillow_heif.register_heif_opener()
+    im = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+    im.thumbnail((2048, 2048))
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
 async def process_message(member: dict, msg: dict, force: bool = False, job_id: str | None = None):
     text = (msg.get("transcript") or msg.get("text") or "").strip()
     images = []
@@ -166,6 +179,12 @@ async def process_message(member: dict, msg: dict, force: bool = False, job_id: 
         a = await db.attachments.find_one({"id": aid}, {"_id": 0})
         if a and a["mime"] in ("image/jpeg", "image/png", "image/webp") and a["size"] < 5_000_000:
             images.append({"id": aid, "b64": base64.b64encode(await get_bytes(a["path"])).decode()})
+        elif a and (a["mime"] in ("image/heic", "image/heif") or (a.get("filename") or "").lower().endswith((".heic", ".heif"))) and a["size"] < 25_000_000:
+            try:
+                images.append({"id": aid, "b64": base64.b64encode(heic_to_jpeg(await get_bytes(a["path"]))).decode()})
+            except Exception as e:
+                log.warning("HEIC conversion failed for %s: %s", aid, e)
+                await db.attachments.update_one({"id": aid}, {"$set": {"processing_note": "HEIC photo preserved; conversion for reading failed"}})
     if not text and not images:
         return
     if not images and QUICK_SKIP.match(text) and not msg.get("reply_to"):

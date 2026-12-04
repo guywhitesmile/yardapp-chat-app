@@ -4,7 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { Show, SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
-import { api, setTokenGetter, outbox, clearAppData } from "@/lib/api";
+import { api, setTokenGetter, outbox, clearAppData, viewingReplay, setReplayView } from "@/lib/api";
 import { BottomNav, Logo, Spinner, Btn } from "@/components/Shell";
 import Chats from "@/pages/Chats";
 import ChatThread from "@/pages/ChatThread";
@@ -36,6 +36,7 @@ function AuthPage({ children }) {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-8 p-4 bg-white">
       <Logo />
+      {viewingReplay() && <p className="text-sm text-[#B45309] max-w-sm text-center" data-testid="replay-view-signin-note">Historical replay data needs a real sign-in. <button className="underline" onClick={() => setReplayView(false)}>Leave replay view</button></p>}
       {children}
       <p className="text-xs text-[#6b7280] max-w-sm text-center">Invite-only. New accounts wait for administrator approval. Synthetic demonstration environment.</p>
     </div>
@@ -77,12 +78,15 @@ function Signed() {
     const nid = new URLSearchParams(loc.search).get("nid");
     if (nid && me) api.post(`/notifications/${nid}/opened`).catch(() => {});
   }, [loc.search, me]);
-  if (err && !me) return <AuthPage><p className="text-sm text-[#991b1b]" role="alert" data-testid="me-error">{err}</p></AuthPage>;
+  if (err && !me) return <AuthPage><p className="text-sm text-[#991b1b]" role="alert" data-testid="me-error">{err}</p>{viewingReplay() && <Btn variant="ghost" onClick={() => setReplayView(false)} data-testid="replay-view-exit-error">Leave replay view</Btn>}</AuthPage>;
   if (!me) return <Spinner label="Opening YardApp" />;
   if (me.role === "pending") return <Pending me={me} />;
   return (
     <MeCtx.Provider value={me}>
       <div className="min-h-screen bg-white">
+        {viewingReplay() && <div className="sticky top-0 z-50 bg-[#B45309] text-white text-xs px-4 py-2 flex items-center justify-between gap-2" data-testid="replay-view-banner">
+          <span>Viewing historical replay data (read-only). Nothing here is live.</span>
+          <button className="underline font-semibold" onClick={() => setReplayView(false)} data-testid="replay-view-exit">Exit</button></div>}
         <Routes>
           <Route path="/" element={<Chats />} />
           <Route path="/chat/:id" element={<ChatThread />} />
