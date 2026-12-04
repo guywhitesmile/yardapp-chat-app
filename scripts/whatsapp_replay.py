@@ -125,7 +125,9 @@ def score(results, labels):
 
 async def cleanup(batch):
     mids = [m["id"] async for m in db.messages.find({"replay_batch": batch}, {"id": 1})]
-    q = {"$or": [{"replay_batch": batch}, {"source.message_id": {"$in": mids}}, {"completion_source.message_id": {"$in": mids}}]}
+    srs = [r["id"] async for r in db.service_requests.find({"source.message_id": {"$in": mids}}, {"id": 1})]
+    q = {"$or": [{"replay_batch": batch}, {"source.message_id": {"$in": mids}}, {"completion_source.message_id": {"$in": mids}},
+                 {"source.service_request_id": {"$in": srs}}, {"ref.id": {"$in": srs}}]}
     n = {c: (await db[c].delete_many(q)).deleted_count for c in ("plans", "events", "charge_candidates", "service_requests", "measurements",
                                                                   "observations", "treatment_instructions", "requests", "proposals")}
     n["messages"] = (await db.messages.delete_many({"replay_batch": batch})).deleted_count

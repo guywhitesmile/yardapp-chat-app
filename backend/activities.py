@@ -20,7 +20,7 @@ MEDICAL = ("vet", "treatments")
 
 
 def category_for(it: dict) -> str:
-    if it.get("category") in CATS:
+    if it.get("category") in CATS and not re.search(KEYWORDS[0][1], f"{it.get('title') or ''} {it.get('notes') or ''}".lower()):
         return it["category"]
     if it.get("service"):
         return {"clipping": "clipping", "farrier": "farriery", "chiropractor": "vet"}.get(it["service"], "general")
@@ -103,7 +103,7 @@ async def change_activity(member, aid: str, action: str, it: dict, source: dict)
     elif action == "complete":
         occ = local_to_utc(it["occurred_local"]) if it.get("occurred_local") and len(it["occurred_local"]) > 10 else now_iso()
         ch.update({"status": "reported_completed", "completed_at": occ, "needs_verification": a.get("category") in MEDICAL,
-                   "completion_source": source, "day_keys": _day_keys(*(a.get("day_keys") or []), local_date(occ))})
+                   "completion_source": {**source, "author_id": member["user_id"], "at": source.get("at") or now_iso()}, "day_keys": _day_keys(*(a.get("day_keys") or []), local_date(occ))})
         summary = f"Reported done: {a['text']}" + (f" — {it.get('title')}" if it.get("title") and it["title"] != a["text"] else "")
     await db.plans.update_one({"id": aid}, {"$set": ch, "$inc": {"version": 1},
                                             "$push": {"history": {"at": now_iso(), "by": member["user_id"], "status": ch.get("status"),

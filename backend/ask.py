@@ -1,10 +1,10 @@
 import re
-from datetime import date as Date
+from datetime import date as Date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core import (db, now_iso, find_all, active_member, has_perm, resolve_horse, horse_index, day_bounds, today_local,
+from core import (db, now_iso, now_dt, find_all, active_member, has_perm, resolve_horse, horse_index, day_bounds, today_local,
                   local_fmt, users_by_id, horses_by_id, audit, allowed_horse_ids, log, tasks_enabled)
 
 router = APIRouter(prefix="/api")
@@ -25,7 +25,8 @@ async def activity_lines(hid, day, records: list, open_only: bool = True) -> lis
     if day:
         f["day_keys"] = day
     elif open_only:
-        f["status"] = {"$in": list(PLANNED) + ["reported_completed"]}
+        since = (now_dt() - timedelta(days=14)).isoformat()
+        f["$or"] = [{"status": {"$in": list(PLANNED) + ["reported_completed"]}}, {"updated_at": {"$gte": since}}]
     acts = await find_all("plans", f, sort=[("created_at", -1)], limit=25)
     us = await users_by_id({(a.get("source") or {}).get("author_id") for a in acts} | {a.get("verified_by") for a in acts})
     ch = {c["id"]: c["name"] for c in await find_all("channels", {}, proj={"_id": 0, "id": 1, "name": 1})}
@@ -37,7 +38,8 @@ async def activity_lines(hid, day, records: list, open_only: bool = True) -> lis
     for a in acts:
         v = view(a, us)
         src = a.get("completion_source") or a.get("source") or {}
-        ev = f"source: {v['reported_by'] or 'unknown'} in {ch.get(src.get('channel_id'), 'chat')} at {local_fmt(src.get('at'))}" + (
+        who = us.get(src.get("author_id"), {}).get("name") or v["reported_by"]
+        ev = f"source: {who or 'unknown'} in {ch.get(src.get('channel_id'), 'chat')} at {local_fmt(src.get('at'))}" + (
             f" — “{src.get('text', '')[:90]}”" if src.get("text") else "")
         if a.get("verified_by"):
             ev += f"; verified by {us.get(a['verified_by'], {}).get('name', '?')}"

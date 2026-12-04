@@ -189,6 +189,9 @@ async def auto_handle(member, pid: str, msg: dict):
         if st == "auto":
             try:
                 ref = await commit_item(member, it, src)
+                if it["type"] == "service_completed" and ref.get("ids"):
+                    await db.charge_candidates.update_many({"source.service_request_id": {"$in": ref["ids"]}},
+                                                           {"$set": {"from_chat": True, "source.message_id": p["message_id"], "source.channel_id": p["channel_id"]}})
                 if it.get("billable") and it["type"] in COMPLETED_BILLABLE:
                     ref["charges"] = len(await flag_charges(member, it, pid, p, ref))
                 await db.proposals.update_one({"id": pid, "items.idx": it["idx"]}, {"$set": {"items.$.status": "auto_captured", "items.$.ref": ref}})
