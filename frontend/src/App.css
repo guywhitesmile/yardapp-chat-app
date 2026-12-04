@@ -41,7 +41,9 @@
   [data-testid="transcript-edit"], [data-testid="transcript-save"], [data-testid="thread-archive"], [data-testid="invoice-reviewed-btn"],
   [data-testid="invoice-upload-input"], [data-testid^="inv-line-candidate-"], [data-testid$="-save"], [data-testid$="-submit"], [data-testid="quick-temp-input"],
   [data-testid^="chats-"][data-testid$="-btn"], [data-testid="new-chat-create"], [data-testid="race-add-btn"], [data-testid="svc-request-btn"],
-  [data-testid="appt-book-btn"], [data-testid="export-create-btn"], [data-testid^="export-post-"], [data-testid^="ym-"], [data-testid="push-enable-btn"]):not([data-testid="replay-page"] *) {
+  [data-testid="appt-book-btn"], [data-testid="export-create-btn"], [data-testid^="export-post-"], [data-testid^="ym-"], [data-testid="push-enable-btn"],
+  [data-testid^="acc-approve-"], [data-testid^="acc-query-"], [data-testid^="msg-react-"], [data-testid^="chat-options-"], [data-testid="thread-options"],
+  [data-testid="chats-mark-read-item"], [data-testid="inbox-mark-all-read"], [data-testid="view-as-select"], [data-testid="push-test-btn"]):not([data-testid="replay-page"] *) {
   display: none !important;
 }
 

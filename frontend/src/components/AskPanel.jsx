@@ -75,7 +75,7 @@ export default function AskPanel({ q, setQ }) {
               {answer.records.map((r, i) => <Link key={i} to={r.link} className="text-sm text-[#146c36] font-medium flex items-center gap-1 hover:underline" data-testid={`ask-record-link-${i}`}><Link2 className="h-3.5 w-3.5" />{r.label}</Link>)}
             </div>
           )}
-          <p className="text-[11px] text-[#6b7280]">As of {fmtDT(answer.as_of)} · {answer.parser === "ai" ? "question understood by AI, facts from database" : answer.parser}. {answer.disclaimer}</p>
+          <p className="text-[11px] text-[#6b7280]" data-testid="ask-as-of">{answer.historical ? `Historical view · ${answer.date_basis}` : `As of ${fmtDT(answer.as_of)}`} · {answer.parser === "ai" ? "question understood by AI, facts from database" : answer.parser}. {answer.disclaimer}</p>
         </div>
       )}
       {results && (

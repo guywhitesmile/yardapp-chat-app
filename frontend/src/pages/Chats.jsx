@@ -109,7 +109,7 @@ export default function Chats() {
           <DropdownMenuContent align="start">
             <DropdownMenuItem onClick={() => setNewOpen(true)}>New group / message</DropdownMenuItem>
             <DropdownMenuItem onClick={() => setShowArchived(true)}>Archived chats</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => api.post("/notifications/read-all").then(reload)}>Mark notifications read</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => api.post("/notifications/read-all").then(reload)} data-testid="chats-mark-read-item">Mark notifications read</DropdownMenuItem>
             <DropdownMenuItem onClick={() => nav("/you")}>Modules & settings</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

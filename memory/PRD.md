@@ -167,3 +167,27 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - Transcription cost isn't logged.
   - All 9 fictional replay messages escalated to Opus.
 
+
+## 2026-12-04: Independent audit correction cycle (approved by the user; focused corrections only)
+- **User decisions:**
+  - Cross-group AI context: basic facts only, for horses the author may see.
+  - Batch decisions: save the rest and report the conflicts.
+  - Replay Ask "today": the date selected in the replay view, defaulting to the run's last day.
+  - Replay: pause on any message that still fails after retries.
+  - AI: quality first; advanced model by default (`ai_routing=advanced_only`). Cheaper models only if independent testing shows comparable accuracy.
+- **Implemented:**
+  - Shared financial summary (`backend/finance.py`) with no caps; mandatory versions, including batches.
+  - Audited duplicate resolution; financial object-level scope.
+  - AI confidentiality first; basic-facts-only cross-group context; staff list limited to group members; reply and attachment validation.
+  - Replay: strict sequential processing with pause-on-failure, a database run lock and a worker lease; idempotent restart.
+  - Historical Ask clock with a future-information filter; read-only view hides write controls.
+  - Budget reserved before every provider request; transcription duration and cost logged.
+  - Routing modes plus benchmark modes.
+  - Assessment export v2 covering every message.
+  - Security checkpoint: typed and executed checks, fingerprint invalidation, revalidation before real data; manual declaration of the yard's own GDPR decision.
+  - `dataset_class=anonymised_reviewed` imports, still gated by the checkpoint.
+- **Tests:** 215 passed, 25 skipped, 0 failed. New test file `tests/test_audit_corrections.py` (20 tests). Frontend iteration_10; its hidden-control gaps were fixed and re-checked by screenshot.
+- **Documents:** `memory/AUDIT_CORRECTION_REGISTER.md`, `memory/HISTORICAL_TEST_INSTRUCTIONS.md`.
+- **Package:** `audit_package/YardApp_Complete_Final_Audit_v2.zip`, sha256 da46dbad…7985.
+- **Next milestone:** independently assessed historical testing (six groups, about 61 messages, 29 checks) once the dataset is approved and the checkpoint is signed off with a real sign-in.
+

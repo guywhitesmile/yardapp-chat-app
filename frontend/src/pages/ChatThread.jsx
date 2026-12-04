@@ -48,7 +48,7 @@ function Bubble({ m, mine, reload, onReply, staff, me }) {
         <div className="flex items-center justify-end gap-2 mt-0.5 text-[11px] text-[#6b7280]">
           {!m.pending && <>
             <button onClick={() => onReply(m)} aria-label="Reply" data-testid={`msg-reply-${m.id}`}><Reply className="h-3.5 w-3.5" /></button>
-            <button onClick={() => api.post(`/messages/${m.id}/react`, { emoji: "👍" }).then(reload)} aria-label="Thumbs up"><ThumbsUp className="h-3.5 w-3.5" /></button>
+            <button onClick={() => api.post(`/messages/${m.id}/react`, { emoji: "👍" }).then(reload)} aria-label="Thumbs up" data-testid={`msg-react-${m.id}`}><ThumbsUp className="h-3.5 w-3.5" /></button>
             {!mine && me.features?.tasks && <button onClick={() => api.post(`/messages/${m.id}/ack`).then(reload)} className="underline" data-testid={`msg-ack-${m.id}`}>Ack</button>}
           </>}
           <span>{fmtDT(m.created_at).split(", ").pop()}</span>

@@ -29,7 +29,7 @@ function AccountsCard({ a, date }) {
     <Link to={`/dailies/accounts?date=${date}`} className="block rounded-[20px] bg-gradient-to-b from-[#F5F9F7] to-white px-4 pt-4 pb-3.5 mb-2.5 active:opacity-90" data-testid="dailies-accounts-card">
       <div className="flex items-center justify-between"><b className="text-[13px] text-[#0B3D2E] font-bold tracking-wide">ACCOUNTS{a.basis === "current" ? " · CURRENT" : ""}</b><ChevronRight className="h-[18px] w-[18px] text-[#C4C8CD]" /></div>
       {n === 0 ? <div className="text-[20px] font-bold mt-1.5" data-testid="dailies-accounts-known">No outstanding charges</div>
-        : allUnknown ? <div className="text-[24px] font-extrabold tracking-[-0.02em] mt-1.5 text-[#B45309]" data-testid="dailies-accounts-known">{n} to review<small className="text-[14px] text-[#6B7280] font-medium ml-1.5">amounts not known yet</small></div>
+        : allUnknown ? <div className="text-[24px] font-extrabold tracking-[-0.02em] mt-1.5 text-[#B45309]" data-testid="dailies-accounts-known">{n} to review<small className="text-[14px] text-[#6B7280] font-medium ml-1.5">amounts not known yet (all dates)</small></div>
         : <div className="text-[28px] font-extrabold tracking-[-0.02em] mt-1.5" data-testid="dailies-accounts-known">{e2(a.combined.known_value)}<small className="text-[14px] text-[#6B7280] font-medium ml-1.5">known, outstanding (all dates)</small></div>}
       {n > 0 && <p className="text-[13px] text-[#6B7280] mt-0.5" data-testid="dailies-accounts-breakdown">{parts.join("  ·  ")}</p>}
       {a.combined.unknown_count > 0 && !allUnknown && <p className="text-[13px] text-[#B45309] font-semibold mt-0.5" data-testid="dailies-accounts-unknown">+ {a.combined.unknown_count} without an amount yet — not in the total</p>}

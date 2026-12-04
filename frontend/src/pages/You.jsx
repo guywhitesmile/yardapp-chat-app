@@ -70,7 +70,7 @@ export default function You() {
         </div>
       </Section>
       <Section title="Notifications"><Push /></Section>
-      <Section title={`Inbox (${inbox.data?.unread || 0} unread)`} right={<button className="text-xs text-[#146c36]" onClick={() => api.post("/notifications/read-all").then(inbox.reload)}>Mark all read</button>}>
+      <Section title={`Inbox (${inbox.data?.unread || 0} unread)`} right={<button className="text-xs text-[#146c36]" onClick={() => api.post("/notifications/read-all").then(inbox.reload)} data-testid="inbox-mark-all-read">Mark all read</button>}>
         <div data-testid="notification-inbox">{(inbox.data?.items || []).slice(0, 25).map((n) => (
           <Link key={n.id} to={n.link} onClick={() => api.post(`/notifications/${n.id}/opened`)} className={`block py-2 border-b border-[#f1f1f1] ${n.read_at ? "" : "font-semibold"}`}>
             <p className="text-sm">{n.title} — {n.body}</p>
