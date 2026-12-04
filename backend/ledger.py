@@ -572,29 +572,17 @@ def _summary(rows: list) -> tuple[str, list]:
 
 
 async def accounts_summary(member: dict, date: str, with_rows: bool = False) -> dict:
-    from accounts import OUTSTANDING
-    q = {"$or": [{"service_date": date}, {"status": {"$in": OUTSTANDING}, "service_date": {"$lt": date}}]}
-    allowed = await allowed_horse_ids(member)
-    if allowed is not None:
-        q = {"$and": [q, {"horse_id": {"$in": list(allowed)}}]}
-    rows = await find_all("charge_candidates", q, limit=5000, proj={"_id": 0, "id": 1, "status": 1, "service_date": 1, "amount": 1, "dup_status": 1, "changed_after_approval": 1, "ready": 1})
-    out = [r for r in rows if r["status"] in OUTSTANDING]
-    held = [r for r in out if r["status"] == "queried" or r.get("dup_status") in ("possible_duplicate", "duplicate_after_merge", "already_in_yardman") or r.get("ready") is False]
-    hid = {r["id"] for r in held}
-    today = [r for r in out if r["service_date"] == date and r["id"] not in hid]
-    prev = [r for r in out if r["service_date"] < date and r["id"] not in hid]
-
-    def b(rs):
-        from decimal import Decimal
-        k = [r for r in rs if r.get("amount") is not None]
-        return {"count": len(rs), "known_value": str(sum((Decimal(str(r["amount"])) for r in k), Decimal("0")).quantize(Decimal("0.01"))),
-                "unknown_count": len(rs) - len(k)}
-    allb = b(today + prev + held)
-    res = {"today": b(today), "previous": b(prev), "held": b(held), "combined": allb,
-           "reviewed_today": len([r for r in rows if r["service_date"] == date and r["status"] not in OUTSTANDING]),
-           "yardman": "not connected — reconciliation unavailable"}
+    """Henry's view of the shared financial summary (finance.summary): the same records, classes and totals as Heather's Accounts."""
+    import finance
+    s = await finance.summary(member, date, keep_ids=with_rows)
+    sp = s["outstanding_split"]
+    res = {"today": sp["on_date"], "previous": sp["before_date"], "later": sp["after_date"], "held": sp["held"],
+           "combined": s["classes"]["outstanding"], "classes": s["classes"], "definitions": s["definitions"],
+           "basis": "Outstanding covers all dates: every outstanding charge you may see. 'Today' means the service date equals the selected date.",
+           "reviewed_today": (await finance.totals_for(member, {"service_date": date, "status": {"$nin": finance.OUTSTANDING}}))["count"],
+           "yardman": s["yardman"]}
     if with_rows:
-        res["ids"] = {"today": [r["id"] for r in today], "previous": [r["id"] for r in prev], "held": [r["id"] for r in held]}
+        res["ids"] = {"today": s["ids"]["on_date"], "previous": s["ids"]["before_date"], "later": s["ids"]["after_date"], "held": s["ids"]["held"]}
     return res
 
 
@@ -633,18 +621,17 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
 @router.get("/accounts/daily")
 async def accounts_daily(date: str, member: dict = Depends(require_perm("accounts.view"))):
     """Henry's simple view: the same charge records and the same bucket rules as the Dailies summary, so totals always agree."""
-    from accounts import decorate, OUTSTANDING
+    from accounts import decorate
+    import finance
     from datetime import timedelta
     s = await accounts_summary(member, date, with_rows=True)
     ids = s.pop("ids")
-    allowed = await allowed_horse_ids(member)
     from datetime import date as _d
     start = (_d.fromisoformat(date) - timedelta(days=6)).isoformat()
-    rq = {"status": {"$nin": OUTSTANDING}, "service_date": {"$gte": start, "$lte": date}}
-    if allowed is not None:
-        rq["horse_id"] = {"$in": list(allowed)}
+    rq = {"$and": [await finance.scope(member), {"status": {"$nin": finance.OUTSTANDING}, "service_date": {"$gte": start, "$lte": date}}]}
     reviewed = await find_all("charge_candidates", rq, sort=[("updated_at", -1)], limit=50)
-    rows = await decorate(member, await find_all("charge_candidates", {"id": {"$in": [i for v in ids.values() for i in v]}}, limit=5000))
+    want = [i for v in ids.values() for i in v]
+    rows = await decorate(member, await find_all("charge_candidates", {"id": {"$in": want}}, limit=len(want) or 1))
     by = {r["id"]: r for r in rows}
     return {"summary": s, **{k: [by[i] for i in v if i in by] for k, v in ids.items()}, "reviewed": await decorate(member, reviewed)}
 

@@ -4,7 +4,23 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { Show, SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
-import { api, setTokenGetter, outbox, clearAppData, viewingReplay, setReplayView } from "@/lib/api";
+import { api, setTokenGetter, outbox, clearAppData, viewingReplay, setReplayView, replayDate, setReplayDate } from "@/lib/api";
+
+if (viewingReplay()) document.documentElement.classList.add("ya-ro"); // read-only view: write controls hidden (the server refuses writes anyway)
+
+function ReplayBanner() {
+  const [d, setD] = useState(replayDate() || "");
+  const change = (v) => { setD(v); setReplayDate(v); };
+  return (
+    <div className="sticky top-0 z-50 bg-[#B45309] text-white text-xs px-4 py-2 flex flex-wrap items-center justify-between gap-2" data-testid="replay-view-banner">
+      <span>Viewing historical replay data (read-only). Nothing here is live.</span>
+      <label className="flex items-center gap-1">Historical date for Ask
+        <input type="date" value={d} onChange={(e) => change(e.target.value)} className="text-[#111] rounded px-1 py-0.5" data-testid="replay-date-input" />
+        {!d && <span className="opacity-80">(the run's last day)</span>}</label>
+      <button className="underline font-semibold" onClick={() => setReplayView(false)} data-testid="replay-view-exit">Exit</button>
+    </div>
+  );
+}
 import { BottomNav, Logo, Spinner, Btn } from "@/components/Shell";
 import Chats from "@/pages/Chats";
 import ChatThread from "@/pages/ChatThread";
@@ -84,9 +100,7 @@ function Signed() {
   return (
     <MeCtx.Provider value={me}>
       <div className="min-h-screen bg-white">
-        {viewingReplay() && <div className="sticky top-0 z-50 bg-[#B45309] text-white text-xs px-4 py-2 flex items-center justify-between gap-2" data-testid="replay-view-banner">
-          <span>Viewing historical replay data (read-only). Nothing here is live.</span>
-          <button className="underline font-semibold" onClick={() => setReplayView(false)} data-testid="replay-view-exit">Exit</button></div>}
+        {viewingReplay() && <ReplayBanner />}
         <Routes>
           <Route path="/" element={<Chats />} />
           <Route path="/chat/:id" element={<ChatThread />} />

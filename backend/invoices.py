@@ -91,8 +91,11 @@ async def process_invoice(inv_id: str):
     try:
         data, method = await extract(await get_bytes(inv["storage_path"]), inv["mime"], inv["filename"])
     except Exception as e:
+        from ai import BudgetExhausted
         log.error("invoice extraction failed: %s", e)
         await db.invoices.update_one({"id": inv_id}, {"$set": {"status": "extraction_failed", "error": str(e)[:200]}})
+        if isinstance(e, BudgetExhausted):
+            raise
         return
     flags = []
     if data.get("doc_type") == "not_invoice":

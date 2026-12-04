@@ -15,12 +15,31 @@ from storage import put_bytes, get_bytes
 router = APIRouter(prefix="/api")
 admin = require_perm("users.manage")
 MANUAL = {
-    "persistent_sign_in": "Real sign-in stays signed in on each person's phone (no repeated codes) — confirmed on a real device",
+    "persistent_sign_in": "Real sign-in and persistent sessions confirmed on each person's actual phone (iOS and Android), with no repeated codes",
     "attachment_review": "Attachment access review read and accepted (group membership + signed links)",
     "ai_context_review": "AI context and confidentiality review read and accepted",
-    "retention": "Retention and deletion procedure agreed (replay reset, backup expiry)",
+    "retention": "Retention and deletion procedure agreed (replay reset, backup expiry, undeletable stored files)",
     "ai_provider_terms": "External AI provider data-processing terms reviewed and accepted by the yard",
+    "gdpr_owner_decision": "The yard's own data-protection decision (lawful basis, processor agreements with Emergent and the AI providers) — "
+                           "made and recorded by the yard. YardApp does not accept this risk on the yard's behalf.",
 }
+CRITICAL_FILES = ("core.py", "server.py", "clerk_auth.py", "chat.py", "security.py", "ai.py", "activities.py", "replay.py", "finance.py", "accounts.py")
+CRITICAL_ENV = ("CLERK_SECRET_KEY", "REACT_APP_CLERK_PUBLISHABLE_KEY", "CLERK_PUBLISHABLE_KEY", "FILE_SIGNING_SECRET", "MONGO_URL", "DB_NAME",
+                "PREVIEW_AUTO_LOGIN_EMAIL", "ADMIN_EMAIL", "WEBHOOK_CRON_SECRET")
+FRESH_HOURS = 48
+
+
+def fingerprint() -> str:
+    """Hash of the security-relevant configuration (values hashed, never stored) and security-critical code. Any change
+    invalidates an earlier sign-off, so the checkpoint must be revalidated and signed again."""
+    import hashlib
+    h = hashlib.sha256()
+    for k in CRITICAL_ENV:
+        h.update(f"{k}={hashlib.sha256((os.environ.get(k) or '').encode()).hexdigest()}".encode())
+    here = os.path.dirname(os.path.abspath(__file__))
+    for f in CRITICAL_FILES:
+        h.update(open(os.path.join(here, f), "rb").read())
+    return h.hexdigest()
 _sync = MongoClient(os.environ["MONGO_URL"])
 
 
@@ -71,36 +90,112 @@ async def restore_test(backup_id: str, by: str) -> dict:
     return {k: v for k, v in rec.items() if k != "_id"}
 
 
+async def _executed_tests() -> list[dict]:
+    """Run now, every time the checkpoint is viewed or real data is about to be imported or processed."""
+    import time
+    import httpx
+    from chat import sign
+    out = []
+    base = "http://127.0.0.1:8001"
+    async with httpx.AsyncClient(timeout=15) as c:
+        try:
+            r = await c.get(f"{base}/api/admin/replay", headers={"X-Yard-Env": "replay"})
+            ok, d = r.status_code in (401, 403), f"replay admin API without a real sign-in returned HTTP {r.status_code} (expected 401/403)"
+        except Exception as e:
+            ok, d = False, f"could not run: {e}"
+        out.append({"key": "no_auto_login_real_env", "type": "executed_test", "ok": ok, "detail": d})
+        try:
+            exp = int(time.time()) + 300
+            bad = (await c.get(f"{base}/api/files/selftest?exp={exp}&sig={'0' * 64}")).status_code
+            old = (await c.get(f"{base}/api/files/selftest?exp={int(time.time()) - 5}&sig={sign('selftest', int(time.time()) - 5)}")).status_code
+            ok, d = bad in (401, 403) and old in (401, 403), f"tampered signature -> HTTP {bad}, expired link -> HTTP {old} (expected 401/403)"
+        except Exception as e:
+            ok, d = False, f"could not run: {e}"
+        out.append({"key": "signed_attachments", "type": "executed_test", "ok": ok, "detail": d})
+    out.append(await _confidential_selftest())
+    return out
+
+
+async def _confidential_selftest() -> dict:
+    """Feeds a synthetic message into the real interpretation path for the confidential group and checks that no AI request,
+    proposal or export text results. Runs against the replay database; leaves nothing behind."""
+    from ai import process_message
+    import replay
+    tok = CURRENT_ENV.set("autotest" if CURRENT_ENV.get() == "autotest" else "replay")
+    try:
+        ch = await db.channels.find_one({"confidential": True}, {"_id": 0, "id": 1})
+        if not ch:
+            return {"key": "confidential_group", "type": "executed_test", "ok": False, "detail": "Load the reference pack first (creates the groups)"}
+        mid = f"selftest-{uid()}"
+        await process_message({"user_id": "selftest", "name": "Self test", "role": "yard_staff"},
+                              {"id": mid, "channel_id": ch["id"], "text": "SELFTEST Copper Tide cut his leg, vet called, give bute", "created_at": real_now_iso(),
+                               "attachment_ids": []})
+        calls = await db.ai_usage.count_documents({"message_id": mid})
+        props = await db.proposals.count_documents({"message_id": mid})
+        await db.proposals.delete_many({"message_id": mid})
+        conf_ids = [m["id"] async for m in db.messages.find({"channel_id": ch["id"]}, {"id": 1})]
+        leaked = await db.ai_usage.count_documents({"message_id": {"$in": conf_ids}}) if conf_ids else 0
+        run = await db.replay_runs.find_one({}, {"_id": 0}, sort=[("created_at", -1)])
+        exp_leak = 0
+        if run:
+            exp_leak = sum(1 for r in await replay.export_records(run) if r["group"] == replay.CONFIDENTIAL and (r["text"] or r.get("transcript")))
+        ok = calls == 0 and props == 0 and leaked == 0 and exp_leak == 0
+        return {"key": "confidential_group", "type": "executed_test", "ok": ok,
+                "detail": f"synthetic confidential message: {calls} AI request(s), {props} proposal(s); stored confidential messages with AI usage: {leaked}; "
+                          f"confidential texts in the latest assessment export: {exp_leak} (all must be 0)"}
+    finally:
+        CURRENT_ENV.reset(tok)
+
+
+def _fresh(at: str | None) -> bool:
+    from datetime import datetime, timedelta, timezone
+    return bool(at) and datetime.fromisoformat(at) > datetime.now(timezone.utc) - timedelta(hours=FRESH_HOURS)
+
+
 async def automated_checks() -> list[dict]:
+    """type: configuration = settings are present; executed_test = run just now; evidence = a recorded result of a real run,
+    which must be recent. Nothing here is a hard-coded success."""
     m = _main()
-    rep = _sync[ENVS["replay"]]
     last_b = m.backups.find_one({"env": "replay"}, {"_id": 0}, sort=[("at", -1)])
     last_cron = m.cron_runs.find_one({"kind": "backup", "run_id": {"$not": {"$regex": "^TEST_"}}}, {"_id": 0}, sort=[("at", -1)])
     last_r = m.restore_tests.find_one({}, {"_id": 0}, sort=[("at", -1)])
-    conf = [c["id"] for c in rep.channels.find({"confidential": True}, {"id": 1})]
-    conf_msgs = [x["id"] for x in rep.messages.find({"channel_id": {"$in": conf}}, {"id": 1}).limit(50000)]
-    leaked = rep.ai_usage.count_documents({"message_id": {"$in": conf_msgs}}) if conf_msgs else 0
     gi = open("/app/.gitignore").read() if os.path.exists("/app/.gitignore") else ""
+    pk = os.environ.get("REACT_APP_CLERK_PUBLISHABLE_KEY") or os.environ.get("CLERK_PUBLISHABLE_KEY") or ""
     return [
-        {"key": "real_auth", "ok": bool(os.environ.get("CLERK_SECRET_KEY")), "detail": "Real sign-in (Emergent-managed Clerk) is configured"},
-        {"key": "no_auto_login_real_env", "ok": True, "detail": "Preview auto-login is refused for the replay (real-data) database — enforced in code and tested"},
-        {"key": "separate_replay_db", "ok": ENVS["replay"] != ENVS["main"] and ENVS["replay"].endswith("_replay"), "detail": f"Replay data lives only in {ENVS['replay']}"},
-        {"key": "confidential_group", "ok": bool(conf) and leaked == 0,
-         "detail": f"Knockeen Accidents flagged confidential in the replay database; AI calls on its messages: {leaked}" if conf else "Load the reference pack first (creates the groups)"},
-        {"key": "signed_attachments", "ok": True, "detail": "Files are served only through expiring signed links after a group-membership check (tested)"},
-        {"key": "backup_recent", "ok": bool(last_b), "detail": f"Last replay-database backup: {last_b['at'][:16] if last_b else 'none yet'}"},
-        {"key": "scheduled_backup", "ok": bool(last_cron and last_cron["status"] == "done"),
+        {"key": "real_auth", "type": "configuration", "ok": bool(os.environ.get("CLERK_SECRET_KEY")),
+         "detail": "Real sign-in (Emergent-managed Clerk) is configured" + (" — development instance (pk_test); persistent sessions on real phones are a manual check" if pk.startswith("pk_test") or not pk else "")},
+        {"key": "separate_replay_db", "type": "configuration", "ok": ENVS["replay"] != ENVS["main"] and ENVS["replay"].endswith("_replay"),
+         "detail": f"Replay data lives only in {ENVS['replay']}"},
+        *await _executed_tests(),
+        {"key": "backup_recent", "type": "evidence", "ok": bool(last_b) and _fresh(last_b["at"]),
+         "detail": f"Last replay-database backup: {last_b['at'][:16] if last_b else 'none yet'} (must be within {FRESH_HOURS} h)"},
+        {"key": "scheduled_backup", "type": "evidence", "ok": bool(last_cron and last_cron["status"] == "done" and _fresh(last_cron["at"])),
          "detail": f"Last scheduled backup (03:15 nightly): {last_cron['at'][:16] + ' ' + last_cron['status'] if last_cron else 'not run yet'}"},
-        {"key": "restore_tested", "ok": bool(last_r and last_r["passed"]), "detail": f"Last restore test: {(last_r or {}).get('at', 'none yet')[:16]} {'passed' if (last_r or {}).get('passed') else ''}"},
-        {"key": "exports_exclude_data", "ok": all(p in gi for p in ("test_reports/replay_", "backups/")),
-         "detail": "Replay reports and backups are excluded from Git; the audit ZIP excludes data, .env files and credentials"},
+        {"key": "restore_tested", "type": "evidence", "ok": bool(last_r and last_r["passed"] and _fresh(last_r.get("at"))),
+         "detail": f"Last restore test: {(last_r or {}).get('at', 'none yet')[:16]} {'passed' if (last_r or {}).get('passed') else ''}"},
+        {"key": "exports_exclude_data", "type": "configuration", "ok": all(p in gi for p in ("test_reports/replay_", "backups/")),
+         "detail": "Replay reports and backups are excluded from Git"},
     ]
+
+
+async def checkpoint_valid() -> dict:
+    """Signed off AND nothing security-relevant changed since (fingerprint) AND every automated check passes right now."""
+    cp = (_main().config.find_one({"key": "security_checkpoint"}, {"_id": 0}) or {}).get("value") or {"passed": False}
+    if not cp.get("passed"):
+        return {"passed": False, "reason": "not signed off"}
+    if cp.get("fingerprint") != fingerprint():
+        return {"passed": False, "reason": "security configuration or code changed since sign-off — revalidate and sign again", "signed": cp}
+    bad = [c["key"] for c in await automated_checks() if not c["ok"]]
+    if bad:
+        return {"passed": False, "reason": f"checks failing now: {', '.join(bad)}", "signed": cp}
+    return {**cp, "passed": True, "revalidated_at": real_now_iso()}
 
 
 @router.get("/admin/security/checkpoint")
 async def checkpoint_status(member: dict = Depends(admin)):
     cp = (_main().config.find_one({"key": "security_checkpoint"}, {"_id": 0}) or {}).get("value") or {"passed": False}
-    return {"automated": await automated_checks(), "manual": MANUAL, "status": cp, "can_sign_off_here": not member.get("preview_auto"),
+    valid = await checkpoint_valid()
+    return {"automated": await automated_checks(), "manual": MANUAL, "status": cp, "valid_now": valid, "can_sign_off_here": not member.get("preview_auto"),
             "backups": list(_main().backups.find({}, {"_id": 0, "path": 0}).sort("at", -1).limit(5)),
             "restore_tests": list(_main().restore_tests.find({}, {"_id": 0}).sort("at", -1).limit(5))}
 
@@ -113,7 +208,8 @@ async def sign_off(body: dict, member: dict = Depends(admin)):
     missing = [k for k in MANUAL if not (body.get("confirmations") or {}).get(k)]
     if bad or missing or not (body.get("name") or "").strip():
         raise HTTPException(422, {"failing_checks": bad, "unconfirmed": missing, "name_required": not body.get("name")})
-    val = {"passed": True, "signed_by": body["name"], "user_id": member["user_id"], "at": real_now_iso(), "confirmations": body["confirmations"]}
+    val = {"passed": True, "signed_by": body["name"], "user_id": member["user_id"], "at": real_now_iso(), "confirmations": body["confirmations"],
+           "fingerprint": fingerprint(), "checks_at_sign_off": await automated_checks()}
     _main().config.update_one({"key": "security_checkpoint"}, {"$set": {"key": "security_checkpoint", "value": val}}, upsert=True)
     await audit(member["user_id"], "security.checkpoint.sign_off", "config", "security_checkpoint", {"name": body["name"]})
     return val

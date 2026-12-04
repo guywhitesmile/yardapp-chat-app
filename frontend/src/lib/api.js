@@ -7,6 +7,8 @@ export const setTokenGetter = (fn) => { tokenGetter = fn; };
 
 export const api = axios.create({ baseURL: `${BACKEND}/api`, timeout: 90000 });
 export const viewingReplay = () => sessionStorage.getItem("ya_view_env") === "replay";
+export const replayDate = () => (viewingReplay() && sessionStorage.getItem("ya_replay_date")) || null;
+export const setReplayDate = (d) => { if (d) sessionStorage.setItem("ya_replay_date", d); else sessionStorage.removeItem("ya_replay_date"); };
 export const setReplayView = (on) => { if (on) sessionStorage.setItem("ya_view_env", "replay"); else sessionStorage.removeItem("ya_view_env"); window.location.assign(on ? "/" : "/replay"); };
 api.interceptors.request.use(async (cfg) => {
   const t = await tokenGetter();

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Sparkles, Mic, Square, AlertTriangle, Link2, WifiOff } from "lucide-react";
-import { api, errMsg, outbox, fmtDT } from "@/lib/api";
+import { api, errMsg, outbox, fmtDT, replayDate } from "@/lib/api";
 import { Btn, Spinner } from "@/components/Shell";
 
 export function useRecorder(onDone) {
@@ -36,7 +36,7 @@ export default function AskPanel({ q, setQ }) {
   const ask = async (question = q) => {
     setAsking(true); setErr(null);
     try {
-      const r = await api.post("/ask", { question, context: ctx });
+      const r = await api.post("/ask", { question, context: ctx, as_of: replayDate() || undefined });
       setAnswer(r.data);
       setCtx([...ctx, { q: question, intent: r.data.intent, horse: r.data.horse }].slice(-4));
     } catch (e) { setErr(errMsg(e)); } finally { setAsking(false); }

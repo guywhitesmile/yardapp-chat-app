@@ -8,13 +8,16 @@ import { useMe, can } from "@/App";
 
 function Queue() {
   const me = useMe();
-  const [status, setStatus] = useState("pending,needs_information,queried,deferred");
-  const { data, loading, reload } = useFetch(`/accounts/candidates?status=${status}`, [status]);
+  const [status, setStatus] = useState("cls=outstanding");
+  const { data, loading, reload } = useFetch(`/accounts/candidates?${status}`, [status]);
   const rights = useFetch("/accounts/rights");
-  const groups = [["pending,needs_information,queried,deferred", "Outstanding"], ["approved", "Approved"], ["exported,transfer_uncertain", "Exported"], ["reconciled", "Reconciled"], ["rejected", "Rejected"], ["reversal_required", "Reversal"]];
+  const groups = [["cls=outstanding", "Outstanding"], ["cls=approved", "Approved"], ["cls=transferred", "Transferred"], ["status=reconciled", "Reconciled"], ["cls=rejected", "Rejected"], ["status=reversal_required", "Reversal"]];
+  const t = data?.totals;
   return (<>
     <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{groups.map(([k, l]) => <Btn key={k} variant={status === k ? "primary" : "ghost"} onClick={() => setStatus(k)} data-testid={`acc-status-${l.toLowerCase()}`}>{l}</Btn>)}</div>
-    {data && <p className="px-4 pt-2 text-sm" data-testid="acc-totals">{data.totals.count} items · known {eur(data.totals.known_total)} · {data.totals.unknown_count} unknown amount(s)</p>}
+    {t && <p className="px-4 pt-2 text-sm" data-testid="acc-totals">{t.count} items, all dates · known {eur(t.known_value)} ({t.known_count}) · {t.unknown_count} without an amount (not valued)</p>}
+    {data?.page?.more && <p className="px-4 text-xs text-[#B45309]" data-testid="acc-page-note">Showing the first {data.page.shown} of {data.page.total}. The totals above cover all {data.page.total}.</p>}
+    <p className="px-4 text-xs text-[#991b1b]" data-testid="acc-yardman-note">{data?.yardman}</p>
     <Section title="">{loading && !data ? <Spinner /> : (data?.items || []).map((c) => <ChargeRow key={c.id} c={c} reload={reload} rights={rights.data?.mine || []} canManage={can(me, "accounts.manage")} />)}</Section>
   </>);
 }

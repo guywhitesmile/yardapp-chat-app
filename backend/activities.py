@@ -134,17 +134,37 @@ async def change_activity(member, aid: str, action: str, it: dict, source: dict)
     return a
 
 
-async def open_activities(channel_id: str, user_id: str, horse_ids: list | None = None, before: str | None = None) -> list:
-    """Open activities this message might follow up: same group, same author, or — across every non-confidential group — the horses it names."""
-    ors = [{"source.channel_id": channel_id}, {"created_by": user_id}]
-    if horse_ids:
-        conf = [c["id"] for c in await find_all("channels", {"confidential": True}, proj={"_id": 0, "id": 1})]
-        ors.append({"horse_ids": {"$in": horse_ids}, "source.channel_id": {"$nin": conf}})
-    q = {"subtype": "activity", "status": {"$in": list(PLANNED)}, "$or": ors}
+async def open_activities(channel_id: str, member: dict, horse_ids: list | None = None, before: str | None = None) -> list:
+    """Open activities a message might follow up. Full detail: this group, or this author's own activities. Other non-confidential
+    groups: BASIC FACTS ONLY (category, status, date, horse names), never message text or attachments, and only for named horses
+    the author may see. Confidential groups never contribute anything."""
+    from core import horses_by_id
+    conf = [c["id"] for c in await find_all("channels", {"confidential": True}, proj={"_id": 0, "id": 1})]
+    mine = {m["channel_id"] async for m in db.memberships.find({"user_id": member["user_id"]}, {"channel_id": 1})}
+    ors = [{"source.channel_id": channel_id}, {"created_by": member["user_id"]}]
+    allowed = await allowed_horse_ids(member)
+    named = [h for h in horse_ids or [] if allowed is None or h in allowed]
+    if named:
+        ors.append({"horse_ids": {"$in": named}})
+    q = {"subtype": "activity", "status": {"$in": list(PLANNED)}, "$or": ors, "source.channel_id": {"$nin": conf}}
     if before:  # replay safety: nothing reported after the message being interpreted
         q["$and"] = [{"$or": [{"source.at": {"$lte": before}}, {"source.at": None}]}]
-    return await find_all("plans", q,
-                          sort=[("created_at", -1)], limit=25, proj={"_id": 0, "id": 1, "text": 1, "planned_for": 1, "planned_date": 1, "time_specified": 1, "source": 1})
+    rows = await find_all("plans", q, sort=[("created_at", -1)], limit=25,
+                          proj={"_id": 0, "id": 1, "text": 1, "category": 1, "status": 1, "horse_ids": 1, "planned_for": 1, "planned_date": 1,
+                                "time_specified": 1, "source": 1, "created_by": 1})
+    hs = await horses_by_id({h for r in rows for h in r.get("horse_ids") or []})
+    out = []
+    for r in rows:
+        ch = (r.get("source") or {}).get("channel_id")
+        if ch == channel_id or (ch in mine and r.get("created_by") == member["user_id"]):
+            out.append(r)
+            continue
+        if allowed is not None and set(r.get("horse_ids") or []) - allowed:
+            continue  # involves a horse the author may not see
+        names = ", ".join(hs.get(h, {}).get("name", "?") for h in r.get("horse_ids") or [])
+        out.append({"id": r["id"], "text": f"{r.get('category') or 'activity'} for {names or 'unnamed horse'} ({r.get('status')})", "basic_only": True,
+                    "planned_for": r.get("planned_for"), "planned_date": r.get("planned_date"), "source": {"channel_id": None}})
+    return out
 
 
 @router.post("/activities/{aid}/verify")

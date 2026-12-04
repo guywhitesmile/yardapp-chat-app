@@ -10,10 +10,12 @@ function Checkpoint() {
   const [busy, setBusy] = useState(false);
   if (!data) return <Spinner />;
   const backup = async () => { setBusy(true); const b = await call(() => api.post("/admin/security/backup", { env: "replay" }), "Backup stored"); if (b) await call(() => api.post("/admin/security/restore-test", { backup_id: b.id }), "Restore test finished"); setBusy(false); reload(); };
-  return (<Section title="Security checkpoint" right={<Badge status={data.status.passed ? "ready" : "pending"}>{data.status.passed ? `signed off by ${data.status.signed_by}` : "not signed off"}</Badge>}>
+  const TYPE = { configuration: "setting present", executed_test: "tested just now", evidence: "recorded run" };
+  return (<Section title="Security checkpoint" right={<Badge status={data.valid_now?.passed ? "ready" : "pending"}>{data.valid_now?.passed ? `valid · signed off by ${data.status.signed_by}` : data.status.passed ? "sign-off no longer valid" : "not signed off"}</Badge>}>
     <Card className="space-y-1.5 text-sm" data-testid="checkpoint-card">
-      {data.automated.map((c) => <p key={c.key} data-testid={`check-${c.key}`}><b className={c.ok ? "text-[#166534]" : "text-[#B45309]"}>{c.ok ? "✓" : "•"}</b> {c.detail}</p>)}
-      <p className="text-xs text-[#6b7280] pt-1">To be confirmed by you: {Object.values(data.manual).join(" · ")}</p>
+      {data.status.passed && !data.valid_now?.passed && <p className="text-xs text-[#B45309]" data-testid="checkpoint-invalid-reason">{data.valid_now?.reason}</p>}
+      {data.automated.map((c) => <p key={c.key} data-testid={`check-${c.key}`}><b className={c.ok ? "text-[#166534]" : "text-[#B45309]"}>{c.ok ? "✓" : "•"}</b> <span className="text-[11px] uppercase text-[#6b7280]">{TYPE[c.type] || c.type}</span> {c.detail}</p>)}
+      <p className="text-xs text-[#6b7280] pt-1">Manual declarations, to be confirmed by a named person: {Object.values(data.manual).join(" · ")}</p>
       {!data.can_sign_off_here && <p className="text-xs text-[#B45309]" data-testid="checkpoint-preview-note">Sign-off needs a real sign-in. It can't be done through preview auto-login.</p>}
       <Btn variant="ghost" disabled={busy} onClick={backup} data-testid="backup-now-btn">{busy ? "Backing up…" : "Back up replay data and test the restore"}</Btn>
     </Card></Section>);

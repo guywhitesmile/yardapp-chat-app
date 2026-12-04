@@ -1,4 +1,4 @@
-import os, subprocess, uuid, pytest, requests
+import os, re, subprocess, uuid, pytest, requests
 from datetime import datetime, timezone
 from dotenv import dotenv_values
 from pymongo import MongoClient
@@ -224,6 +224,13 @@ class Api:
     def __getattr__(self, m):
         def f(path, **kw):
             kw.setdefault("timeout", 60)
+            # like the app, older tests decide against the charge's current version (the API now requires it)
+            hit = re.match(r"^/api/accounts/candidates/([^/]+)/(decision|already-in-yardman)$", path)
+            if m == "post" and hit and isinstance(kw.get("json"), dict) and "version" not in kw["json"] and not kw.pop("no_version", False):
+                c = DB.charge_candidates.find_one({"id": hit.group(1)}, {"version": 1})
+                if c:
+                    kw["json"] = {**kw["json"], "version": c.get("version")}
+            kw.pop("no_version", None)
             return self.s.request(m.upper(), BASE_URL + path, **kw)
         return f
 

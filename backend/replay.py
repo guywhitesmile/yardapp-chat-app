@@ -18,9 +18,19 @@ from pymongo.errors import DuplicateKeyError
 from core import (db, uid, real_now_iso, find_all, require_perm, audit, log, TZ, CURRENT_ENV, SIM_NOW, get_config, ENVS, clean, ROLES)
 from storage import put_bytes, get_bytes
 
+WORKER = uid()  # this process; a run is processed by exactly one worker holding its lease
+LEASE_S = 180
+ATTEMPTS = 3
+
+
+class ReplayFailure(Exception):
+    """A material processing failure: the run pauses on this message instead of letting later messages overtake it."""
+
 router = APIRouter(prefix="/api/admin/replay")
 SAMPLE_DIR = "/app/scripts/replay_samples"
 GROUPS = ["Work", "Racing", "Horses for clipping", "Ted / Chiropractor", "Gallops and Entries", "H de B Travel", "Knockeen Accidents"]
+CONFIDENTIAL = "Knockeen Accidents"
+DATASET_CLASSES = ("real", "anonymised_reviewed")
 STAGES = {"day": 1, "week": 7, "month": 31, "six_months": 183}
 MAX_CONTEXT_DAYS = 7
 LINE = [re.compile(r"^\[(\d{1,2})/(\d{1,2})/(\d{2,4}),? (\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])?\] ([^:]+): (.*)$"),
@@ -156,9 +166,9 @@ async def import_export(member: dict, filename: str, raw: bytes, group: str, sam
 
 
 async def checkpoint() -> dict:
-    from pymongo import MongoClient  # the checkpoint sign-off lives in the main database's config, not in the replay data
-    c = MongoClient(os.environ["MONGO_URL"])[ENVS["autotest" if CURRENT_ENV.get() == "autotest" else "main"]].config.find_one({"key": "security_checkpoint"}, {"_id": 0})
-    return (c or {}).get("value") or {"passed": False}
+    """Valid only if signed off, unchanged since (fingerprint) and every automated check passes NOW (re-run each time)."""
+    from security import checkpoint_valid
+    return await checkpoint_valid()
 
 
 async def reference_status() -> dict:
@@ -261,10 +271,25 @@ async def stand_in(who: str) -> dict:
     return u
 
 
-async def replay_item(item: dict, run: dict):
+async def interpret(u: dict, msg: dict, media: dict):
+    """Interpretation + document routing, then a check that nothing materially failed (a failed AI step must not pass silently)."""
     from ai import process_message
+    from invoices import route_chat_documents, process_invoice
+    await process_message(u, msg)
+    p = await db.proposals.find_one({"message_id": msg["id"]}, {"_id": 0, "status": 1, "error": 1})
+    if p and p.get("status") in ("failed", "processing"):
+        raise ReplayFailure(f"interpretation failed: {p.get('error') or p['status']}")
+    if media.get("documents", True):
+        await route_chat_documents(msg)
+        for inv in await find_all("invoices", {"provenance.message_id": msg["id"], "status": "extraction_failed"}, proj={"_id": 0, "id": 1}):
+            await process_invoice(inv["id"])  # retry of an earlier failed extraction (the file itself is deduplicated by hash)
+            if (await db.invoices.find_one({"id": inv["id"]}, {"_id": 0, "status": 1}) or {}).get("status") == "extraction_failed":
+                raise ReplayFailure("invoice/document extraction failed")
+
+
+async def replay_item(item: dict, run: dict):
+    from ai import BudgetExhausted
     from chat import transcribe_bytes
-    from invoices import route_chat_documents
     media = run["media"]
     SIM_NOW.set(datetime.fromisoformat(item["occurred_at"]))
     ch = await db.channels.find_one({"name": item["group"]}, {"_id": 0})
@@ -272,9 +297,7 @@ async def replay_item(item: dict, run: dict):
     prior = await db.messages.find_one({"replay_key": item["key"]}, {"_id": 0})
     if prior:  # retry after a partial failure: the stored message is reused, never duplicated; later steps are idempotent
         vis = [a["id"] for a in await find_all("attachments", {"message_id": prior["id"]}, proj={"_id": 0, "id": 1, "processing_note": 1}) if not a.get("processing_note")]
-        await process_message(u, {**prior, "attachment_ids": vis})
-        if media.get("documents", True):
-            await route_chat_documents(prior)
+        await interpret(u, {**prior, "attachment_ids": vis}, media)
         return prior["id"]
     await db.memberships.update_one({"channel_id": ch["id"], "user_id": u["user_id"]},
                                     {"$setOnInsert": {"id": uid(), "channel_id": ch["id"], "user_id": u["user_id"], "replay_run": run["id"]}}, upsert=True)
@@ -296,8 +319,10 @@ async def replay_item(item: dict, run: dict):
         if a["kind"] == "voice" and media.get("voice", True) and ch.get("confidential") is not True:
             try:
                 transcript = await transcribe_bytes(await get_bytes(f["path"]), a["filename"], {"message_id": mid, "replay_run": run["id"]})
+            except BudgetExhausted:
+                raise
             except Exception as e:
-                notes.append(f"voice note could not be transcribed: {str(e)[:80]}")
+                raise ReplayFailure(f"voice note could not be transcribed: {str(e)[:120]}")
     msg = {"id": mid, "channel_id": ch["id"], "author_id": u["user_id"], "text": item["text"], "kind": "voice" if transcript and not item["text"] else "text",
            "client_id": f"replay:{item['key']}", "reply_to": None, "attachment_ids": [x for x in att_ids if x], "mentions": [], "reactions": {}, "acks": [],
            "transcript": transcript, "created_at": item["occurred_at"], "server_received_at": real_now_iso(), "yard_id": "knockeen",
@@ -308,38 +333,85 @@ async def replay_item(item: dict, run: dict):
     await db.message_identity.update_one({"message_id": mid}, {"$setOnInsert": {"message_id": mid, "at": item["occurred_at"], "snapshot": u}}, upsert=True)
     # photos (HEIC converted to a JPEG copy) reach the model only when the run allows them; video never does
     vis = [x for x in att_ids if (await db.attachments.find_one({"id": x}, {"_id": 0, "processing_note": 1, "kind": 1}) or {}).get("processing_note") is None]
-    await process_message(u, {**msg, "attachment_ids": vis})
-    if media.get("documents", True):
-        await route_chat_documents(msg)
+    await interpret(u, {**msg, "attachment_ids": vis}, media)
     return mid
 
 
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+async def _lease(run_id: str) -> bool:
+    """Exactly one worker (process or host) advances a run; a crashed worker's lease expires and another may take over."""
+    r = await db.replay_runs.find_one_and_update(
+        {"id": run_id, "status": "running", "$or": [{"worker": None}, {"worker": WORKER}, {"lease_until": {"$lt": _now().isoformat()}}]},
+        {"$set": {"worker": WORKER, "lease_until": (_now() + timedelta(seconds=LEASE_S)).isoformat()}})
+    return r is not None
+
+
+async def _release(run_id: str, final: bool = False):
+    await db.replay_runs.update_one({"id": run_id, "worker": WORKER}, {"$set": {"worker": None, "lease_until": None}})
+    if final:
+        await db.replay_locks.delete_one({"_id": "active", "run_id": run_id})
+
+
+async def _pause(run_id: str, reason: str, item: dict | None = None):
+    await db.replay_runs.update_one({"id": run_id, "status": "running"}, {"$set": {"status": "paused", "paused_reason": reason, "paused_at": real_now_iso(),
+                                                                              "paused_on": {k: item.get(k) for k in ("id", "key", "group", "occurred_at", "who")} if item else None}})
+
+
 async def run_loop(run_id: str):
+    """Strictly sequential: one message at a time in original order. A message that still fails after ATTEMPTS pauses the run on
+    that message, so nothing later can be interpreted without it; resuming retries it first. Budget is checked before every
+    provider request (ai.reserve); a shortfall pauses the run with the message returned to pending."""
+    from ai import BUDGET_RUN, BudgetExhausted
     use_replay()
     while True:
         run = await db.replay_runs.find_one({"id": run_id}, {"_id": 0})
         if not run or run["status"] != "running":
+            await _release(run_id, final=bool(run) and run["status"] in ("completed", "cancelled"))
             return
-        item = await db.replay_items.find_one({**selection(run.get("context_start") or run["start"], run["end"], run["groups"]), "status": "pending"}, {"_id": 0},
-                                              sort=[("occurred_at", 1), ("group", 1), ("line", 1)])
+        if not await _lease(run_id):
+            await asyncio.sleep(30)  # another worker holds the run (or a crashed worker's lease has not expired yet)
+            continue
+        blocked = await db.replay_items.find_one({"run_id": run_id, "status": "failed"}, {"_id": 0})
+        if blocked:
+            await _pause(run_id, f"Paused on a failed message ({blocked['group']}, {blocked['occurred_at'][:16]}): {blocked.get('error')}. Resume retries it first.", blocked)
+            continue
+        item = await db.replay_items.find_one({**selection(run.get("context_start") or run["start"], run["end"], run["groups"]), "status": {"$in": ["pending", "processing"]}},
+                                              {"_id": 0}, sort=[("occurred_at", 1), ("group", 1), ("line", 1)])
         if not item:
             await db.replay_runs.update_one({"id": run_id}, {"$set": {"status": "completed", "finished_at": real_now_iso()}})
             await db.config.update_one({"key": "replay_clock"}, {"$set": {"key": "replay_clock", "value": run.get("clock")}}, upsert=True)
-            return
-        if await db.replay_items.find_one_and_update({"id": item["id"], "status": "pending"}, {"$set": {"status": "processing", "run_id": run_id}}) is None:
             continue
+        await db.replay_items.update_one({"id": item["id"]}, {"$set": {"status": "processing", "run_id": run_id}})
+        tok = BUDGET_RUN.set(run_id)
+        err = None
         try:
-            mid = await replay_item(item, run)
-            spent = sum(u.get("calc_cost_usd") or 0 for u in await find_all("ai_usage", {"message_id": mid}, proj={"_id": 0, "calc_cost_usd": 1}))
+            for attempt in range(1, ATTEMPTS + 1):
+                try:
+                    mid = await replay_item(item, run)
+                    err = None
+                    break
+                except BudgetExhausted:
+                    raise
+                except Exception as e:
+                    err = f"attempt {attempt}/{ATTEMPTS}: {str(e)[:250]}"
+                    log.error("replay item %s failed (%s)", item["id"], err)
+                    await db.replay_items.update_one({"id": item["id"]}, {"$push": {"failures": {"at": real_now_iso(), "error": err}}})
+                    if attempt < ATTEMPTS:
+                        await asyncio.sleep(2 * attempt)
+            if err:
+                await db.replay_items.update_one({"id": item["id"]}, {"$set": {"status": "failed", "error": err}})
+                await db.replay_runs.update_one({"id": run_id}, {"$inc": {"failed": 1}})
+                continue  # the next pass pauses the run on this message
             await db.replay_items.update_one({"id": item["id"]}, {"$set": {"status": "done", "message_id": mid, "processed_at": real_now_iso()}})
-            await db.replay_runs.update_one({"id": run_id}, {"$inc": {"done": 1, "spent_usd": spent}, "$set": {"clock": item["occurred_at"]}})
-            if (run.get("spent_usd") or 0) + spent > run["approved_cost_usd"]:  # never spend beyond what was approved
-                await db.replay_runs.update_one({"id": run_id, "status": "running"}, {"$set": {"status": "paused", "paused_reason": "approved cost reached; approve more to continue"}})
-        except Exception as e:
-            log.error("replay item %s failed: %s", item["id"], e)
-            await db.replay_items.update_one({"id": item["id"]}, {"$set": {"status": "failed", "error": str(e)[:300]}})
-            await db.replay_runs.update_one({"id": run_id}, {"$inc": {"failed": 1}})
+            await db.replay_runs.update_one({"id": run_id}, {"$inc": {"done": 1}, "$set": {"clock": item["occurred_at"]}})
+        except BudgetExhausted as e:
+            await db.replay_items.update_one({"id": item["id"]}, {"$set": {"status": "pending"}})
+            await _pause(run_id, f"Paused before an AI request: {e}. Approve a higher total to continue; this message is retried first.", item)
         finally:
+            BUDGET_RUN.reset(tok)
             SIM_NOW.set(None)
 
 
@@ -350,11 +422,11 @@ def start_task(run_id: str):
 
 
 async def resume_runs():
-    """Server restart: items left 'processing' are retried; running runs continue where they stopped."""
+    """Server restart: an interrupted message goes back to pending and is re-run idempotently (its stored message, items and
+    charges are reused, never duplicated); running runs continue from that message once their lease is free."""
     use_replay()
-    for it in await find_all("replay_items", {"status": "processing"}, proj={"_id": 0, "id": 1, "key": 1}):
-        mid = await db.messages.find_one({"replay_key": it["key"]}, {"_id": 0, "id": 1})
-        await db.replay_items.update_one({"id": it["id"]}, {"$set": {"status": "failed", "error": "interrupted by restart" + (" after the message was stored" if mid else "")}})
+    for it in await find_all("replay_items", {"status": "processing"}, proj={"_id": 0, "id": 1}):
+        await db.replay_items.update_one({"id": it["id"]}, {"$set": {"status": "pending"}, "$push": {"failures": {"at": real_now_iso(), "error": "interrupted by restart (resumed)"}}})
     for r in await find_all("replay_runs", {"status": "running"}, proj={"_id": 0, "id": 1}):
         start_task(r["id"])
 
@@ -411,7 +483,7 @@ async def gate_real(member: dict, sample_only: bool):
         return
     cp = await checkpoint()
     if not cp.get("passed"):
-        raise HTTPException(403, "Real (non-sample) data is blocked until the security checkpoint is signed off")
+        raise HTTPException(403, f"Real (non-sample) data is blocked: security checkpoint not valid ({cp.get('reason')})")
     if member.get("preview_auto"):
         raise HTTPException(403, "Real data needs a real sign-in (preview auto-login is not allowed)")
 
@@ -503,13 +575,22 @@ async def api_reference_sample(member: dict = Depends(admin)):
 
 
 @router.post("/imports")
-async def api_import(file: UploadFile = File(...), group: str = Form(...), member: dict = Depends(admin)):
+async def api_import(file: UploadFile = File(...), group: str = Form(...), dataset_class: str = Form("real"), dataset_review_ref: str = Form(""),
+                     member: dict = Depends(admin)):
+    """Uploaded exports are always treated as real data (checkpoint + real sign-in), including an independently reviewed
+    anonymised dataset; for that class the reviewer's approval reference is recorded with the import."""
     use_replay()
     await gate_real(member, False)  # anything uploaded is treated as real data
+    if dataset_class not in DATASET_CLASSES:
+        raise HTTPException(422, f"dataset_class must be one of {', '.join(DATASET_CLASSES)}")
+    if dataset_class == "anonymised_reviewed" and not dataset_review_ref.strip():
+        raise HTTPException(422, "An anonymised dataset needs the independent review/approval reference")
     raw = await file.read()
     if len(raw) > 200 * 1024 * 1024:
         raise HTTPException(413, "Export too large — split it by date range")
-    return await import_export(member, file.filename, raw, group, sample=False)
+    res = await import_export(member, file.filename, raw, group, sample=False)
+    await db.replay_imports.update_one({"id": res["id"]}, {"$set": {"dataset_class": dataset_class, "dataset_review_ref": dataset_review_ref.strip() or None}})
+    return {**res, "dataset_class": dataset_class}
 
 
 @router.post("/imports/sample")
@@ -556,7 +637,15 @@ async def api_start(body: dict, member: dict = Depends(admin)):
         raise HTTPException(409, f"The replay clock is already at {clock[:16]}; earlier periods would see later information. Reset the replay first.")
     run = {"id": uid(), "start": start, "end": end, "context_start": cstart, "context_days": cdays, "stage": stage, "groups": body.get("groups") or GROUPS, "media": {"photos": True, "voice": True, "documents": True, **(body.get("media") or {})},
            "estimate": est, "approved_cost_usd": float(body["approved_cost_usd"]), "approved_by": member["user_id"], "status": "running", "done": 0, "failed": 0,
+           "spent_usd": 0.0, "reserved_usd": 0.0, "worker": None, "lease_until": None,
            "created_at": real_now_iso(), "sample_only": est["sample_only"]}
+    try:  # one active run at a time, enforced by the database (two simultaneous starts can't both succeed)
+        lk = await db.replay_locks.find_one({"_id": "active"})
+        if lk and not await db.replay_runs.find_one({"id": lk.get("run_id"), "status": {"$in": ["running", "paused"]}}):
+            await db.replay_locks.delete_one({"_id": "active", "run_id": lk.get("run_id")})  # stale lock of a finished run
+        await db.replay_locks.insert_one({"_id": "active", "run_id": run["id"], "at": real_now_iso()})
+    except DuplicateKeyError:
+        raise HTTPException(409, "Another replay run is in progress — finish or cancel it first")
     await db.replay_runs.insert_one({**run})
     await audit(member["user_id"], "replay.start", "replay_run", run["id"], {"start": start, "end": end, "approved_cost_usd": run["approved_cost_usd"]})
     start_task(run["id"])
@@ -569,7 +658,11 @@ async def api_run(rid: str, member: dict = Depends(admin)):
     run = await db.replay_runs.find_one({"id": rid}, {"_id": 0})
     if not run:
         raise HTTPException(404, "Not found")
-    return {**run, "results": await results(run)}
+    cost = {"estimated_usd": (run.get("estimate") or {}).get("estimated_cost_usd"), "approved_usd": run.get("approved_cost_usd"),
+            "calculated_spent_usd": round(run.get("spent_usd") or 0, 4), "reserved_in_flight_usd": round(run.get("reserved_usd") or 0, 4), "billed_usd": None,
+            "note": "Calculated = provider-reported tokens (or estimates) x configured list prices. Billed cost is not available from the provider; "
+                    "the budget is checked before every request, but this is an application-level control, not a provider-enforced billing limit."}
+    return {**run, "cost": cost, "results": await results(run)}
 
 
 @router.post("/runs/{rid}/{action}")
@@ -580,20 +673,21 @@ async def api_run_action(rid: str, action: str, body: dict | None = None, member
         raise HTTPException(404, "Not found")
     if action == "pause" and run["status"] == "running":
         await db.replay_runs.update_one({"id": rid}, {"$set": {"status": "paused"}})
-    elif action == "resume" and run["status"] in ("paused", "completed"):
+    elif action in ("resume", "retry-failed") and run["status"] in ("paused", "completed", "running"):
+        await gate_real(member, run.get("sample_only", False))  # real data: checkpoint revalidated before any further processing
         more = float((body or {}).get("approved_cost_usd") or run["approved_cost_usd"])
         if (run.get("spent_usd") or 0) >= more:
             raise HTTPException(402, f"${round(run.get('spent_usd') or 0, 2)} already spent; approve a higher total to continue")
-        await db.replay_runs.update_one({"id": rid}, {"$set": {"status": "running", "approved_cost_usd": more}, "$unset": {"paused_reason": ""}})
-        start_task(rid)
-    elif action == "retry-failed":
-        # retried items keep their original simulated time; anything that happened later stays as recorded (ledger guards corrections)
+        # the failed message is retried FIRST, at its original simulated time; nothing after it has been processed
         failed = await find_all("replay_items", {"run_id": rid, "status": "failed"}, proj={"_id": 0, "id": 1})
         await db.replay_items.update_many({"id": {"$in": [f["id"] for f in failed]}}, {"$set": {"status": "pending"}, "$unset": {"error": ""}})
-        await db.replay_runs.update_one({"id": rid}, {"$set": {"status": "running"}, "$inc": {"failed": -len(failed)}})
+        await db.replay_runs.update_one({"id": rid}, {"$set": {"status": "running", "approved_cost_usd": more}, "$inc": {"failed": -len(failed)},
+                                                    "$unset": {"paused_reason": "", "paused_on": ""}})
+        await db.replay_locks.update_one({"_id": "active"}, {"$setOnInsert": {"run_id": rid, "at": real_now_iso()}}, upsert=True)
         start_task(rid)
     elif action == "cancel":
         await db.replay_runs.update_one({"id": rid}, {"$set": {"status": "cancelled"}})
+        await db.replay_locks.delete_one({"_id": "active", "run_id": rid})
     else:
         raise HTTPException(409, f"Cannot {action} a {run['status']} run")
     await audit(member["user_id"], f"replay.{action}", "replay_run", rid)
@@ -618,36 +712,105 @@ async def api_reset(body: dict, member: dict = Depends(admin)):
     await db.users.delete_many({"roster": False})
     await db.replay_items.update_many({}, {"$set": {"status": "pending"}, "$unset": {"run_id": "", "message_id": "", "error": "", "processed_at": ""}})
     await db.replay_runs.update_many({"status": {"$in": ["running", "paused"]}}, {"$set": {"status": "cancelled"}})
+    await db.replay_locks.delete_many({})
     await db.config.delete_one({"key": "replay_clock"})
     await audit(member["user_id"], "replay.reset", "replay", ENVS["replay"], n)
     return {"removed": n}
 
 
-REVIEW_COLS = ["phase", "occurred_local", "group", "author", "author_role", "message", "attachments", "captured_items", "operations", "potential_charges",
-               "open_questions", "reviewer_correct (Y/N/partly)", "reviewer_missed", "reviewer_wrong", "reviewer_notes"]
+REVIEW_COLS = ["source_message_id", "position", "phase", "occurred_local", "group", "author", "author_role", "message", "processing_status",
+               "skipped_or_failed_reason", "attachments", "captured_items", "horses", "operations", "potential_charges", "open_questions", "ai_calls",
+               "ai_calculated_cost_usd", "reviewer_correct (Y/N/partly)", "reviewer_missed_items", "reviewer_incorrect_items", "reviewer_duplicates",
+               "reviewer_incorrect_status", "reviewer_incorrect_horse", "reviewer_unnecessary_question", "reviewer_notes"]
+
+
+def _skip_reason(it: dict, m: dict, p: dict | None) -> str | None:
+    if it["group"] == "Knockeen Accidents":
+        return "confidential group: never sent to AI (by design)"
+    if it.get("deleted"):
+        return "deleted in the WhatsApp export"
+    if m.get("ai_skipped"):
+        return f"not interpreted: {m['ai_skipped']}"
+    if not (m.get("text") or m.get("transcript")) and not m.get("attachment_ids"):
+        return "no text or readable attachment"
+    if p is None and m:
+        return "no interpretation recorded"
+    return None
+
+
+async def export_records(run: dict) -> list:
+    """Structured assessment records: EVERY selected source message of the run (context and evaluated), in original order,
+    including skipped, failed and unprocessed ones. Contains what YardApp produced only; no expected answers are involved."""
+    q = selection(run.get("context_start") or run["start"], run["end"], run["groups"])
+    items = await find_all("replay_items", q, sort=[("occurred_at", 1), ("group", 1), ("line", 1)], limit=None, proj={"_id": 0})
+    users = {u["user_id"]: u for u in await find_all("users", {}, limit=None, proj={"_id": 0, "user_id": 1, "role": 1, "whatsapp_name": 1})}
+    by_wa = {u.get("whatsapp_name"): u for u in users.values()}
+    hs = {h["id"]: h["name"] for h in await find_all("horses", {}, limit=None, proj={"_id": 0, "id": 1, "name": 1})}
+    out = []
+    for pos, it in enumerate(items, 1):
+        mine = it.get("run_id") == run["id"]
+        m = (await db.messages.find_one({"id": it.get("message_id")}, {"_id": 0}) if mine and it.get("message_id") else None) or \
+            (await db.messages.find_one({"replay_key": it["key"]}, {"_id": 0}) if mine else None) or {}
+        mid = m.get("id")
+        atts = await find_all("attachments", {"message_id": mid}, proj={"_id": 0, "filename": 1, "kind": 1, "processing_note": 1}) if mid else []
+        p = await db.proposals.find_one({"message_id": mid}, {"_id": 0}) if mid else None
+        ops = await find_all("operations", {"evidence.message_id": mid}, proj={"_id": 0, "id": 1, "title": 1, "state": 1, "horse_ids": 1, "channel_ids": 1, "group": 1}) if mid else []
+        chg = await find_all("charge_candidates", {"source.message_id": mid}, proj={"_id": 0, "id": 1, "description": 1, "amount": 1, "account_id": 1, "status": 1,
+                                                                               "horse_id": 1, "service_date": 1, "dup_status": 1}) if mid else []
+        use = await find_all("ai_usage", {"message_id": mid}, limit=None, proj={"_id": 0, "kind": 1, "model": 1, "tier": 1, "escalation": 1, "routing": 1, "ok": 1,
+                                                                               "cache_hit": 1, "actual_input_tokens": 1, "actual_output_tokens": 1, "calc_cost_usd": 1,
+                                                                               "audio_seconds": 1, "error": 1}) if mid else []
+        att_rows = [{"filename": a.get("filename"), "kind": a.get("kind"), "status": "missing", "note": a.get("missing")} for a in it["attachments"] if a.get("missing")]
+        att_rows += [{"filename": a.get("filename"), "kind": a.get("kind"), "status": "not interpreted" if a.get("processing_note") else "interpreted",
+                      "note": a.get("processing_note")} for a in atts]
+        if not mid:
+            att_rows += [{"filename": a.get("filename"), "kind": a.get("kind"), "status": "not yet processed"} for a in it["attachments"] if not a.get("missing")]
+        status = it["status"] if mine else "not processed in this run"
+        conf = it["group"] == CONFIDENTIAL
+        if conf:  # confidential content never leaves YardApp in an assessment export
+            it = {**it, "text": ""}
+            m = {**m, "transcript": None}
+            att_rows = [{"kind": a.get("kind"), "status": a["status"], "filename": None} for a in att_rows]
+        out.append({
+            "source_message_id": it["key"], "replay_item_id": it["id"], "position": pos, "line_in_export": it.get("line"),
+            "phase": "context" if it["local_date"] < run["start"] else "evaluated", "group": it["group"], "author": it["who"],
+            "author_role": (by_wa.get(it["who"]) or {}).get("role", "unverified (not on the approved roster)"),
+            "occurred_at": it["occurred_at"], "occurred_local": datetime.fromisoformat(it["occurred_at"]).astimezone(TZ).strftime("%Y-%m-%d %H:%M"),
+            "reported_at": it["occurred_at"], "processed_at": it.get("processed_at"), "time_flags": it.get("time_flags") or [],
+            "text": it.get("text") or "", "transcript": m.get("transcript"), "processing_status": status,
+            "skipped_reason": _skip_reason(it, m, p) if status == "done" else None, "error": it.get("error"), "failures": it.get("failures") or [],
+            "attachments": att_rows,
+            "extracted_items": [{"idx": i.get("idx"), "type": i.get("type"), "status": i.get("status"), "summary": i.get("summary") or i.get("title"),
+                                 "horses": [{"mention": h.get("mention"), "name": h.get("name"), "horse_id": h.get("horse_id"), "resolution": h.get("status")} for h in i.get("horses") or []],
+                                 "confidence": i.get("confidence"), "questions": i.get("questions") or [], "flags": i.get("flags") or [],
+                                 "linked_activity_id": i.get("activity_id") or i.get("task_id"), "answer_only": i.get("answer_only")} for i in (p or {}).get("items") or []],
+            "interpretation": {"classification": (p or {}).get("classification"), "ai_tiers": (p or {}).get("ai_tiers"), "status": (p or {}).get("status")},
+            "operations": [{"id": o["id"], "title": o.get("title"), "state": o.get("state"), "category_group": o.get("group"),
+                            "horses": [hs.get(h, h) for h in o.get("horse_ids") or []], "groups_count": len(o.get("channel_ids") or [])} for o in ops],
+            "potential_charges": [{**c, "horse": hs.get(c.get("horse_id")), "amount": c.get("amount") or "unknown"} for c in chg],
+            "clarifications": [{"idx": i.get("idx"), "questions": i.get("questions") or [], "summary": i.get("summary") or i.get("title")}
+                               for i in (p or {}).get("items") or [] if i.get("status") == "needs_clarification"],
+            "ai_usage": use, "ai_calls": sum(1 for u in use if not u.get("cache_hit")),
+            "ai_calculated_cost_usd": round(sum(u.get("calc_cost_usd") or 0 for u in use), 6)})
+    return out
+
+
+def _flat(r: dict) -> dict:
+    return {"source_message_id": r["source_message_id"], "position": r["position"], "phase": r["phase"], "occurred_local": r["occurred_local"], "group": r["group"],
+            "author": r["author"], "author_role": r["author_role"],
+            "message": r["text"] + (f"\n[voice transcript] {r['transcript']}" if r.get("transcript") else ""), "processing_status": r["processing_status"],
+            "skipped_or_failed_reason": r.get("error") or r.get("skipped_reason") or "",
+            "attachments": "; ".join(f"{a['kind']} {a.get('filename') or ''} [{a['status']}]" + (f" {a['note']}" if a.get("note") else "") for a in r["attachments"]),
+            "captured_items": "\n".join(f"#{i['idx']} {i['type']} [{i['status']}]: {i['summary'] or ''}" for i in r["extracted_items"]),
+            "horses": "\n".join(f"#{i['idx']}: " + ", ".join(f"{h['mention']} -> {h['name'] or '?'} ({h['resolution']})" for h in i["horses"]) for i in r["extracted_items"] if i["horses"]),
+            "operations": "\n".join(f"{o['title']} [{o['state']}] {', '.join(o['horses'])}" + (" (several groups)" if o["groups_count"] > 1 else "") for o in r["operations"]),
+            "potential_charges": "\n".join(f"{c.get('description')} {c['amount']} {c.get('horse') or ''} [{c.get('status')}]" for c in r["potential_charges"]),
+            "open_questions": "\n".join("; ".join(c["questions"]) or (c["summary"] or "") for c in r["clarifications"]),
+            "ai_calls": r["ai_calls"], "ai_calculated_cost_usd": r["ai_calculated_cost_usd"], **{c: "" for c in REVIEW_COLS if c.startswith("reviewer")}}
 
 
 async def export_rows(run: dict) -> list:
-    items = await find_all("replay_items", {"run_id": run["id"], "status": "done"}, sort=[("occurred_at", 1), ("group", 1), ("line", 1)], limit=200000, proj={"_id": 0})
-    users = {u["user_id"]: u for u in await find_all("users", {}, limit=5000, proj={"_id": 0, "user_id": 1, "role": 1})}
-    rows = []
-    for it in items:
-        m = await db.messages.find_one({"id": it["message_id"]}, {"_id": 0}) or {}
-        atts = await find_all("attachments", {"message_id": m.get("id")}, proj={"_id": 0, "filename": 1, "kind": 1, "processing_note": 1})
-        p = await db.proposals.find_one({"message_id": m.get("id")}, {"_id": 0, "items": 1}) or {}
-        caps = [f"{i.get('type')} [{i.get('status')}] {', '.join(h.get('name') or h.get('mention') or '?' for h in i.get('horses') or [])}: {i.get('summary') or i.get('title') or ''}"
-                for i in p.get("items") or []]
-        ops = await find_all("operations", {"evidence.message_id": m.get("id")}, proj={"_id": 0, "title": 1, "state": 1, "channel_ids": 1})
-        ch = await find_all("charge_candidates", {"source.message_id": m.get("id")}, proj={"_id": 0, "description": 1, "amount": 1, "account_id": 1, "status": 1})
-        rows.append({"phase": "context (not evaluated)" if it["local_date"] < run["start"] else "evaluated", "occurred_local": datetime.fromisoformat(it["occurred_at"]).astimezone(TZ).strftime("%Y-%m-%d %H:%M"),
-                     "group": it["group"], "author": it["who"], "author_role": (users.get(m.get("author_id")) or {}).get("role", "unverified"),
-                     "message": (m.get("text") or "") + (f"\n[voice transcript] {m['transcript']}" if m.get("transcript") else ""),
-                     "attachments": "; ".join(f"{a['kind']} {a['filename']}" + (f" ({a['processing_note']})" if a.get("processing_note") else "") for a in atts) + "; ".join(m.get("source_notes") or []),
-                     "captured_items": "\n".join(caps), "operations": "\n".join(f"{o['title']} [{o['state']}]{' (several groups)' if len(o.get('channel_ids') or []) > 1 else ''}" for o in ops),
-                     "potential_charges": "\n".join(f"{c.get('description')} {c.get('amount') or 'amount unknown'} → {c.get('account_id')} [{c.get('status')}]" for c in ch),
-                     "open_questions": "\n".join(i.get("summary") or i.get("title") or "" for i in p.get("items") or [] if i.get("status") == "needs_clarification"),
-                     **{c: "" for c in REVIEW_COLS if c.startswith("reviewer")}})
-    return rows
+    return [_flat(r) for r in await export_records(run)]
 
 
 @router.get("/runs/{rid}/export")
@@ -662,7 +825,9 @@ async def api_export(rid: str, format: str = "csv", member: dict = Depends(admin
     await audit(member["user_id"], "replay.export", "replay_run", rid, {"rows": len(rows), "format": format})
     name = f"yardapp_replay_{run['start']}_{rid[:8]}"
     if format == "json":
-        body = json.dumps({"run": clean(run), "results": await results(run), "rows": rows}, indent=1, default=str)
+        body = json.dumps({"schema": "yardapp-replay-assessment-v2", "run": clean(run), "results": await results(run), "records": await export_records(run),
+                           "note": "Every selected source message in original order. YardApp output only; no expected answers were given to the AI."},
+                          indent=1, default=str)
         return Response(body, media_type="application/json", headers={"Content-Disposition": f'attachment; filename="{name}.json"', "Cache-Control": "no-store"})
     out = io.StringIO()
     w = csv.DictWriter(out, fieldnames=REVIEW_COLS)

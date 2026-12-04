@@ -68,12 +68,32 @@ async def search(q: str, member: dict = Depends(active_member)):
     return {"messages": msgs, "documents": docs, "horses": horses}
 
 
+async def replay_today() -> str | None:
+    """In the read-only replay view, 'today' is a historical date: the run's clock, never the real date."""
+    from core import CURRENT_ENV, get_config
+    if CURRENT_ENV.get() != "replay":
+        return None
+    clock = await get_config("replay_clock")
+    if not clock:
+        r = await db.replay_runs.find_one({}, {"_id": 0, "end": 1, "clock": 1}, sort=[("created_at", -1)])
+        clock = (r or {}).get("clock") or (r or {}).get("end")
+    from core import local_date
+    return local_date(clock) if clock and len(clock) > 10 else clock
+
+
+def cutoff_utc(day: str) -> str:
+    """End of `day` in Europe/Dublin as a UTC ISO time: nothing reported after this may appear in a historical answer."""
+    from core import local_to_utc
+    return local_to_utc(f"{(Date.fromisoformat(day) + timedelta(days=1)).isoformat()}T00:00")
+
+
 @router.post("/ask")
 async def ask(body: AskIn, member: dict = Depends(active_member)):
     q = body.question.strip()[:500]
     if not q:
         raise HTTPException(400, "Ask a question")
-    today = body.as_of or today_local()
+    hist_day = body.as_of or await replay_today()
+    today = hist_day or today_local()
     parser = "ai"
     try:
         from ai import llm_json
@@ -87,9 +107,29 @@ async def ask(body: AskIn, member: dict = Depends(active_member)):
     if not parsed.get("horse_mentions") and body.context and body.context[-1].get("horse"):
         parsed["horse_mentions"] = [body.context[-1]["horse"]]
     parsed["_today"] = today
-    await audit(member["user_id"], "ask", "assistant", "-", {"topic": parsed["topic"]})
+    parsed["_cutoff"] = cutoff_utc(today) if hist_day else None
+    await audit(member["user_id"], "ask", "assistant", "-", {"topic": parsed["topic"], "as_of": hist_day})
     res = await answer(member, parsed, q)
-    return {**res, "intent": parsed["topic"], "parser": parser, "as_of": body.as_of or now_iso()}
+    return {**res, "intent": parsed["topic"], "parser": parser, "as_of": hist_day or now_iso(), "historical": bool(hist_day),
+            "date_basis": f"relative dates resolved from {today} (historical view: nothing reported after that day is used)" if hist_day else "today"}
+
+
+async def _ops(member, f: dict, p: dict, **kw):
+    """Ledger query; in a historical view only facts reported by the end of that day, each shown as it stood that day."""
+    cut = p.get("_cutoff")
+    if cut:
+        f = {"$and": [f, {"reported_at": {"$lt": cut}}]}
+    res = await ledger.query(member, f, **kw)
+    ops, total = res if kw.get("count") else (res, None)
+    if cut:
+        out = []
+        for o in ops:
+            v = ledger.view_as_of(o, p["_today"])
+            if v:
+                out.append({**o, "state": v["state"], "title": v.get("title") or o.get("title"), "horse_outcomes": v.get("horse_outcomes"),
+                            "evidence": [e for e in o.get("evidence") or [] if (e.get("at") or "") < cut]})
+        ops = out
+    return (ops, total) if kw.get("count") else ops
 
 
 def _state(o: dict, hid: str | None, today: str) -> str:
@@ -145,16 +185,14 @@ async def _horses(member, p) -> tuple[list, dict | None]:
 async def _charges(member, p, hids) -> dict:
     if not has_perm(member, "accounts.view"):
         return {"lines": ["You don't have access to accounts information."], "records": [], "refused": True}
-    from accounts import OUTSTANDING
+    import finance
     topic, ref, lines = p["topic"], (p.get("reference") or "").strip(), []
-    cf = {"status": {"$in": OUTSTANDING}} if topic == "charges" else {}
-    allowed = await allowed_horse_ids(member)
+    cf = {"status": {"$in": finance.OUTSTANDING}} if topic == "charges" else {}
     if hids:
         cf["horse_id"] = {"$in": hids}
-    elif allowed is not None:
-        cf["horse_id"] = {"$in": list(allowed)}
+    cf = {"$and": [cf, await finance.scope(member)] + ([{"created_at": {"$lt": p["_cutoff"]}}] if p.get("_cutoff") else [])}
     if p.get("date"):
-        cf["service_date"] = {"$gte": p["date"], "$lte": p.get("date_to") or p["date"]}
+        cf["$and"].append({"service_date": {"$gte": p["date"], "$lte": p.get("date_to") or p["date"]}})
     hs = {}
     if topic == "invoice_yardman" and ref:
         rx = {"$regex": re.escape(ref.lstrip("#")), "$options": "i"}
@@ -164,7 +202,7 @@ async def _charges(member, p, hids) -> dict:
             lines.append(f"Invoice {i.get('supplier_name') or 'supplier'} #{i.get('invoice_number')} — {i.get('status')}, {len(ls)} line{'s' if len(ls) != 1 else ''}: "
                          f"{sum(1 for x in ls if x.get('matched_candidate_id'))} matched to charges, "
                          f"{sum(1 for x in ls if x.get('status') == 'ambiguous_match')} waiting for the office to choose a match.")
-        ym = await find_all("charge_candidates", {**cf, "yardman_manual.reference": rx}, limit=20)
+        ym = await find_all("charge_candidates", {"$and": [cf, {"yardman_manual.reference": rx}]}, limit=20)
         hs = await horses_by_id({r["horse_id"] for r in ym if r.get("horse_id")})
         for r in ym:
             lines.append(f"{hs.get(r['horse_id'], {}).get('name', '?')} — {r['description']} ({r['service_date']}): marked by the office as entered in Yardman "
@@ -177,10 +215,10 @@ async def _charges(member, p, hids) -> dict:
     rows = await find_all("charge_candidates", cf, sort=[("service_date", -1)], limit=500)
     hs = await horses_by_id({r["horse_id"] for r in rows if r.get("horse_id")})
     if topic == "charges":
-        known = [r for r in rows if r.get("amount") is not None]
-        val = f" (€{sum(float(r['amount']) for r in known):.2f} known)" if known and has_perm(member, "rates.view") and total == len(rows) else ""
+        t = await finance.totals_for(member, cf)
+        val = f" (€{t['known_value']} known)" if t["known_count"] and t["known_value"] is not None else ""
         lines.append(f"{total} charge{'s' if total != 1 else ''} waiting for a decision{val}" +
-                     (f"; {len(rows) - len(known)} with no amount yet." if len(rows) - len(known) else "."))
+                     (f"; {t['unknown_count']} with no amount yet." if t["unknown_count"] else "."))
         lines += [f"{hs.get(r['horse_id'], {}).get('name', '?')} — {r['description']} — {('€' + r['amount']) if r.get('amount') else 'amount unknown'} ({r['service_date']})"
                   for r in rows[:SHOW]]
         lines += _more(min(SHOW, len(rows)), total, "charges")
@@ -198,6 +236,8 @@ async def _medication(member, p, hids, names) -> dict:
     tf = {"status": "active"} if topic == "active_treatments" else {"status": {"$in": ["draft", "active", "stopped", "completed"]}}
     allowed = await allowed_horse_ids(member)
     tf["horse_id"] = {"$in": hids} if hids else ({"$in": list(allowed)} if allowed is not None else {"$exists": True})
+    if p.get("_cutoff"):
+        tf["created_at"] = {"$lt": p["_cutoff"]}
     if p.get("date"):
         tf["$and"] = [{"$or": [{"start_date": None}, {"start_date": {"$lte": p.get("date_to") or p["date"]}}]},
                       {"$or": [{"end_date": None}, {"end_date": {"$gte": p["date"]}}]}]
@@ -209,6 +249,8 @@ async def _medication(member, p, hids, names) -> dict:
         lines.append(f"{hn}: {i.get('product') or '?'} {i.get('dose') or '?'}{i.get('unit') or ''} {i.get('route') or ''} {i.get('frequency') or ''} — {MED.get(i['status'], i['status'])}".replace("  ", " "))
         if topic == "medication":
             af = {"instruction_id": i["id"], "status": {"$in": ["given", "partial", "omitted", "refused", "held"]}}
+            if p.get("_cutoff"):
+                af["administered_at"] = {"$lt": p["_cutoff"]}
             if p.get("date"):
                 af["local_date"] = {"$gte": p["date"], "$lte": p.get("date_to") or p["date"]}
             n = await db.administrations.count_documents(af)
@@ -228,7 +270,8 @@ async def _medication(member, p, hids, names) -> dict:
                 lines.append("  • Not a prescription yet: nothing is given from it until a vet or trainer verifies it.")
     lines += _more(len(ins), total, "treatment records")
     mine = [m["channel_id"] async for m in db.memberships.find({"user_id": member["user_id"]}, {"channel_id": 1})]
-    pq = {"channel_id": {"$in": mine}, "items": {"$elemMatch": {"type": "treatment_instruction", "status": {"$in": ["needs_clarification", "needs_verification"]},
+    pq = {"channel_id": {"$in": mine}, **({"created_at": {"$lt": p["_cutoff"]}} if p.get("_cutoff") else {}),
+          "items": {"$elemMatch": {"type": "treatment_instruction", "status": {"$in": ["needs_clarification", "needs_verification"]},
                                                                 **({"horses.horse_id": {"$in": hids}} if hids else {})}}}
     for pr in await find_all("proposals", pq, sort=[("created_at", -1)], limit=5):
         for it in pr["items"]:
@@ -267,7 +310,7 @@ async def answer(member, p, q) -> dict:
         for h in hids:
             doc = await db.horses.find_one({"id": h}, {"_id": 0, "location": 1})
             lines.append(f"{hmap.get(h, {}).get('name')}: {(doc.get('location') or {}).get('label') or 'location not recorded'}.")
-            for o in await ledger.query(member, {"horse_ids": h, "group": "racing_movements", **({"occurred_date": f["occurred_date"]} if p.get("date") else {})}, limit=3):
+            for o in await _ops(member, {"horse_ids": h, "group": "racing_movements", **({"occurred_date": f["occurred_date"]} if p.get("date") else {})}, p, limit=3):
                 lines.append(f"  {o['title']} — {SAY.get(_state(o, h, today), _state(o, h, today))} {_when(o)}".rstrip())
         return {"lines": lines, "records": [{"label": n, "link": f"/horses/{h}"} for h, n in zip(hids, names)], "horse": hname, "evidence": []}
 
@@ -275,15 +318,17 @@ async def answer(member, p, q) -> dict:
         day = p.get("date_to") or p.get("date") or (Date.fromisoformat(today) - timedelta(days=1)).isoformat()
         f2 = {**({"horse_ids": {"$in": hids}} if hids else {}), "state": {"$in": ["planned", "rescheduled", "instructed", "mixed"]},
               "occurred_date": {"$gte": p["date"], "$lte": day} if p.get("date") else {"$lte": day}}
-        ops, total = await ledger.query(member, f2, limit=SHOW, sort=[("occurred_date", -1)], count=True)
+        ops, total = await _ops(member, f2, p, limit=SHOW, sort=[("occurred_date", -1)], count=True)
         hs = await horses_by_id({h for o in ops for h in o.get("horse_ids") or []})
         lines.append(f"{total} item{'s' if total != 1 else ''} planned for {day} or earlier with no report of being done:" if ops else
                      f"Nothing planned for {day} or earlier is still open.")
         lines += [f"{', '.join(hs.get(h, {}).get('name', '?') for h in o.get('horse_ids') or [])} — {o['title']} ({_when(o)})" for o in ops]
         lines += _more(len(ops), total, "open items")
         if has_perm(member, "accounts.view"):
-            n = await db.charge_candidates.count_documents({"status": {"$in": ["potential", "pending", "needs_information", "queried", "deferred"]}, "service_date": {"$lte": day},
-                                                            **({"horse_id": {"$in": hids}} if hids else {})})
+            import finance
+            n = (await finance.totals_for(member, {"status": {"$in": finance.OUTSTANDING}, "service_date": {"$lte": day},
+                                                   **({"horse_id": {"$in": hids}} if hids else {}),
+                                                   **({"created_at": {"$lt": p["_cutoff"]}} if p.get("_cutoff") else {})}))["count"]
             if n:
                 lines.append(f"{n} owner charge{'s' if n != 1 else ''} from {day} or earlier still to review.")
         return {"lines": lines, "records": [{"label": "Dailies", "link": "/dailies"}], "horse": hname, "evidence": await _evidence(member, ops)}
@@ -294,7 +339,7 @@ async def answer(member, p, q) -> dict:
         f["category"] = {"$in": cats}
     if words and not cats:
         f["title"] = {"$regex": "|".join(re.escape(w) for w in words), "$options": "i"}
-    ops, total = await ledger.query(member, f, limit=SHOW, sort=[("occurred_date", -1), ("updated_at", -1)], count=True)
+    ops, total = await _ops(member, f, p, limit=SHOW, sort=[("occurred_date", -1), ("updated_at", -1)], count=True)
     if not ops:
         what = " about " + ", ".join(words) if words else ""
         return {"lines": [NO_RECORD if not what else f"I can't find a record{what}" + (f" for {hname}" if hname else "") + " in YardApp. "

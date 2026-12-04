@@ -19,7 +19,42 @@ DEFAULT_TIERS = {"routine": ["anthropic", "claude-haiku-5-5"], "advanced": list(
 # Calculated (not provider-billed) cost per million tokens, USD; edit in config `ai_prices` when real rates are confirmed.
 DEFAULT_PRICES = {"claude-haiku-5-5": [1.0, 5.0], "claude-opus-5-5": [5.0, 25.0]}
 HIGH_RISK = {"treatment_instruction", "administration", "charge", "correction", "cancellation", "service_completed"}
-PROMPT_VERSION = "extract-v1.7"
+PROMPT_VERSION = "extract-v1.8"
+# Model routing (config `ai_routing`). Default: every message straight to the advanced model, which is the reference standard
+# for the independent historical benchmark. A cheaper tier is used only if independent testing shows comparable accuracy.
+ROUTING_MODES = ("advanced_only", "intelligent", "routine_only")
+DEFAULT_ROUTING = "advanced_only"
+RISK_RX = re.compile(r"\b(bute|mg|ml|dose|inject\w*|antibiotic\w*|sedat\w*|invoice|charge|cancel\w*|instead|wrong|not him|vet|lame|scope\w*|scan\w*|"
+                     r"x-?ray|treat\w*|medic\w*|bill\w*|owner\w*)\b", re.I)
+import contextvars  # noqa: E402
+BUDGET_RUN = contextvars.ContextVar("ai_budget_run", default=None)  # set by the historical replay: every provider request is pre-checked
+
+
+class BudgetExhausted(Exception):
+    """Raised BEFORE a provider request when the approved replay budget can't cover its conservative reservation."""
+
+
+def reservation_usd(model: str, system: str, prompt: str, n_images: int, prices: dict) -> float:
+    """Conservative pre-request estimate: characters/3 input tokens, 1,600 per image, 3,000 output tokens, plus 20%."""
+    pin, pout = prices.get(model, [25.0, 125.0])
+    return round(((len(system) + len(prompt)) / 3 + 1600 * n_images) * pin / 1e6 * 1.2 + 3000 * pout / 1e6 * 1.2, 6)
+
+
+async def reserve(amount: float, what: str) -> str | None:
+    run_id = BUDGET_RUN.get()
+    if not run_id:
+        return None
+    ok = await db.replay_runs.find_one_and_update(
+        {"id": run_id, "$expr": {"$lte": [{"$add": [{"$ifNull": ["$spent_usd", 0]}, {"$ifNull": ["$reserved_usd", 0]}, amount]}, "$approved_cost_usd"]}},
+        {"$inc": {"reserved_usd": amount}})
+    if not ok:
+        raise BudgetExhausted(f"approved budget can't cover the next {what} request (reserving ${amount:.4f})")
+    return run_id
+
+
+async def settle(run_id: str | None, reserved: float, spent: float):
+    if run_id:
+        await db.replay_runs.update_one({"id": run_id}, {"$inc": {"reserved_usd": -reserved, "spent_usd": spent, "provider_requests": 1}})
 TYPES = ["task", "task_update", "task_cancel", "treatment_instruction", "administration", "measurement", "observation",
          "service_request", "service_completed", "activity_completed", "movement", "exercise_plan", "feed_change", "equipment_request", "note"]
 TYPES_V1 = ["instruction", "instruction_update", "instruction_cancel", "activity_completed", "treatment_instruction", "administration", "measurement",
@@ -112,7 +147,11 @@ async def llm_json(system: str, prompt: str, images_b64: list | None = None, kin
         return hit["data"]
     chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=uid(), system_message=system).with_model(*model)
     files = [ImageContent(image_base64=b) for b in (images_b64 or [])]
+    held = reservation_usd(model[1], system, prompt, len(files), prices)
+    run_id = await reserve(held, kind)
+    base["budget"] = {"run_id": run_id, "reserved_usd": held} if run_id else None
     t0 = _t.monotonic()
+    cost = 0.0
     try:
         resp = await chat.send_message_with_tools(UserMessage(text=prompt, file_contents=files) if files else UserMessage(text=prompt))
         raw = resp.content or ""
@@ -121,18 +160,50 @@ async def llm_json(system: str, prompt: str, images_b64: list | None = None, kin
         ain, aout = (resp.usage.input_tokens or None), (resp.usage.output_tokens or None)  # provider-reported, when the provider returns it
         pin, pout = prices.get(model[1], [0, 0])
         cin, cout = (ain or tin), (aout or tout)
+        cost = round((cin * pin + cout * pout) / 1e6, 6)
         await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), **base, "ok": True, "chars": len(prompt), "est_input_tokens": tin, "est_output_tokens": tout,
                                       "actual_input_tokens": ain, "actual_output_tokens": aout,
                                       "token_basis": "provider-reported" if ain else "estimated (characters/4; images ~1500 each)",
-                                      "calc_cost_usd": round((cin * pin + cout * pout) / 1e6, 6), "billed_cost_usd": None,
+                                      "calc_cost_usd": cost, "billed_cost_usd": None,
                                       "cost_basis": "calculated from configured list prices x tokens; billed cost not available from the provider",
                                       "duration_s": round(_t.monotonic() - t0, 2),
                                       "images": len(files), "outcome_items": len(data.get("items") or []) if isinstance(data, dict) else None})
         await db.ai_cache.update_one({"key": key}, {"$set": {"key": key, "data": data, "model": model[1], "prompt_version": PROMPT_VERSION, "at": now_iso()}}, upsert=True)
         return data
     except Exception as e:
-        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), **base, "ok": False, "error": str(e)[:200], "duration_s": round(_t.monotonic() - t0, 2)})
+        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), **base, "ok": False, "error": str(e)[:200], "duration_s": round(_t.monotonic() - t0, 2),
+                                      "calc_cost_usd": 0, "cost_note": "failed request: the provider may still bill part of it; not measurable here"})
         raise
+    finally:
+        await settle(run_id, held, cost)
+
+
+async def routing_mode() -> str:
+    from core import get_config
+    m = await get_config("ai_routing", DEFAULT_ROUTING)
+    return m if m in ROUTING_MODES else DEFAULT_ROUTING
+
+
+async def extract(prompt: str, images: list, text: str, named: list | None, meta: dict, mode: str | None = None) -> tuple[dict, list]:
+    """One interpretation per message wherever possible. advanced_only: straight to the advanced model. intelligent: clearly
+    clinical/financial/corrective messages go straight to advanced (no double interpretation); others start routine and escalate.
+    routine_only: benchmark mode only."""
+    mode = mode or await routing_mode()
+    meta = {**meta, "routing": mode}
+    if images:
+        return await llm_json(system_prompt(), prompt, images, tier="vision", meta={**meta, "escalation": "attachment"}), ["vision"]
+    if mode == "advanced_only":
+        return await llm_json(system_prompt(), prompt, tier="advanced", meta={**meta, "escalation": "advanced_only"}), ["advanced (advanced_only)"]
+    if mode == "routine_only":
+        return await llm_json(system_prompt(), prompt, tier="routine", meta=meta), ["routine (routine_only)"]
+    if RISK_RX.search(text or ""):
+        return await llm_json(system_prompt(), prompt, tier="advanced", meta={**meta, "escalation": "direct:risk_keywords"}), ["advanced (direct: risk keywords)"]
+    data, tiers = await llm_json(system_prompt(), prompt, tier="routine", meta=meta), ["routine"]
+    why = escalation_reason(data, [], text, named)
+    if why:
+        data = await llm_json(system_prompt(), prompt, tier="advanced", meta={**meta, "escalation": why})
+        tiers.append(f"advanced ({why})")
+    return data, tiers
 
 
 def escalation_reason(data: dict, images: list, text: str = "", named: list | None = None) -> str | None:
@@ -173,10 +244,14 @@ def heic_to_jpeg(raw: bytes) -> bytes:
 
 
 async def process_message(member: dict, msg: dict, force: bool = False, job_id: str | None = None):
+    # confidentiality first: nothing from a confidential group is read, matched, or sent to any AI provider
+    ch = await db.channels.find_one({"id": msg["channel_id"]}, {"_id": 0})
+    if not ch or ch.get("confidential"):
+        return
     text = (msg.get("transcript") or msg.get("text") or "").strip()
     images = []
     for aid in msg.get("attachment_ids", []):
-        a = await db.attachments.find_one({"id": aid}, {"_id": 0})
+        a = await db.attachments.find_one({"id": aid, "message_id": msg["id"]}, {"_id": 0})
         if a and a["mime"] in ("image/jpeg", "image/png", "image/webp") and a["size"] < 5_000_000:
             images.append({"id": aid, "b64": base64.b64encode(await get_bytes(a["path"])).decode()})
         elif a and (a["mime"] in ("image/heic", "image/heif") or (a.get("filename") or "").lower().endswith((".heic", ".heif"))) and a["size"] < 25_000_000:
@@ -202,11 +277,10 @@ async def process_message(member: dict, msg: dict, force: bool = False, job_id: 
     if not tasks_enabled() and text:
         try:
             _, answered = await match_open_questions(member, {**msg, "text": text})
+        except BudgetExhausted:
+            raise
         except Exception as e:
             log.error("clarification match failed: %s", e)
-    ch = await db.channels.find_one({"id": msg["channel_id"]}, {"_id": 0})
-    if ch and ch.get("confidential"):
-        return
     pid = (prev or {}).get("id") or uid()
     await db.proposals.update_one({"message_id": msg["id"]}, {"$set": {"id": pid, "message_id": msg["id"], "channel_id": msg["channel_id"],
                                   "author_id": member["user_id"], "status": "processing", "items": prior, "created_at": (prev or {}).get("created_at") or now_iso(),
@@ -214,7 +288,9 @@ async def process_message(member: dict, msg: dict, force: bool = False, job_id: 
                                   "source_attachment_ids": [i["id"] for i in images]}}, upsert=True)
     try:
         idx = await horse_index(None)  # central register for identification; reads stay permission-scoped
-        staff = await find_all("users", {"role": {"$ne": "pending"}}, proj={"_id": 0, "user_id": 1, "name": 1, "role": 1})
+        # only the people in THIS group (not the whole staff register): enough to resolve "Bob did it", nothing more
+        mids = [m["user_id"] async for m in db.memberships.find({"channel_id": msg["channel_id"]}, {"user_id": 1})]
+        staff = await find_all("users", {"user_id": {"$in": mids}, "role": {"$ne": "pending"}}, proj={"_id": 0, "user_id": 1, "name": 1, "role": 1})
         if tasks_enabled():
             open_tasks = await find_all("tasks", {"requester_id": member["user_id"], "status": {"$in": ["proposed", "assigned", "acknowledged", "in_progress"]}},
                                         sort=[("created_at", -1)], limit=10, proj={"_id": 0, "id": 1, "title": 1, "due_at": 1})
@@ -224,22 +300,24 @@ async def process_message(member: dict, msg: dict, force: bool = False, job_id: 
             named = [h["id"] for h in idx if any(n and len(n) > 2 and n.lower() in tl for n in [h.get("name"), h.get("stable_name"), *(h.get("aliases") or [])])]
             chn = {c["id"]: c["name"] for c in await find_all("channels", {}, proj={"_id": 0, "id": 1, "name": 1})}
             open_tasks = [{"id": x["id"], "title": x["text"], "due_at": x.get("planned_for") or x.get("planned_date"),
-                           "group": chn.get((x.get("source") or {}).get("channel_id"))}
-                          for x in await open_activities(msg["channel_id"], member["user_id"], named, msg.get("created_at"))]
+                           "group": chn.get((x.get("source") or {}).get("channel_id")) if not x.get("basic_only") else "another group"}
+                          for x in await open_activities(msg["channel_id"], member, named, msg.get("created_at"))]
         mt = datetime.fromisoformat(msg["created_at"]).astimezone(TZ)
         recent = await find_all("messages", {"channel_id": msg["channel_id"], "created_at": {"$lt": msg["created_at"]}}, sort=[("created_at", -1)], limit=5,
                                 proj={"_id": 0, "text": 1, "transcript": 1, "id": 1})
+        # a linked reply is used only if it is an EARLIER message in the SAME group
         reply = next((m for m in recent if m["id"] == msg.get("reply_to")), None) or (
-            await db.messages.find_one({"id": msg.get("reply_to")}, {"_id": 0, "text": 1}) if msg.get("reply_to") else None)
+            await db.messages.find_one({"id": msg.get("reply_to"), "channel_id": msg["channel_id"], "created_at": {"$lt": msg["created_at"]}}, {"_id": 0, "text": 1})
+            if msg.get("reply_to") else None)
         thread = " | ".join((m.get("text") or m.get("transcript") or "")[:160] for m in reversed(recent))
-        replied_tasks = [t["id"] for t in await find_all("tasks" if tasks_enabled() else "plans", {"source.message_id": msg.get("reply_to"),
+        replied_tasks = [t["id"] for t in await find_all("tasks" if tasks_enabled() else "plans", {"source.message_id": msg.get("reply_to"), "source.channel_id": msg["channel_id"],
                                                          "status": {"$nin": ["completed", "cancelled", "reported_done", "reported_completed", "verified_completed"]}},
                                                          proj={"_id": 0, "id": 1})] if msg.get("reply_to") else []
         lbl_open, lbl_rep = ("OPEN_TASKS", "TASKS_CREATED_FROM_REPLIED_MESSAGE") if tasks_enabled() else ("OPEN_ACTIVITIES", "ACTIVITIES_FROM_REPLIED_MESSAGE")
         prompt = (f"MESSAGE_TIME: {mt.strftime('%A %Y-%m-%d %H:%M')} Europe/Dublin\nAUTHOR: {member['name']} ({member['role']})\n"
                   f"HORSES: {'; '.join(h['name'] + (' (' + ', '.join(h.get('aliases') or []) + ')' if h.get('aliases') else '') for h in idx)}\n"
                   f"STAFF: {'; '.join(s['name'] for s in staff)}\n"
-                  f"{lbl_open} (from any group; 'group' = where it was raised): {json.dumps([{'id': t['id'], 'title': t['title'], 'group': t.get('group'), 'due': local_fmt(t.get('due_at')) if t.get('due_at') and len(str(t['due_at'])) > 10 else t.get('due_at')} for t in open_tasks])}\n"
+                  f"{lbl_open} (same group in full; other groups: basic facts only; 'group' = where it was raised): {json.dumps([{'id': t['id'], 'title': t['title'], 'group': t.get('group'), 'due': local_fmt(t.get('due_at')) if t.get('due_at') and len(str(t['due_at'])) > 10 else t.get('due_at')} for t in open_tasks])}\n"
                   f"RECENT_THREAD (context only, do not extract from it): {thread}\n"
                   + (f"REPLYING_TO: {(reply or {}).get('text', '')[:200]}\n" if reply else "")
                   + (f"{lbl_rep} (prefer these for 'it'/'that'): {json.dumps(replied_tasks)}\n" if replied_tasks else "")
@@ -247,14 +325,7 @@ async def process_message(member: dict, msg: dict, force: bool = False, job_id: 
                      f"that answer — every NEW instruction, report or correction must still be its own item): {json.dumps([a[2] for a in answered])}\n" if answered else "") +
                   f"<message>\n{text}\n</message>" + ("\n(Attached photo(s): extract each row.)" if images else ""))
         meta = {"job_id": job_id, "message_id": msg["id"]}
-        if images:
-            data, tiers = await llm_json(system_prompt(), prompt, [i["b64"] for i in images], tier="vision", meta={**meta, "escalation": "attachment"}), ["vision"]
-        else:
-            data, tiers = await llm_json(system_prompt(), prompt, tier="routine", meta=meta), ["routine"]
-            why = escalation_reason(data, images, text, named if not tasks_enabled() else None)
-            if why:
-                data = await llm_json(system_prompt(), prompt, tier="advanced", meta={**meta, "escalation": why})
-                tiers.append(f"advanced ({why})")
+        data, tiers = await extract(prompt, [i["b64"] for i in images], text, named if not tasks_enabled() else None, meta)
         await db.proposals.update_one({"id": pid}, {"$set": {"ai_tiers": tiers}})
         items = list(prior)
         off = max([p["idx"] for p in prior] + [-1]) + 1
@@ -281,6 +352,9 @@ async def process_message(member: dict, msg: dict, force: bool = False, job_id: 
         await db.messages.update_one({"id": msg["id"]}, {"$set": {"classification": data.get("classification")}})
         if items and not tasks_enabled():
             await auto_handle(member, pid, msg)
+    except BudgetExhausted:
+        await db.proposals.update_one({"id": pid}, {"$set": {"status": "processing", "error": "paused: approved AI budget reached before this request"}})
+        raise
     except Exception as e:
         log.error("extraction failed: %s", e)
         await db.proposals.update_one({"id": pid}, {"$set": {"status": "failed", "error": "AI extraction unavailable — use manual entry"}})
@@ -392,8 +466,9 @@ async def apply_answer(member, pid: str, idx: int, reply: str, source: dict) -> 
         if m:
             merged["end_date"] = (date.fromisoformat(merged["start_date"]) + timedelta(days=int(m.group(1)) - 1)).isoformat()
     from activities import open_activities
-    open_t = [{"id": x["id"], "title": x["text"], "due_at": x.get("planned_for")} for x in await open_activities(p["channel_id"], member["user_id"])]
-    staff = await find_all("users", {"role": {"$ne": "pending"}}, proj={"_id": 0, "user_id": 1, "name": 1, "role": 1})
+    open_t = [{"id": x["id"], "title": x["text"], "due_at": x.get("planned_for")} for x in await open_activities(p["channel_id"], member)]
+    mids = [m["user_id"] async for m in db.memberships.find({"channel_id": p["channel_id"]}, {"user_id": 1})]
+    staff = await find_all("users", {"user_id": {"$in": mids}, "role": {"$ne": "pending"}}, proj={"_id": 0, "user_id": 1, "name": 1, "role": 1})
     new = await validate_item(member, idx, merged, f"{p['source_text']}\n{reply}", await horse_index(None), staff, open_t)
     new["summary"] = data.get("summary") or it.get("summary")
     new["conversation"] = (it.get("conversation") or []) + [{"by": member["user_id"], "name": member["name"], "text": reply, "at": source.get("at") or now_iso()}]

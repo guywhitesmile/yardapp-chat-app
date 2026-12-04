@@ -67,10 +67,11 @@ export default function AccountsDaily() {
       <Big small>Accounts</Big>
       <ErrorNote error={error} />
       {loading && !d ? <Spinner /> : d && <>
-        <p className="text-[14px] text-[#6B7280]" data-testid="accounts-daily-summary">{e2(s.combined.known_value)} known outstanding · {s.combined.unknown_count} without an amount · Yardman not connected</p>
-        <p className="text-[12px] text-[#9CA3AF] mt-0.5">Today {e2(s.today.known_value)} + earlier {e2(s.previous.known_value)}{s.held.count ? ` + held ${e2(s.held.known_value)}` : ""} = {e2(s.combined.known_value)}</p>
+        <p className="text-[14px] text-[#6B7280]" data-testid="accounts-daily-summary">{e2(s.combined.known_value)} known outstanding, all dates · {s.combined.unknown_count} without an amount (not valued) · Yardman not connected</p>
+        <p className="text-[12px] text-[#9CA3AF] mt-0.5" data-testid="accounts-daily-breakdown">Service date {date}: {e2(s.today.known_value)} + earlier {e2(s.previous.known_value)}{s.later.count ? ` + later dates ${e2(s.later.known_value)}` : ""}{s.held.count ? ` + held ${e2(s.held.known_value)}` : ""} = {e2(s.combined.known_value)}</p>
         <Group title="Today" rows={d.today} rights={rights} reload={reload} testid="acc-group-today" empty="Nothing new today." />
         <Group title="Previous outstanding" rows={d.previous} rights={rights} reload={reload} testid="acc-group-previous" collapsed />
+        {d.later?.length > 0 && <Group title="Later service dates" rows={d.later} rights={rights} reload={reload} testid="acc-group-later" collapsed />}
         <Group title="Held for investigation" rows={d.held} rights={rights} reload={reload} testid="acc-group-held" />
         <Group title="Reviewed (last 7 days)" rows={d.reviewed} rights={[]} reload={reload} testid="acc-group-reviewed" collapsed />
         <Sec>&nbsp;</Sec>

@@ -214,8 +214,8 @@ class TestAccountsArithmetic:
         for k in ("today", "previous", "held"):
             assert s[k]["count"] == len(a[k])
             assert abs(float(s[k]["known_value"]) - sum(float(r["amount"]) for r in a[k] if r.get("amount") is not None)) < 0.005
-        assert s["combined"]["count"] == s["today"]["count"] + s["previous"]["count"] + s["held"]["count"]
-        assert abs(float(s["combined"]["known_value"]) - sum(float(s[k]["known_value"]) for k in ("today", "previous", "held"))) < 0.005
+        assert s["combined"]["count"] == s["today"]["count"] + s["previous"]["count"] + s["later"]["count"] + s["held"]["count"]  # all dates
+        assert abs(float(s["combined"]["known_value"]) - sum(float(s[k]["known_value"]) for k in ("today", "previous", "later", "held"))) < 0.005
         assert api("trainer").get(f"/api/dailies2?date={TODAY}").json()["accounts"]["combined"] == s["combined"]
         ids = [r["id"] for k in ("today", "previous", "held") for r in a[k]]
         assert len(ids) == len(set(ids))

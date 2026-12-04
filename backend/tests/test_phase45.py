@@ -267,10 +267,12 @@ class TestCrossGroupAndReprocessAI:
     def test_reprocessing_creates_no_duplicates(self, api):
         m, p = post(api, "Helvick Dancer has a small cut on his near fore, keep an eye on it")
         n_obs = DB.observations.count_documents({"source.message_id": m["id"]})
+        n_ops = DB.operations.count_documents({"evidence.message_id": m["id"]})
         api("admin_demo").post(f"/api/proposals/{p['id']}/retry")
         time.sleep(25)
         assert DB.observations.count_documents({"source.message_id": m["id"]}) == n_obs
-        assert DB.operations.count_documents({"evidence.message_id": m["id"]}) <= max(1, n_obs)
+        # reprocessing adds nothing (how many records one message yields depends on the model's reading of it)
+        assert DB.operations.count_documents({"evidence.message_id": m["id"]}) == n_ops
 
     def test_usage_records_model_tier_cost_and_duration(self):
         u = DB.ai_usage.find_one({"kind": "extraction", "ok": True, "cache_hit": {"$ne": True}}, sort=[("at", -1)])

@@ -189,6 +189,8 @@ async def post_message(member, cid, body: MsgIn, transcript: str | None = None):
         return {**ex, "duplicate": True}
     users = await find_all("users", {}, proj={"_id": 0, "user_id": 1, "name": 1})
     mentions = [u["user_id"] for u in users if u.get("name") and f"@{u['name'].split()[0].lower()}" in (body.text or "").lower()]
+    # only files uploaded to THIS group can be attached (a file id from another group is ignored, never re-linked)
+    body.attachment_ids = [a["id"] for a in await find_all("attachments", {"id": {"$in": body.attachment_ids or []}, "channel_id": cid}, proj={"_id": 0, "id": 1})]
     msg = {"id": uid(), "channel_id": cid, "author_id": member["user_id"], "text": body.text, "kind": body.kind, "client_id": body.client_id,
            "reply_to": body.reply_to, "attachment_ids": body.attachment_ids, "mentions": mentions, "reactions": {}, "acks": [],
            "transcript": transcript, "transcript_edited": False, "created_at": now_iso(), "server_received_at": now_iso(), "yard_id": "knockeen"}
@@ -199,7 +201,7 @@ async def post_message(member, cid, body: MsgIn, transcript: str | None = None):
         await db.messages.insert_one(msg)
     except DuplicateKeyError:
         return {**clean(await db.messages.find_one({"client_id": body.client_id, "author_id": member["user_id"]}, {"_id": 0})), "duplicate": True}
-    await db.attachments.update_many({"id": {"$in": body.attachment_ids}}, {"$set": {"message_id": msg["id"]}})
+    await db.attachments.update_many({"id": {"$in": body.attachment_ids}, "channel_id": cid}, {"$set": {"message_id": msg["id"]}})
     await db.memberships.update_one({"channel_id": cid, "user_id": member["user_id"]}, {"$set": {"last_read_at": now_iso()}})
     from notify import notify
     for u in mentions:
@@ -289,22 +291,38 @@ async def voice(cid: str, file: UploadFile = File(...), client_id: str = Form(..
 
 
 async def transcribe_bytes(raw: bytes, name: str, meta: dict | None = None) -> str:
-    """Speech-to-text (whisper-1). Usage is logged with the audio size; the provider bills per audio minute."""
+    """Speech-to-text (whisper-1, billed per audio minute). The provider-reported duration is logged with a calculated cost;
+    during a historical replay the approved budget is checked BEFORE the request (conservative reservation)."""
     import io
     import time as _t
     from emergentintegrations.llm.openai import OpenAISpeechToText
+    from ai import reserve, settle
+    from core import get_config
+    rate = float((await get_config("ai_prices", {}) or {}).get("whisper-1-per-minute", 0.006))
+    est_min = max(1.0, len(raw) / 4000 / 60)  # conservative: ~32 kbit/s audio, at least one minute
+    held = round(est_min * rate * 1.2, 6)
+    run_id = await reserve(held, "transcription")
     f = io.BytesIO(raw)
     f.name = name
     t0 = _t.time()
+    cost = 0.0
     try:
-        r = await OpenAISpeechToText(api_key=os.environ["EMERGENT_LLM_KEY"]).transcribe(file=f, model="whisper-1", response_format="json", language="en")
+        r = await OpenAISpeechToText(api_key=os.environ["EMERGENT_LLM_KEY"]).transcribe(file=f, model="whisper-1", response_format="verbose_json", language="en")
+        dur = getattr(r, "duration", None)
+        basis = "provider-reported audio duration" if dur else "duration not reported: estimated from file size (~32 kbit/s)"
+        dur = float(dur) if dur else len(raw) / 4000
+        cost = round(dur / 60 * rate, 6)
         await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": "transcription", "model": "whisper-1", "ok": True, "bytes": len(raw),
-                                      "duration_s": round(_t.time() - t0, 2), "tokens_actual": None, "cost_basis": "per audio minute (duration not reported)",
-                                      **(meta or {})})
+                                      "audio_seconds": round(dur, 1), "duration_basis": basis, "calc_cost_usd": cost, "billed_cost_usd": None,
+                                      "cost_basis": f"calculated: audio minutes x ${rate}/min list price; billed cost not available",
+                                      "duration_s": round(_t.time() - t0, 2), "budget": {"run_id": run_id, "reserved_usd": held} if run_id else None, **(meta or {})})
         return r.text
     except Exception as e:
-        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": "transcription", "model": "whisper-1", "ok": False, "error": str(e)[:200], **(meta or {})})
+        await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": "transcription", "model": "whisper-1", "ok": False, "error": str(e)[:200],
+                                      "calc_cost_usd": 0, **(meta or {})})
         raise
+    finally:
+        await settle(run_id, held, cost)
 
 
 @router.post("/transcribe")

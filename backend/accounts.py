@@ -17,8 +17,17 @@ from notify import notify
 router = APIRouter(prefix="/api")
 DEFAULT_RIGHTS = {"trainer": ["approve", "decline", "query", "defer"],
                   "accounts": ["approve", "decline", "query", "defer", "amend", "resolve_query", "reverse"]}
-OUTSTANDING = ["potential", "pending", "needs_information", "queried", "deferred"]
+from finance import OUTSTANDING, HELD_DUP, CLASSES  # noqa: E402  (one shared definition for every financial view)
+import finance  # noqa: E402
 STALE_HOURS = 24
+
+
+async def load_for(member: dict, cid: str) -> dict:
+    """Object-level check: a charge on a horse outside the caller's scope is reported as not found."""
+    c = await db.charge_candidates.find_one({"id": cid}, {"_id": 0})
+    if not c or not await finance.may_access(member, c):
+        raise HTTPException(404, "Not found")
+    return c
 
 
 async def owners_on(horse_id: str, day: str) -> list[dict]:
@@ -51,7 +60,10 @@ async def dup_check(c: dict) -> dict:
         exact = x.get("reference") == c["idempotency_hash"] or (x.get("amount") == c.get("amount") and x.get("quantity") == c.get("quantity"))
         matches.append({"kind": "yardman_exact" if exact else "yardman_possible", "id": x["id"], "external_id": x.get("external_id"),
                         "amount": x.get("amount"), "entered_by": x.get("entered_by"), "source": x.get("source")})
-    if any(m["kind"] == "yardman_exact" for m in matches):
+    res = c.get("dup_resolution") or {}
+    if matches and res.get("resolution") == "not_duplicate" and {m["id"] for m in matches} <= set(res.get("match_ids") or []):
+        st = "cleared_not_duplicate"  # a named person checked exactly these matches; any NEW match flags it again
+    elif any(m["kind"] == "yardman_exact" for m in matches):
         st = "already_in_yardman"
     elif matches:
         st = "possible_duplicate"
@@ -204,10 +216,22 @@ class DecisionIn(BaseModel):
     version: Optional[int] = None
 
 
+class BatchItem(BaseModel):
+    id: str
+    version: int
+
+
 class BatchIn(BaseModel):
-    ids: list[str]
+    items: list[BatchItem]
     action: str
     reason: str = ""
+
+
+class DupIn(BaseModel):
+    resolution: str
+    note: str
+    match_ids: list[str]
+    version: int
 
 
 class RuleIn(BaseModel):
@@ -227,31 +251,42 @@ class RuleIn(BaseModel):
 
 
 @router.get("/accounts/candidates")
-async def list_candidates(status: str = "", date: str = "", horse_id: str = "", outstanding: bool = False,
-                          member: dict = Depends(require_perm("accounts.view"))):
+async def list_candidates(status: str = "", cls: str = "", date: str = "", horse_id: str = "", outstanding: bool = False,
+                          limit: int = 200, offset: int = 0, member: dict = Depends(require_perm("accounts.view"))):
+    """Totals always cover the WHOLE selection (finance.totals_for); only the listed rows are paged."""
     q = {}
-    if outstanding:
+    if outstanding or cls == "outstanding":
         q["status"] = {"$in": OUTSTANDING}
+    elif cls:
+        if cls not in CLASSES:
+            raise HTTPException(422, f"cls must be one of {', '.join(CLASSES)}")
+        q["status"] = {"$in": CLASSES[cls]}
     elif status:
         q["status"] = {"$in": status.split(",")}
     if date:
         q["service_date"] = date
     if horse_id:
         q["horse_id"] = horse_id
-    rows = await decorate(member, await find_all("charge_candidates", q, sort=[("service_date", -1)], limit=1000))
-    return {"items": rows, "totals": totals(rows)}
+    full = {"$and": [await finance.scope(member), q]}
+    limit = max(1, min(limit, 500))
+    cur = db.charge_candidates.find(full, {"_id": 0}).sort([("service_date", -1), ("id", 1)]).skip(max(0, offset)).limit(limit)
+    rows = await decorate(member, await cur.to_list(limit))
+    t = await finance.totals_for(member, q)
+    return {"items": rows, "totals": {**t, "known_total": t["known_value"], "scope": "all dates" if not date else f"service date {date}"},
+            "page": {"offset": offset, "limit": limit, "shown": len(rows), "total": t["count"], "more": offset + len(rows) < t["count"]},
+            "yardman": finance.YARDMAN}
 
 
 @router.get("/accounts/candidates/{cid}")
 async def get_candidate(cid: str, member: dict = Depends(require_perm("accounts.view"))):
-    c = await db.charge_candidates.find_one({"id": cid}, {"_id": 0})
-    if not c:
-        raise HTTPException(404, "Not found")
+    c = await load_for(member, cid)
     (c,) = await decorate(member, [c])
     c["events"] = await find_all("events", {"id": {"$in": c.get("event_ids", [])}})
     src = c.get("source") or {}
     if src.get("message_id"):
-        c["source_message"] = await db.messages.find_one({"id": src["message_id"]}, {"_id": 0})
+        m = await db.messages.find_one({"id": src["message_id"]}, {"_id": 0})
+        mine = m and await db.memberships.find_one({"channel_id": m["channel_id"], "user_id": member["user_id"]}, {"_id": 1})
+        c["source_message"] = m if mine else ({"hidden": True, "text": "(message in a group you're not in)"} if m else None)
     if src.get("invoice_line_id"):
         c["invoice_line"] = await db.invoice_lines.find_one({"id": src["invoice_line_id"]}, {"_id": 0})
     c["rule"] = await db.charge_rules.find_one({"id": c.get("rule_id")}, {"_id": 0}) if has_perm(member, "rates.view") else None
@@ -263,9 +298,9 @@ async def decide(member, cid, action, reason="", amount=None, version=None):
     rights = await get_config("decision_rights", DEFAULT_RIGHTS)
     if action not in rights.get(member["role"], []):
         raise HTTPException(403, f"{member['role']} cannot {action} charges")
-    c = await db.charge_candidates.find_one({"id": cid}, {"_id": 0})
-    if not c:
-        raise HTTPException(404, "Not found")
+    c = await load_for(member, cid)
+    if version is None:
+        raise HTTPException(428, "The charge's current version is required (reload and decide again)")
     if action in ("decline", "query", "defer") and not reason.strip():
         raise HTTPException(400, "A reason is required")
     ch, hist = {}, {"at": now_iso(), "by": member["user_id"], "action": action, "note": reason}
@@ -279,8 +314,8 @@ async def decide(member, cid, action, reason="", amount=None, version=None):
             raise HTTPException(409, "Duplicate of another charge for the same work — review in Accounts")
         if c.get("amount") is None:
             raise HTTPException(409, "Amount unknown — amend with a confirmed amount first")
-        if c.get("dup_status") in ("already_in_yardman", "possible_duplicate") and "duplicate" not in reason.lower():
-            raise HTTPException(409, "Possible duplicate — resolve first or approve with a reason mentioning the duplicate check")
+        if c.get("dup_status") in ("already_in_yardman", "possible_duplicate"):
+            raise HTTPException(409, "Possible duplicate: resolve it first (Not a duplicate / Is a duplicate)")
         ch = {"status": "approved", "approved_at": now_iso(), "approved_by": member["user_id"]}
     elif action == "decline":
         ch = {"status": "rejected", "rejected_reason": reason}
@@ -295,6 +330,8 @@ async def decide(member, cid, action, reason="", amount=None, version=None):
             raise HTTPException(400, "Amount required")
         hist["from"], hist["to"] = c.get("amount"), money(amount)
         ch = {"amount": money(amount), "status": "pending", "amended": True}
+        if c["status"] == "approved":  # the earlier approval stays on record; the new amount needs a fresh approval
+            ch["previous_approval"] = {"at": c.get("approved_at"), "by": c.get("approved_by"), "amount": c.get("amount")}
     elif action == "reverse":
         if c["status"] not in ("exported", "posted", "reconciled", "transfer_uncertain"):
             raise HTTPException(409, "Only exported/posted charges are reversed — decline or amend it instead")
@@ -311,7 +348,7 @@ async def decide(member, cid, action, reason="", amount=None, version=None):
         ch = {"status": "reversal_required", "reversal_id": adj["id"]}
     else:
         raise HTTPException(400, "Unknown action")
-    q = {"id": cid} if version is None else {"id": cid, "version": version}
+    q = {"id": cid, "version": version}
     doc = await db.charge_candidates.find_one_and_update(q, {"$set": {**ch, "updated_at": now_iso()}, "$inc": {"version": 1}, "$push": {"history": hist}},
                                                          projection={"_id": 0}, return_document=ReturnDocument.AFTER)
     if not doc:
@@ -331,22 +368,25 @@ async def api_decide(cid: str, body: DecisionIn, member: dict = Depends(require_
 class ManualYmIn(BaseModel):
     reference: str = ""
     note: str = ""
+    version: Optional[int] = None
 
 
 @router.post("/accounts/candidates/{cid}/already-in-yardman")
 async def mark_in_yardman(cid: str, body: ManualYmIn, member: dict = Depends(require_perm("accounts.manage"))):
     """Heather reports she already entered this charge in Yardman by hand. Reported, NOT independently reconciled; blocks any transfer."""
-    c = await db.charge_candidates.find_one({"id": cid}, {"_id": 0})
-    if not c:
-        raise HTTPException(404, "Not found")
+    c = await load_for(member, cid)
+    if body.version is None:
+        raise HTTPException(428, "The charge's current version is required (reload and try again)")
     if c["status"] in ("exported", "transfer_pending", "posted", "reconciled", "transfer_uncertain", "rejected", "reversed", "converted"):
         raise HTTPException(409, f"Can't mark a {c['status']} charge")
     mark = {"by": member["user_id"], "at": now_iso(), "reference": body.reference.strip() or None, "note": body.note.strip() or None,
             "verification": "manually_reported_not_reconciled"}
-    await db.charge_candidates.update_one({"id": cid}, {"$set": {"status": "recorded_in_yardman_manual", "yardman_manual": mark, "previous_status": c["status"],
+    r = await db.charge_candidates.update_one({"id": cid, "version": body.version}, {"$set": {"status": "recorded_in_yardman_manual", "yardman_manual": mark, "previous_status": c["status"],
                                                                  "updated_at": now_iso()}, "$inc": {"version": 1},
                                                         "$push": {"history": {"at": now_iso(), "by": member["user_id"], "action": "marked_in_yardman_manually",
                                                                               "note": body.reference or body.note}}})
+    if not r.modified_count:
+        raise HTTPException(409, "Conflict: charge changed, reload")
     await audit(member["user_id"], "charge.yardman_manual", "charge_candidate", cid, mark)
     return strip_rates(member, await db.charge_candidates.find_one({"id": cid}, {"_id": 0}))
 
@@ -354,21 +394,53 @@ async def mark_in_yardman(cid: str, body: ManualYmIn, member: dict = Depends(req
 
 @router.post("/accounts/candidates/batch")
 async def api_batch(body: BatchIn, member: dict = Depends(require_perm("accounts.decide"))):
+    """Each charge is decided against the version the reviewer saw. Unchanged charges are saved; changed ones are reported back."""
     res = []
-    for cid in body.ids:
+    for it in body.items:
         try:
-            await decide(member, cid, body.action, body.reason)
-            res.append({"id": cid, "ok": True})
+            await decide(member, it.id, body.action, body.reason, version=it.version)
+            res.append({"id": it.id, "ok": True})
         except HTTPException as e:
-            res.append({"id": cid, "ok": False, "error": e.detail})
-    return res
+            res.append({"id": it.id, "ok": False, "conflict": e.status_code == 409 and "Conflict" in str(e.detail), "error": e.detail})
+    return {"results": res, "saved": sum(1 for r in res if r["ok"]), "conflicts": [r["id"] for r in res if r.get("conflict")]}
+
+
+@router.post("/accounts/candidates/{cid}/duplicate-resolution")
+async def resolve_duplicate(cid: str, body: DupIn, member: dict = Depends(require_perm("accounts.decide"))):
+    """Explicit, audited duplicate decision. The reviewer must name every flagged match they checked and give a note."""
+    rights = await get_config("decision_rights", DEFAULT_RIGHTS)
+    if "approve" not in rights.get(member["role"], []):
+        raise HTTPException(403, f"{member['role']} cannot resolve duplicates")
+    c = await load_for(member, cid)
+    if c.get("dup_status") not in HELD_DUP:
+        raise HTTPException(409, "This charge is not flagged as a possible duplicate")
+    if body.resolution not in ("not_duplicate", "duplicate") or not body.note.strip():
+        raise HTTPException(422, "Choose not_duplicate or duplicate and give a note")
+    flagged = {m["id"] for m in c.get("dup_matches") or []}
+    if set(body.match_ids) != flagged:
+        raise HTTPException(422, {"detail": "Confirm every flagged match you checked", "flagged_match_ids": sorted(flagged)})
+    if c["status"] not in OUTSTANDING + ["approved"]:
+        raise HTTPException(409, f"Can't resolve a {c['status']} charge")
+    rec = {"resolution": body.resolution, "note": body.note.strip(), "match_ids": sorted(flagged), "matches": c.get("dup_matches"),
+           "by": member["user_id"], "at": now_iso(), "previous_dup_status": c.get("dup_status")}
+    ch = {"dup_resolution": rec, "dup_status": "cleared_not_duplicate"}
+    if body.resolution == "duplicate":
+        ch = {"dup_resolution": rec, "dup_status": "confirmed_duplicate", "status": "rejected", "rejected_reason": f"Duplicate: {body.note.strip()}"}
+    doc = await db.charge_candidates.find_one_and_update(
+        {"id": cid, "version": body.version}, {"$set": {**ch, "updated_at": now_iso()}, "$inc": {"version": 1},
+                                              "$push": {"history": {"at": now_iso(), "by": member["user_id"], "action": f"duplicate_{body.resolution}", "note": body.note}}},
+        projection={"_id": 0}, return_document=ReturnDocument.AFTER)
+    if not doc:
+        raise HTTPException(409, "Conflict: charge changed, reload")
+    await audit(member["user_id"], "charge.duplicate_resolution", "charge_candidate", cid, {k: rec[k] for k in ("resolution", "note", "match_ids")})
+    return strip_rates(member, doc)
 
 
 @router.post("/accounts/candidates/{cid}/recheck")
 async def api_recheck(cid: str, member: dict = Depends(require_perm("accounts.manage"))):
-    c = await db.charge_candidates.find_one({"id": cid}, {"_id": 0})
-    if not c:
-        raise HTTPException(404, "Not found")
+    c = await load_for(member, cid)
+    if c.get("dup_status") == "confirmed_duplicate":
+        return {"dup_status": c["dup_status"], "dup_matches": c.get("dup_matches")}
     d = await dup_check(c)
     await db.charge_candidates.update_one({"id": cid}, {"$set": d})
     return d
@@ -594,14 +666,15 @@ async def reconcile(member: dict = Depends(require_perm("accounts.manage"))):
 @router.get("/accounts/reports")
 async def reports(group: str = "status", member: dict = Depends(require_perm("accounts.view"))):
     field = {"status": "$status", "horse": "$horse_id", "service": "$service_code", "date": "$service_date"}.get(group, "$status")
-    rows = await db.charge_candidates.aggregate([{"$group": {"_id": field, "count": {"$sum": 1},
+    sc = await finance.scope(member)
+    rows = await db.charge_candidates.aggregate([{"$match": sc}, {"$group": {"_id": field, "count": {"$sum": 1},
                                                              "unknown": {"$sum": {"$cond": [{"$eq": ["$amount", None]}, 1, 0]}},
-                                                             "amounts": {"$push": "$amount"}}}, {"$sort": {"_id": 1}}]).to_list(1000)
+                                                             "amounts": {"$push": "$amount"}}}, {"$sort": {"_id": 1}}]).to_list(None)
     hs = await horses_by_id([r["_id"] for r in rows]) if group == "horse" else {}
     out = []
     for r in rows:
         tot = sum(Decimal(a) for a in r["amounts"] if a is not None)
         out.append({"key": hs.get(r["_id"], {}).get("name", r["_id"]), "count": r["count"], "unknown": r["unknown"],
                     "known_total": money(tot) if has_perm(member, "rates.view") else None})
-    rejected = await find_all("charge_candidates", {"status": "rejected"}, proj={"_id": 0, "id": 1, "description": 1, "rejected_reason": 1, "service_date": 1})
+    rejected = await find_all("charge_candidates", {**sc, "status": "rejected"}, limit=None, proj={"_id": 0, "id": 1, "description": 1, "rejected_reason": 1, "service_date": 1})
     return {"rows": out, "rejected": rejected}

@@ -1,7 +1,8 @@
 """Accuracy benchmark for YardApp interpretation. Two parts:
 
 1) EXTRACTION benchmark (per message, every configured tier):
-   python scripts/benchmark.py extract --labels FILE.jsonl [--split test] [--tiers routine,advanced] [--allow-unreviewed]
+   python scripts/benchmark.py extract --labels FILE.jsonl [--split test] [--tiers advanced_only,intelligent,routine_only] [--allow-unreviewed]
+   (--tiers also accepts the raw tiers routine / advanced; the three routing modes run the production routing path)
    Line: {"id", "split": "dev"|"test", "text", "author_role", "time"?, "context"?, "labeller", "reviewed_by",
           "expected": {"needs_clarification": bool, "items": [{"type", "horses": [...], "phase": "instruction|completion|observation",
              "medication": {"product","dose","route","frequency","duration"}?, "date": "YYYY-MM-DD"?, "time": "HH:MM"?, "service_completed": bool?}]}}
@@ -170,7 +171,7 @@ def check_labels(rows, allow):
 
 
 async def extract(a):
-    from ai import llm_json, system_prompt
+    from ai import llm_json, system_prompt, extract, ROUTING_MODES
     rows = [r for r in (json.loads(x) for x in open(a.labels) if x.strip()) if r.get("split") == a.split]
     independent = check_labels(rows, a.allow_unreviewed)
     horses = await db.horses.find({}, {"_id": 0, "name": 1, "aliases": 1}).to_list(None)
@@ -184,14 +185,18 @@ async def extract(a):
             prompt = (f"MESSAGE_TIME: {r.get('time') or datetime.now(TZ).strftime('%A %Y-%m-%d %H:%M')} Europe/Dublin\nAUTHOR: ({r.get('author_role', 'staff')})\n"
                       f"HORSES: {reg}\nRECENT_THREAD (context only): {' | '.join(r.get('context') or [])}\n<message>\n{r['text']}\n</message>")
             try:
-                got = (await llm_json(system_prompt(), prompt + f"\n<!-- {run_id} -->", tier=tier, kind="benchmark", meta={"message_id": r["id"], "job_id": run_id})).get("items") or []
+                if tier in ROUTING_MODES:  # the production routing path (one interpretation, or routine then escalation)
+                    data, _ = await extract(prompt + f"\n<!-- {run_id} -->", [], r["text"], None, {"message_id": r["id"], "job_id": run_id}, mode=tier)
+                    got = data.get("items") or []
+                else:
+                    got = (await llm_json(system_prompt(), prompt + f"\n<!-- {run_id} -->", tier=tier, kind="benchmark", meta={"message_id": r["id"], "job_id": run_id})).get("items") or []
             except Exception as e:
                 got = []
                 acc["ai_failures"] += [0, 0, 1]
                 print("error", r["id"], e)
             score_message(r["expected"], got, acc)
         usage = await db.ai_usage.find({"job_id": run_id}, {"_id": 0}).to_list(None)
-        report["tiers"][tier] = {"model": (usage[0]["model"] if usage else None), "seconds": round(time.time() - t0, 1),
+        report["tiers"][tier] = {"model": sorted({u["model"] for u in usage}) if usage else None, "requests": len(usage), "seconds": round(time.time() - t0, 1),
                                  "calc_cost_usd": round(sum(u.get("calc_cost_usd") or 0 for u in usage), 5),
                                  "tokens_provider_reported": sum((u.get("actual_input_tokens") or 0) + (u.get("actual_output_tokens") or 0) for u in usage),
                                  "tokens_estimated": sum((u.get("est_input_tokens") or 0) + (u.get("est_output_tokens") or 0) for u in usage),
@@ -276,7 +281,7 @@ if __name__ == "__main__":
     ap.add_argument("--labels")
     ap.add_argument("--scenario")
     ap.add_argument("--split", default="test")
-    ap.add_argument("--tiers", default="routine,advanced")
+    ap.add_argument("--tiers", default="advanced_only,intelligent,routine_only")
     ap.add_argument("--allow-unreviewed", action="store_true")
     a = ap.parse_args()
     if not env_switch_allowed():
