@@ -63,6 +63,13 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 
 
 
+
+## Update 2026-12-04 (conversational clarification)
+- Needs Attention redesigned: compact collapsed entries (horse, original message, plain "Understood" summary, only the missing questions); reply by text or voice note (/api/transcribe) via POST /api/attention/{pid}/{idx}/reply; AI fills fields, re-validates, files when safe.
+- Ordinary group-chat messages that answer an open question are auto-linked (match_open_questions) and resolve it; the answer message no longer creates a duplicate item.
+- Medication stays DRAFT until clinical verification/activation; no assumed dose/route/start; durations -> end_date only when start is known.
+- Structured ProposalCard kept only behind "Edit details (advanced)" for managers/authorised clinicians. Tested: iteration_6 + fixes (6/6 pass).
+
 ## MOCKED / not live (explicit)
 - **Yardman: a MOCK test adapter only.** There is no verified API, and automatic posting is blocked. Exports are CSV files marked pending reconciliation.
 - **Email mailbox: no provider connector.** Only the forwarding webhook endpoint exists, and no mail provider has been configured to call it.

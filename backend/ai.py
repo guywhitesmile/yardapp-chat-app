@@ -114,9 +114,11 @@ async def process_message(member: dict, msg: dict, force: bool = False):
         return
     if not force and await db.proposals.find_one({"message_id": msg["id"]}):
         return
+    answered = []
     if not tasks_enabled() and text:
         try:
-            if await match_open_questions(member, {**msg, "text": text}):
+            only, answered = await match_open_questions(member, {**msg, "text": text})
+            if only:
                 return
         except Exception as e:
             log.error("clarification match failed: %s", e)
@@ -161,7 +163,10 @@ async def process_message(member: dict, msg: dict, force: bool = False):
         for i, it in enumerate(data.get("items") or []):
             if it.get("type") not in (TYPES if tasks_enabled() else TYPES_V1):
                 continue
-            items.append(await validate_item(member, i, it, text, idx, staff, open_tasks))
+            v = await validate_item(member, i, it, text, idx, staff, open_tasks)
+            if any(v["type"] == t and hs & {h.get("horse_id") for h in v.get("horses") or []} for t, hs in answered):
+                continue
+            items.append(v)
         status = "pending_review" if items else "no_action"
         await db.proposals.update_one({"id": pid}, {"$set": {"status": status, "classification": data.get("classification"), "items": items}})
         await db.messages.update_one({"id": msg["id"]}, {"$set": {"classification": data.get("classification")}})
@@ -245,8 +250,11 @@ def still_needed(it: dict) -> list:
     qs = [q for q in it.get("questions") or [] if q]
     unresolved = [h for h in it.get("horses") or [] if h.get("status") != "resolved"]
     qs += [f"Which horse is “{h.get('mention')}”?" for h in unresolved if not any("horse" in q.lower() for q in qs)]
-    if not qs:
-        qs += [PLAIN_Q.get(m, "") for m in it.get("missing") or [] if PLAIN_Q.get(m)]
+    kw = {"route": ("given", "route", "mouth", "oral", "inject", "feed"), "start_date": ("start", "when"), "dose": ("dose", "how much"),
+          "unit": ("unit", "dose"), "frequency": ("often", "times", "frequency"), "product": ("which medic", "product", "what medic")}
+    for m in it.get("missing") or []:
+        if PLAIN_Q.get(m) and not any(k in q.lower() for q in qs for k in kw.get(m, (m,))):
+            qs.append(PLAIN_Q[m])
     return [q for q in qs if q] or (["Please confirm the details are right."] if it.get("flags") else [])
 
 
@@ -262,7 +270,9 @@ async def apply_answer(member, pid: str, idx: int, reply: str, source: dict) -> 
                                        f"STILL_NEEDED: {still_needed(it)}\nORIGINAL_MESSAGE: {p['source_text']}\n"
                                        f"REPLY_TIME: {at.strftime('%A %Y-%m-%d %H:%M')}\nREPLY from {member['name']}: {reply}", kind="clarification")
     merged = {**{k: it.get(k) for k in CORE_FIELDS}, **{k: v for k, v in (data.get("fields") or {}).items() if k in CORE_FIELDS and v not in (None, "")}}
-    merged["horse_mentions"] = data.get("horse_mentions") or [h.get("name") or h.get("mention") for h in it["horses"]]
+    known = [h.get("name") or h.get("mention") for h in it["horses"]]
+    unresolved = any(h.get("status") != "resolved" for h in it["horses"]) or not it["horses"]
+    merged["horse_mentions"] = (data.get("horse_mentions") or known) if unresolved else known
     merged["confidence"] = 1.0
     if merged.get("duration") and not merged.get("end_date") and merged.get("start_date"):
         m = re.match(r"(\d+)\s*day", str(merged["duration"]))
@@ -314,11 +324,11 @@ async def match_open_questions(member, msg: dict) -> bool:
                                                           "items.status": "needs_clarification"}, limit=20)
              for i in p["items"] if i["status"] == "needs_clarification"]
     if not open_ or not (msg.get("text") or msg.get("transcript")):
-        return False
+        return False, []
     qs = [{"key": f"{p['id']}:{i['idx']}", "about": i.get("summary") or i.get("title"), "original": p["source_text"][:200],
            "waiting_for": still_needed(i)} for p, i in open_]
     data = await llm_json(MATCH_SYS, f"OPEN_QUESTIONS: {json.dumps(qs)}\nNEW_MESSAGE from {member['name']}: {msg.get('text') or msg.get('transcript')}", kind="clarification_match")
-    only = False
+    only, answered = False, []
     for a in data.get("answers") or []:
         pid, _, ix = str(a.get("key", "")).partition(":")
         if not ix.isdigit() or pid not in {p["id"] for p, _ in open_}:
@@ -326,9 +336,11 @@ async def match_open_questions(member, msg: dict) -> bool:
         try:
             await apply_answer(member, pid, int(ix), msg.get("text") or msg.get("transcript"), {"at": msg["created_at"], "reply_message_id": msg["id"]})
             only = only or bool(a.get("only_answer"))
+            orig = next(i for p, i in open_ if p["id"] == pid and i["idx"] == int(ix))
+            answered.append((orig["type"], {h.get("horse_id") for h in orig.get("horses") or []}))
         except HTTPException:
             pass
-    return only
+    return only, answered
 
 
 def _num_in_source(val, text):
