@@ -318,8 +318,10 @@ async def transcribe_bytes(raw: bytes, name: str, meta: dict | None = None) -> s
                                       "duration_s": round(_t.time() - t0, 2), "budget": {"run_id": run_id, "reserved_usd": held} if run_id else None, **(meta or {})})
         return r.text
     except Exception as e:
+        cost = round(len(raw) / 4000 / 60 * rate, 6)  # conservative: a failed transcription is counted at its estimated length
         await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": "transcription", "model": "whisper-1", "ok": False, "error": str(e)[:200],
-                                      "calc_cost_usd": 0, **(meta or {})})
+                                      "calc_cost_usd": cost, "cost_basis": "conservative: failed request counted at its estimated audio length",
+                                      "budget": {"run_id": run_id, "reserved_usd": held} if run_id else None, **(meta or {})})
         raise
     finally:
         await settle(run_id, held, cost)

@@ -1,15 +1,19 @@
 name: YardApp independent test
 
 # Runs a fictional test package through YardApp's real pipeline on a temporary GitHub runner. The runner has its own
-# throwaway MongoDB, and everything is deleted when the job ends. It publishes the unmodified results back to this repository.
+# throwaway MongoDB, and everything is deleted when the job ends. It publishes the unmodified results to main.
+# Submitting a test needs no pull request or merge:
+# - push tests/<ID>/ to main;
+# - OR push tests/<ID>/ to a branch named submit/<anything>;
+# - OR use "Run workflow".
 on:
   push:
-    branches: [main]
-    paths: ["tests/*/config.json"]
+    branches: [main, "submit/**"]
   workflow_dispatch:
     inputs:
-      test_id: {description: "Folder name under tests/", required: true}
-      repeats: {description: "How many times to run it (sequentially, same app version)", required: false, default: "1"}
+      test_id: {description: "Folder name under tests/ (on the selected branch)", required: true}
+      repeats: {description: "How many sequential executions (blank = config)", required: false, default: ""}
+      force: {description: "Run again even though this request_id was already executed", type: boolean, default: false}
 
 permissions:
   contents: write
@@ -20,23 +24,39 @@ concurrency:
 
 jobs:
   plan:
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
     steps:
       - uses: actions/checkout@v4
-        with: {fetch-depth: 2}
-      - id: plan
-        run: python3 .github/scripts/plan.py
+        with: {ref: main, fetch-depth: 0}
+      - name: Self-test the planner
+        run: python3 .github/scripts/test_plan.py
+      - name: Validate, pin versions, claim executions
+        id: plan
         env:
           EVENT: ${{ github.event_name }}
           INPUT_TEST: ${{ inputs.test_id }}
           INPUT_REPEATS: ${{ inputs.repeats }}
-          MAX_REPEATS: ${{ vars.MAX_REPEATS || '10' }}
+          INPUT_FORCE: ${{ inputs.force }}
+          MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
+          MAX_TOTAL_BUDGET_USD: ${{ vars.MAX_TOTAL_BUDGET_USD }}
+          MAX_REPEATS: ${{ vars.MAX_REPEATS }}
+          YARDAPP_READ_TOKEN: ${{ secrets.YARDAPP_READ_TOKEN }}
+        run: |
+          git fetch -q origin "$GITHUB_SHA"
+          python3 .github/scripts/plan.py
+          if ! git diff --quiet || [ -n "$(git status --porcelain results)" ]; then
+            git config user.name "yardapp-test-runner"; git config user.email "actions@users.noreply.github.com"
+            git add results && git commit -qm "Claim executions (run $GITHUB_RUN_ID)"
+            ok=0; for i in 1 2 3 4 5; do if git pull -q --rebase origin main && git push -q origin HEAD:main; then ok=1; break; fi; sleep 5; done
+            [ "$ok" = 1 ] || { echo "could not record the execution claim on main: not running"; exit 1; }
+          fi
 
   run:
     needs: plan
-    if: needs.plan.outputs.jobs != '[]'
+    if: needs.plan.outputs.jobs != '[]' && needs.plan.outputs.jobs != ''
     runs-on: ubuntu-latest
     timeout-minutes: 240
     strategy:
@@ -56,20 +76,34 @@ jobs:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
+      MAX_TOTAL_BUDGET_USD: ${{ vars.MAX_TOTAL_BUDGET_USD }}
       LOCAL_STORAGE_DIR: ${{ github.workspace }}/storage
+      TEST_ID: ${{ matrix.job.test_id }}
+      REQUEST_ID: ${{ matrix.job.request_id }}
+      REPEAT_INDEX: ${{ matrix.job.repeat_index }}
       YARDAPP_VERSION: ${{ matrix.job.app_version }}
+      YARDAPP_SHA: ${{ matrix.job.app_sha }}
+      PACKAGE_SHA: ${{ matrix.job.package_sha }}
+      SUBMISSION_REF: ${{ matrix.job.submission_ref }}
+      SUBMISSION_SHA: ${{ matrix.job.package_sha }}
+      UI_DATES: ${{ matrix.job.ui_dates }}
       PYTHONUNBUFFERED: "1"
     steps:
       - name: Check required settings
         run: |
           test -n "$ANTHROPIC_API_KEY" || { echo "Add the ANTHROPIC_API_KEY repository secret"; exit 1; }
           test -n "$MAX_BUDGET_USD" || { echo "Add the MAX_BUDGET_USD repository variable"; exit 1; }
-      - uses: actions/checkout@v4
-        with: {path: testing}
-      - uses: actions/checkout@v4
+      - name: Results repository (main)
+        uses: actions/checkout@v4
+        with: {ref: main, path: testing}
+      - name: Test package at the exact submitted commit
+        uses: actions/checkout@v4
+        with: {ref: "${{ matrix.job.package_sha }}", path: submission, sparse-checkout: "tests/${{ matrix.job.test_id }}"}
+      - name: YardApp at the pinned commit
+        uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/yardapp
-          ref: ${{ matrix.job.app_version }}
+          ref: ${{ matrix.job.app_sha }}
           token: ${{ secrets.YARDAPP_READ_TOKEN }}
           path: app
       - uses: actions/setup-python@v5
@@ -80,12 +114,12 @@ jobs:
         id: run
         working-directory: app
         run: |
-          export YARDAPP_COMMIT=$(git rev-parse HEAD)
+          test "$(git rev-parse HEAD)" = "$YARDAPP_SHA" || { echo "app commit mismatch"; exit 1; }
+          export YARDAPP_COMMIT="$YARDAPP_SHA"
           export FILE_SIGNING_SECRET=$(openssl rand -hex 32) WEBHOOK_CRON_SECRET=$(openssl rand -hex 16) INBOUND_EMAIL_SECRET=$(openssl rand -hex 16)
-          python scripts/independent_test.py --package ../testing/tests/${{ matrix.job.test_id }} \
-            --out ../testing/results/${{ matrix.job.test_id }} --repeat-index ${{ matrix.job.repeat_index }}
+          python scripts/independent_test.py --package "../submission/tests/$TEST_ID" --out "../testing/results/$TEST_ID" --repeat-index "$REPEAT_INDEX"
       - name: Screenshots (optional)
-        if: ${{ matrix.job.screenshots && steps.run.outputs.result_dir != '' }}
+        if: ${{ always() && matrix.job.screenshots && steps.run.outputs.result_dir != '' }}
         continue-on-error: true
         working-directory: app
         env:
@@ -93,22 +127,28 @@ jobs:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_TEST_SECRET_KEY }}
           PREVIEW_AUTO_LOGIN_EMAIL: screenshots@fictional.test
           REACT_APP_BACKEND_URL: http://localhost:8001
+          RESULT_DIR: ${{ steps.run.outputs.result_dir }}
         run: |
-          case "$CLERK_PUBLISHABLE_KEY" in pk_test_*) ;; *) echo "screenshots skipped: add CLERK_TEST_PUBLISHABLE_KEY / CLERK_TEST_SECRET_KEY (a Clerk development instance)" | tee ${{ steps.run.outputs.result_dir }}/screenshots_skipped.txt; exit 0;; esac
+          case "$CLERK_PUBLISHABLE_KEY" in pk_test_*) ;; *) echo "screenshots skipped: add CLERK_TEST_PUBLISHABLE_KEY / CLERK_TEST_SECRET_KEY (a Clerk development instance)" | tee "$RESULT_DIR/screenshots_skipped.txt"; exit 0;; esac
           export FILE_SIGNING_SECRET=$(openssl rand -hex 32) WEBHOOK_CRON_SECRET=x INBOUND_EMAIL_SECRET=x
           (cd backend && nohup uvicorn server:app --port 8001 > /tmp/backend.log 2>&1 &)
           cd frontend && yarn install --frozen-lockfile && yarn build && (nohup npx --yes serve -s build -l 3000 > /tmp/web.log 2>&1 &) && cd ..
           pip install playwright && python -m playwright install --with-deps chromium
           sleep 8
-          python scripts/ci_screenshots.py --base http://localhost:3000 --out ${{ steps.run.outputs.result_dir }} --dates "${{ matrix.job.ui_dates }}"
+          python scripts/ci_screenshots.py --base http://localhost:3000 --out "$RESULT_DIR" --dates "$UI_DATES" || echo "screenshots failed" | tee "$RESULT_DIR/screenshots_failed.txt"
       - name: Package and publish results
         if: ${{ always() && steps.run.outputs.result_dir != '' }}
         working-directory: testing
+        env:
+          RESULT_DIR: ${{ steps.run.outputs.result_dir }}
+          LABEL: ${{ steps.run.outputs.label }}
         run: |
-          d="${{ steps.run.outputs.result_dir }}"; d="${d#../testing/}"; l="${{ steps.run.outputs.label }}"
-          (cd "$(dirname "$d")" && zip -qr "$l.zip" "$l")
-          python3 .github/scripts/index.py "${{ matrix.job.test_id }}" "$l"
+          d="${RESULT_DIR#../testing/}"
+          case "$d" in "results/$TEST_ID/"*) ;; *) echo "unexpected result path"; exit 1;; esac
+          (cd "$(dirname "$d")" && zip -qr "$LABEL.zip" "$LABEL")
+          python3 .github/scripts/index.py "$TEST_ID" "$LABEL"
           git config user.name "yardapp-test-runner"; git config user.email "actions@users.noreply.github.com"
-          git add results
-          git commit -m "Results: ${{ matrix.job.test_id }} $l"
-          for i in 1 2 3 4 5; do git pull --rebase && git push && break; sleep 5; done
+          git add "$d" "$d.zip" "results/$TEST_ID/index.json"
+          git commit -qm "Results: $TEST_ID $LABEL"
+          ok=0; for i in 1 2 3 4 5 6; do if git pull -q --rebase origin main && git push -q origin HEAD:main; then ok=1; break; fi; sleep $((i * 5)); done
+          [ "$ok" = 1 ] || { echo "PUBLICATION FAILED: results could not be pushed after 6 attempts"; exit 1; }

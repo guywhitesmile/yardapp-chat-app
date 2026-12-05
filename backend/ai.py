@@ -36,10 +36,19 @@ class BudgetExhausted(Exception):
     """Raised BEFORE a provider request when the approved replay budget can't cover its conservative reservation."""
 
 
+def _output_limit() -> int:
+    """The output-token ceiling the provider applies to each request (no max_tokens is passed, so the library default)."""
+    try:
+        from litellm.constants import DEFAULT_ANTHROPIC_CHAT_MAX_TOKENS
+        return int(DEFAULT_ANTHROPIC_CHAT_MAX_TOKENS)
+    except Exception:
+        return 4096
+
+
 def reservation_usd(model: str, system: str, prompt: str, n_images: int, prices: dict) -> float:
-    """Conservative pre-request estimate: characters/3 input tokens, 1,600 per image, 3,000 output tokens, plus 20%."""
+    """Conservative pre-request estimate: characters/3 input tokens, 1,600 per image, the full output-token ceiling, plus 20%."""
     pin, pout = prices.get(model, [25.0, 125.0])
-    return round(((len(system) + len(prompt)) / 3 + 1600 * n_images) * pin / 1e6 * 1.2 + 3000 * pout / 1e6 * 1.2, 6)
+    return round(((len(system) + len(prompt)) / 3 + 1600 * n_images) * pin / 1e6 * 1.2 + _output_limit() * pout / 1e6 * 1.2, 6)
 
 
 async def reserve(amount: float, what: str) -> str | None:
@@ -198,7 +207,7 @@ async def llm_json(system: str, prompt: str, images_b64: list | None = None, kin
         cin, cout = (ain or tin), (aout or tout)
         cost = round((cin * pin + cout * pout) / 1e6, 6)
         await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), **base, "ok": True, "chars": len(prompt), "est_input_tokens": tin, "est_output_tokens": tout,
-                                      "actual_input_tokens": ain, "actual_output_tokens": aout,
+                                      "actual_input_tokens": ain, "actual_output_tokens": aout, "provider_model": getattr(resp.raw, "model", None),
                                       "token_basis": "provider-reported" if ain else "estimated (characters/4; images ~1500 each)",
                                       "calc_cost_usd": cost, "billed_cost_usd": None,
                                       "cost_basis": "calculated from configured list prices x tokens; billed cost not available from the provider",
@@ -207,8 +216,11 @@ async def llm_json(system: str, prompt: str, images_b64: list | None = None, kin
         await db.ai_cache.update_one({"key": key}, {"$set": {"key": key, "data": data, "model": model[1], "prompt_version": PROMPT_VERSION, "at": now_iso()}}, upsert=True)
         return data
     except Exception as e:
+        # conservative: a failed request may still be billed for its input, so its estimated input cost is counted
+        pin = prices.get(model[1], [25.0, 125.0])[0]
+        cost = round(((len(system) + len(prompt)) / 4 + 1500 * len(files)) * pin / 1e6, 6)
         await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), **base, "ok": False, "error": str(e)[:200], "duration_s": round(_t.monotonic() - t0, 2),
-                                      "calc_cost_usd": 0, "cost_note": "failed request: the provider may still bill part of it; not measurable here"})
+                                      "calc_cost_usd": cost, "cost_basis": "conservative: failed request counted at its estimated input cost (the provider may bill it)"})
         raise
     finally:
         await settle(run_id, held, cost)

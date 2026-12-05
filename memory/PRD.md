@@ -251,7 +251,7 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - **Deliverables:**
   - `audit_package/YardApp_Complete_Final_Audit_v3.zip`, sha256 5d8b9309…6a7f;
 
-## 2026-12-05: Baseline B1, Accounts billing rule, GitHub independent testing (IN PROGRESS)
+## 2026-12-05: Baseline B1, Accounts billing rule, GitHub independent testing (COMPLETE)
 - **Baseline B1:** frozen as the independent-testing baseline (`/app/memory/BASELINE_B1.md`); not approved for real data. No further intelligence optimisation against Test 001.
 - **Race entry fees:**
   - setting `billing_rules.race_entry_fees`, default OFF;
@@ -284,6 +284,31 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   2. Clone both repositories with the connector access token (see the connectors skill apps.md, access-token), passed as a header only and never written to disk.
   3. `rsync --delete --exclude .git`, then commit and push.
 - **Next:** the user adds the secrets (ANTHROPIC_API_KEY, YARDAPP_READ_TOKEN) and the variable (MAX_BUDGET_USD); ChatGPT copies the demo into `tests/` to verify the Actions run end to end.
+- **2026-12-05 ChatGPT's first Actions run:** 9 of 9 messages, 0 failed, 9 advanced requests, $0.30973, published automatically; app commit d8cf8f5. This is the infrastructure baseline.
+- **2026-12-05 infrastructure corrections (no intelligence, prompt, billing or UI changes):**
+  - **Budget:**
+    - reservations use the provider output-token ceiling (`ai._output_limit`, 4096);
+    - failed LLM and transcription requests are counted conservatively, in `calc_cost_usd` and the budget ledger;
+    - `provider_model` is recorded;
+    - the runner's Ask runs inside BUDGET_RUN;
+    - manifest `expenditure` gives a single total with a consistency check;
+    - finite-positive validation; per-repeat versus `approved_total_budget_usd` and MAX_TOTAL_BUDGET_USD.
+  - **Runner (`scripts/independent_test.py`):**
+    - records are exported first, then each step records ok or failure;
+    - `test_status` is complete, incomplete or refused;
+    - an Ask keyword fallback is an advanced-intelligence failure;
+    - no Accounts fallback to Henry (`missing_roles`, a per-view user, role and permissions list);
+    - an existing result folder is never overwritten;
+    - the label is sanitised.
+  - **Workflow:**
+    - `plan.py` validates before the matrix, resolves the app version to a SHA, and writes claims to `results/<id>/claims/` on main before running (`force` for a deliberate rerun); `test_plan.py` self-tests it;
+    - submission via `submit/**` branches (exactly one tests/<ID>/ folder; no merge needed);
+    - all matrix values are passed as env vars (no shell interpolation);
+    - publication fails loudly after 6 push attempts.
+  - **Tests:** `tests/test_independent_runner.py` (4 deterministic tests), also added to `regression.yml`.
+  - **Offline check:** a no-AI end-to-end run gave `incomplete`, partial records exported, fallback flagged and the missing Accounts role reported.
+  - **Published:** `yardapp` tag `testing-baseline-1.2` (27deb81; the regression workflow passes on GitHub, 15 tests). `testing-baseline-1.1` has the same app code, but its new test needed a placeholder key in CI. Testing repo main a9b9200: the planner self-test passes on GitHub; requests already in a results index count as claimed; DEMO_E2E_001 results are preserved.
+  - **Full local suite:** 236 passed, 25 skipped, 1 failed. `test_replay_case_6bd0a7d9::test_ask_planned_or_done` uses the live AI against demo data and fails only under parallel load; it passes alone. It is not caused by this cycle.
 
   - `fictional_tests/YardApp_Fictional_Test_001_Rerun_Results.zip`, sha256 3e754e62…0ce3;
   - both served under `/dl/`.

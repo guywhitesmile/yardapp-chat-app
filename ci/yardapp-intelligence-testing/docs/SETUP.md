@@ -11,6 +11,7 @@
    | `YARDAPP_READ_TOKEN` | Secret | Required | a fine-grained personal access token with **read-only Contents** access to `yardapp` only (GitHub → Settings → Developer settings → Fine-grained tokens) |
    | `MAX_BUDGET_USD` | Variable | Required | the most one execution may be approved to spend, for example `25` |
    | `MAX_REPEATS` | Variable | Optional | default `10` |
+   | `MAX_TOTAL_BUDGET_USD` | Variable | Required for repeats | the most one multi-repeat request may be approved to spend in total, for example `100` |
    | `OPENAI_API_KEY` | Secret | Optional | needed only for voice notes; YardApp transcribes them with OpenAI Whisper. Without it, voice notes are recorded as failed transcriptions. |
    | `CLERK_TEST_PUBLISHABLE_KEY`, `CLERK_TEST_SECRET_KEY` | Secrets | Optional | screenshots only: the `pk_test_` / `sk_test_` keys of a free Clerk **development** instance. The app's sign-in screen will not load without them. All screen data is exported regardless. |
 4. **ChatGPT access:** give ChatGPT access to both repositories through its own GitHub connection, so it can read the source and commit test packages and results.
