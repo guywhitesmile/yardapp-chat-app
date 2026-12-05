@@ -16,13 +16,13 @@ import sys
 import time
 import zipfile
 
-sys.path.insert(0, "/app/backend")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))
 from core import CURRENT_ENV, ENVS, db, fictional_dev_mode, find_all, real_now_iso  # noqa: E402
 
 CURRENT_ENV.set("fictional")
 import replay  # noqa: E402
 
-OUT = "/app/audit_package/fictional_tests"
+OUT = os.environ.get("YARDAPP_TEST_OUT") or "/app/audit_package/fictional_tests"
 GROUP_BY_FILE = {"work": "Work", "racing": "Racing", "horses for clipping": "Horses for clipping", "ted_chiropractor": "Ted / Chiropractor",
                  "ted / chiropractor": "Ted / Chiropractor", "gallops and entries": "Gallops and Entries", "h de b travel": "H de B Travel"}
 DEV = {"user_id": "dev-fictional-test", "name": "Developer-run fictional test (YardApp agent)", "role": "admin"}

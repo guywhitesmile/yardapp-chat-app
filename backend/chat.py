@@ -272,7 +272,7 @@ async def voice(cid: str, file: UploadFile = File(...), client_id: str = Form(..
     transcript, status = None, "failed"
     try:
         from emergentintegrations.llm.openai import OpenAISpeechToText
-        stt = OpenAISpeechToText(api_key=os.environ["EMERGENT_LLM_KEY"])
+        stt = OpenAISpeechToText(api_key=__import__("ai").llm_key("openai"))
         import io
         att_doc = await db.attachments.find_one({"id": att["id"]})
         f = io.BytesIO(await get_bytes(att_doc["path"]))
@@ -307,7 +307,7 @@ async def transcribe_bytes(raw: bytes, name: str, meta: dict | None = None) -> s
     t0 = _t.time()
     cost = 0.0
     try:
-        r = await OpenAISpeechToText(api_key=os.environ["EMERGENT_LLM_KEY"]).transcribe(file=f, model="whisper-1", response_format="verbose_json", language="en")
+        r = await OpenAISpeechToText(api_key=__import__("ai").llm_key("openai")).transcribe(file=f, model="whisper-1", response_format="verbose_json", language="en")
         dur = getattr(r, "duration", None)
         basis = "provider-reported audio duration" if dur else "duration not reported: estimated from file size (~32 kbit/s)"
         dur = float(dur) if dur else len(raw) / 4000

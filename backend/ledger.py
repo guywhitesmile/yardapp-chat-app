@@ -606,7 +606,7 @@ def _summary(rows: list) -> tuple[str, list]:
 
 
 async def accounts_summary(member: dict, date: str, with_rows: bool = False) -> dict:
-    """Henry's view of the shared financial summary (finance.summary): the same records, classes and totals as Heather's Accounts."""
+    """Henry's view of the shared financial summary (finance.summary): the same records, classes and totals as the Accounts view."""
     import finance
     s = await finance.summary(member, date, keep_ids=with_rows)
     sp = s["outstanding_split"]

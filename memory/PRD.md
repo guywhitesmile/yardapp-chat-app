@@ -250,6 +250,31 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - All preserved under `audit_package/fictional_tests/`.
 - **Deliverables:**
   - `audit_package/YardApp_Complete_Final_Audit_v3.zip`, sha256 5d8b9309…6a7f;
+
+## 2026-12-05: Baseline B1, Accounts billing rule, GitHub independent testing (IN PROGRESS)
+- **Baseline B1:** frozen as the independent-testing baseline (`/app/memory/BASELINE_B1.md`); not approved for real data. No further intelligence optimisation against Test 001.
+- **Race entry fees:**
+  - setting `billing_rules.race_entry_fees`, default OFF;
+  - GET/POST `/api/accounts/billing-rules`; changing it needs accounts.manage; a toggle is on the Accounts Rules tab;
+  - `ai.flag_charges` creates no racing entry or declaration charge while the rule is off;
+  - "Heather" replaced with "Accounts" in finance text; the demo user is now "Accounts (demo)".
+- **Independent GitHub testing (approved: GitHub Actions temporary environment, the user's own Anthropic key, agent publishes a versioned copy, screenshots configurable per run):**
+  - `ai.llm_key()`: ANTHROPIC_API_KEY or OPENAI_API_KEY when set, else EMERGENT_LLM_KEY; same model and prompts.
+  - `storage.py`: LOCAL_STORAGE_DIR backend, for the runner only.
+  - `scripts/independent_test.py`: config-driven runner. It reuses fictional_dev_test, exports ui_data from the route functions plus Ask answers and a manifest, and runs a blind-package guard.
+  - `scripts/ci_screenshots.py`: needs Clerk development keys.
+  - `scripts/build_github_publish.sh`: clean trees with secret scan and owner-email redaction.
+  - Staged repository content in `/app/ci/yardapp-intelligence-testing` (workflow, plan.py, index.py, README, SETUP, schema, DEMO_E2E_001) and `/app/ci/yardapp/.github/workflows/regression.yml`.
+  - DEMO_E2E_001 ran locally: 9 of 9 messages, $0.31.
+  - Full suite: 233 passed, 25 skipped.
+- **Next:**
+  - connect GitHub;
+  - publish `yardapp` (baseline-b1 = audit v3 source; testing-baseline-1 = current);
+  - publish `yardapp-intelligence-testing`;
+  - the user adds the secrets (ANTHROPIC_API_KEY, YARDAPP_READ_TOKEN) and the variable (MAX_BUDGET_USD);
+  - push DEMO_E2E_001 and verify the Actions run end to end.
+  - The workflow push may need the `workflow` OAuth scope.
+
   - `fictional_tests/YardApp_Fictional_Test_001_Rerun_Results.zip`, sha256 3e754e62…0ce3;
   - both served under `/dl/`.
 - **Open:**

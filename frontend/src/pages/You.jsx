@@ -60,7 +60,7 @@ export default function You() {
           <span className="text-sm font-semibold text-[#0a3b1e] whitespace-nowrap">View app as</span>
           <select className="flex-1 min-w-0 bg-transparent text-sm font-medium" value={me.role} data-testid="view-as-select"
             onChange={(e) => api.post("/preview-role", { role: e.target.value }).then(() => window.location.reload())}>
-            {me.view_as_roles.map((r) => <option key={r.role} value={r.role}>{r.label}{r.role === "trainer" ? " (Henry)" : r.role === "accounts" ? " (Heather)" : ""}</option>)}
+            {me.view_as_roles.map((r) => <option key={r.role} value={r.role}>{r.label}{r.role === "trainer" ? " (Henry)" : ""}</option>)}
           </select></label>}</div>
       <Section title="Modules">
         <div className="rounded-2xl border divide-y">

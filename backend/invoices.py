@@ -245,7 +245,7 @@ async def match_line(line: dict, supplier: str = ""):
 
 async def maybe_invoice_originated(line: dict, inv_id: str):
     """Only service codes the office has approved for invoice-originated charges, with an active signed-off rule, get a
-    clearly labelled potential charge; everything else waits for Heather."""
+    clearly labelled potential charge; everything else waits for Accounts."""
     from accounts import find_rule
     allowed = set(await get_config("invoice_originated_codes", []) or [])
     if line["service_code"] not in allowed or not line.get("service_date") or not await find_rule(line["service_code"], line["service_date"], None):

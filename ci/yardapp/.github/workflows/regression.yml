@@ -1,0 +1,36 @@
+name: Deterministic regression (no AI)
+
+# The scripted-interpreter pipeline tests: no AI provider is called and no key is needed. They are kept separate from the
+# live advanced-AI intelligence tests, which run in the yardapp-intelligence-testing repository.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip, cache-dependency-path: backend/requirements.txt}
+      - run: pip install -r backend/requirements.txt --extra-index-url https://d33sy5i8bnduwe.cloudfront.net/simple/
+      - name: Same paths and isolated test database as the development environment
+        run: |
+          sudo ln -s "$GITHUB_WORKSPACE" /app
+          printf 'MONGO_URL=mongodb://localhost:27017\nDB_NAME=ci_regression\nFILE_SIGNING_SECRET=%s\n' "$(openssl rand -hex 32)" > backend/.env
+      - name: Pipeline regression tests
+        working-directory: backend/tests
+        env:
+          MONGO_URL: mongodb://localhost:27017
+          DB_NAME: ci_regression
+          REACT_APP_BACKEND_URL: http://localhost:8001
+        run: python -m pytest test_intelligence_pipeline.py -p no:xdist -q

@@ -12,7 +12,7 @@ from core import db, uid, now_dt, now_iso, TZ, today_local, YARD_ID, local_to_ut
 DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD") or secrets.token_urlsafe(24)
 STAFF = [
     ("trainer", "Henry (demo trainer)", "trainer", ["A", "B", "C", "D"]),
-    ("accounts", "Heather (demo accounts)", "accounts", []),
+    ("accounts", "Accounts (demo)", "accounts", []),
     ("barn_a", "Siobhán Byrne", "barn_manager", ["A", "B"]),
     ("barn_c", "Ciarán Walsh", "barn_manager", ["C", "D"]),
     ("staff_a", "Aoife Murphy", "yard_staff", ["A"]),

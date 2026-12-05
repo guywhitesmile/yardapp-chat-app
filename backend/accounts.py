@@ -373,7 +373,7 @@ class ManualYmIn(BaseModel):
 
 @router.post("/accounts/candidates/{cid}/already-in-yardman")
 async def mark_in_yardman(cid: str, body: ManualYmIn, member: dict = Depends(require_perm("accounts.manage"))):
-    """Heather reports she already entered this charge in Yardman by hand. Reported, NOT independently reconciled; blocks any transfer."""
+    """Accounts reports this charge was already entered in Yardman by hand. Reported, NOT independently reconciled; blocks any transfer."""
     c = await load_for(member, cid)
     if body.version is None:
         raise HTTPException(428, "The charge's current version is required (reload and try again)")
@@ -449,6 +449,23 @@ async def api_recheck(cid: str, member: dict = Depends(require_perm("accounts.ma
 @router.get("/accounts/rights")
 async def rights(member: dict = Depends(require_perm("accounts.view"))):
     return {"rights": await get_config("decision_rights", DEFAULT_RIGHTS), "mine": (await get_config("decision_rights", DEFAULT_RIGHTS)).get(member["role"], [])}
+
+
+BILLING_RULES = {"race_entry_fees": False}  # off until Accounts enables an approved rule (they may already be charged elsewhere)
+
+
+@router.get("/accounts/billing-rules")
+async def get_billing_rules(member: dict = Depends(require_perm("accounts.view"))):
+    return {**BILLING_RULES, **await get_config("billing_rules", {})}
+
+
+@router.post("/accounts/billing-rules")
+async def set_billing_rules(body: dict, member: dict = Depends(require_perm("accounts.manage"))):
+    cur = {**BILLING_RULES, **await get_config("billing_rules", {})}
+    new = {**cur, **{k: bool(v) for k, v in body.items() if k in BILLING_RULES}}
+    await set_config("billing_rules", new, member["user_id"])
+    await audit(member["user_id"], "billing_rules.update", "config", "billing_rules", {"before": cur, "after": new})
+    return new
 
 
 @router.get("/accounts/rules")

@@ -157,6 +157,12 @@ def _json(text: str) -> dict:
     return json.loads(m.group(0))
 
 
+def llm_key(provider: str) -> str:
+    """A direct provider key when one is configured (the independent GitHub test runner), else the Emergent key. Same models,
+    prompts and code path either way; only the network route differs."""
+    return os.environ.get({"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}.get(provider, "-")) or os.environ["EMERGENT_LLM_KEY"]
+
+
 async def llm_json(system: str, prompt: str, images_b64: list | None = None, kind: str = "extraction", tier: str = "advanced", meta: dict | None = None) -> dict:
     """Model per tier from config `ai_models` (DEFAULT_TIERS until benchmarked). Cache key covers model, prompt version, system,
     the context-bearing prompt and attachments. Usage: model, estimated tokens, CALCULATED cost, duration, escalation, attempt, outcome."""
@@ -175,7 +181,7 @@ async def llm_json(system: str, prompt: str, images_b64: list | None = None, kin
     if hit:
         await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), **base, "ok": True, "cache_hit": True, "calc_cost_usd": 0})
         return hit["data"]
-    chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=uid(), system_message=system).with_model(*model)
+    chat = LlmChat(api_key=llm_key(model[0]), session_id=uid(), system_message=system).with_model(*model)
     files = [ImageContent(image_base64=b) for b in (images_b64 or [])]
     held = reservation_usd(model[1], system, prompt, len(files), prices)
     run_id = await reserve(held, kind)
@@ -729,6 +735,12 @@ async def flag_charges(member, it: dict, pid: str, p: dict, ref: dict) -> list:
                                     ("teeth", "DENT"), ("box", "TRANS"), ("transport", "TRANS"), ("shoe", "FARR"), ("farrier", "FARR"), ("clip", "CLIP"),
                                     ("chiro", "CHIRO")) if k in txt), "MISC")
     hids = [h["horse_id"] for h in it.get("horses") or [] if h.get("horse_id")]
+    txt = f"{it.get('charge_hint') or ''} {it.get('title') or ''}".lower()
+    if it.get("racing_stage") or (it.get("category") == "racing_travel" and re.search(r"\bentr|declar", txt)):
+        from accounts import get_billing_rules
+        if not (await get_billing_rules(member)).get("race_entry_fees"):
+            return []  # race entries stay operational records; no entry-fee charge until Accounts enables the rule
+        code = "RACE"
     when = (it.get("due_local") or it.get("occurred_local") or it.get("start_date") or "")[:10] or today_local()
     desc = it.get("charge_hint") or it.get("title") or code
     req_ids = {}

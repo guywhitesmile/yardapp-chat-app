@@ -1,4 +1,4 @@
-"""One shared financial summary. Henry's Dailies and Heather's Accounts both use these status classes, this permission scope
+"""One shared financial summary. Henry's Dailies and Accounts both use these status classes, this permission scope
 and this arithmetic, so the two views always agree for the same selection. Every matching record is counted (no page limit)."""
 from decimal import Decimal
 
@@ -64,7 +64,7 @@ class Bucket:
 
 
 async def totals_for(member: dict, q: dict) -> dict:
-    """Exact totals for any selection (Heather's queue tabs, reports, Ask), always within the caller's scope."""
+    """Exact totals for any selection (the Accounts queue tabs, reports, Ask), always within the caller's scope."""
     b = Bucket()
     async for r in db.charge_candidates.find({"$and": [await scope(member), q]}, PROJ):
         b.add(r, False)

@@ -22,6 +22,18 @@ function Queue() {
   </>);
 }
 
+function BillingRules() {
+  const me = useMe();
+  const { data, reload } = useFetch("/accounts/billing-rules");
+  const set = async (v) => { try { await api.post("/accounts/billing-rules", { race_entry_fees: v }); toast.success("Billing rule updated"); reload(); } catch (e) { toast.error(errMsg(e)); } };
+  return (<Section title="Billing rules">
+    <Card className="text-sm space-y-1" data-testid="billing-rules">
+      <label className="flex items-center gap-2"><input type="checkbox" checked={!!data?.race_entry_fees} disabled={!can(me, "accounts.manage")} onChange={(e) => set(e.target.checked)} data-testid="billing-race-entry-toggle" />
+        Flag race entry and declaration fees as potential owner charges</label>
+      <p className="text-xs text-[#6b7280]">Off by default: race entries are recorded as racing information only, so fees already charged elsewhere are not duplicated. Flagged charges are never approved or transferred automatically.</p>
+    </Card></Section>);
+}
+
 function Rules() {
   const { data, reload } = useFetch("/accounts/rules");
   const [f, setF] = useState({ code: "", name: "", service_type: "", unit_price: "", vat_rate: "0.23", basis: "per_service", effective_from: "", office_signed_off: false });
@@ -89,7 +101,7 @@ export default function Accounts() {
     <div className="max-w-[900px] mx-auto pb-safe" data-testid="accounts-page">
       <PageHeader title="Accounts & billing" subtitle="Draft charges need approval. No automatic invoicing or payment." />
       <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{tabs.map(([k, l]) => <Btn key={k} variant={tab === k ? "primary" : "ghost"} onClick={() => setSp({ tab: k })} data-testid={`acc-tab-${k}`}>{l}</Btn>)}</div>
-      {tab === "queue" && <Queue />}{tab === "rules" && <Rules />}{tab === "yardman" && <Yardman />}{tab === "reports" && <Reports />}
+      {tab === "queue" && <Queue />}{tab === "rules" && <><BillingRules /><Rules /></>}{tab === "yardman" && <Yardman />}{tab === "reports" && <Reports />}
       <p className="px-4 text-[10px] text-[#9ca3af]">API {BACKEND ? "connected" : ""}</p>
     </div>
   );

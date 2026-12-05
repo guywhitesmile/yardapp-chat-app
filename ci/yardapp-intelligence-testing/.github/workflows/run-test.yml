@@ -1,0 +1,113 @@
+name: YardApp independent test
+
+# Runs a fictional test package through YardApp's real pipeline on a temporary GitHub runner. The runner has its own
+# throwaway MongoDB, and everything is deleted when the job ends. It publishes the unmodified results back to this repository.
+on:
+  push:
+    branches: [main]
+    paths: ["tests/*/config.json"]
+  workflow_dispatch:
+    inputs:
+      test_id: {description: "Folder name under tests/", required: true}
+      repeats: {description: "How many times to run it (sequentially, same app version)", required: false, default: "1"}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: yardapp-independent-test
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 2}
+      - id: plan
+        run: python3 .github/scripts/plan.py
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT_TEST: ${{ inputs.test_id }}
+          INPUT_REPEATS: ${{ inputs.repeats }}
+          MAX_REPEATS: ${{ vars.MAX_REPEATS || '10' }}
+
+  run:
+    needs: plan
+    if: needs.plan.outputs.jobs != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        job: ${{ fromJson(needs.plan.outputs.jobs) }}
+    services:
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
+    env:
+      MONGO_URL: mongodb://localhost:27017
+      DB_NAME: yardtest
+      FICTIONAL_DEV_MODE: "1"
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
+      LOCAL_STORAGE_DIR: ${{ github.workspace }}/storage
+      YARDAPP_VERSION: ${{ matrix.job.app_version }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Check required settings
+        run: |
+          test -n "$ANTHROPIC_API_KEY" || { echo "Add the ANTHROPIC_API_KEY repository secret"; exit 1; }
+          test -n "$MAX_BUDGET_USD" || { echo "Add the MAX_BUDGET_USD repository variable"; exit 1; }
+      - uses: actions/checkout@v4
+        with: {path: testing}
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/yardapp
+          ref: ${{ matrix.job.app_version }}
+          token: ${{ secrets.YARDAPP_READ_TOKEN }}
+          path: app
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11", cache: pip, cache-dependency-path: app/backend/requirements.txt}
+      - name: Install YardApp backend (same pinned dependencies as the app)
+        run: pip install -r app/backend/requirements.txt --extra-index-url https://d33sy5i8bnduwe.cloudfront.net/simple/
+      - name: Run test package through the YardApp pipeline
+        id: run
+        working-directory: app
+        run: |
+          export YARDAPP_COMMIT=$(git rev-parse HEAD)
+          export FILE_SIGNING_SECRET=$(openssl rand -hex 32) WEBHOOK_CRON_SECRET=$(openssl rand -hex 16) INBOUND_EMAIL_SECRET=$(openssl rand -hex 16)
+          python scripts/independent_test.py --package ../testing/tests/${{ matrix.job.test_id }} \
+            --out ../testing/results/${{ matrix.job.test_id }} --repeat-index ${{ matrix.job.repeat_index }}
+      - name: Screenshots (optional)
+        if: ${{ matrix.job.screenshots && steps.run.outputs.result_dir != '' }}
+        continue-on-error: true
+        working-directory: app
+        env:
+          CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_TEST_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_TEST_SECRET_KEY }}
+          PREVIEW_AUTO_LOGIN_EMAIL: screenshots@fictional.test
+          REACT_APP_BACKEND_URL: http://localhost:8001
+        run: |
+          case "$CLERK_PUBLISHABLE_KEY" in pk_test_*) ;; *) echo "screenshots skipped: add CLERK_TEST_PUBLISHABLE_KEY / CLERK_TEST_SECRET_KEY (a Clerk development instance)" | tee ${{ steps.run.outputs.result_dir }}/screenshots_skipped.txt; exit 0;; esac
+          export FILE_SIGNING_SECRET=$(openssl rand -hex 32) WEBHOOK_CRON_SECRET=x INBOUND_EMAIL_SECRET=x
+          (cd backend && nohup uvicorn server:app --port 8001 > /tmp/backend.log 2>&1 &)
+          cd frontend && yarn install --frozen-lockfile && yarn build && (nohup npx --yes serve -s build -l 3000 > /tmp/web.log 2>&1 &) && cd ..
+          pip install playwright && python -m playwright install --with-deps chromium
+          sleep 8
+          python scripts/ci_screenshots.py --base http://localhost:3000 --out ${{ steps.run.outputs.result_dir }} --dates "${{ matrix.job.ui_dates }}"
+      - name: Package and publish results
+        if: ${{ always() && steps.run.outputs.result_dir != '' }}
+        working-directory: testing
+        run: |
+          d="${{ steps.run.outputs.result_dir }}"; d="${d#../testing/}"; l="${{ steps.run.outputs.label }}"
+          (cd "$(dirname "$d")" && zip -qr "$l.zip" "$l")
+          python3 .github/scripts/index.py "${{ matrix.job.test_id }}" "$l"
+          git config user.name "yardapp-test-runner"; git config user.email "actions@users.noreply.github.com"
+          git add results
+          git commit -m "Results: ${{ matrix.job.test_id }} $l"
+          for i in 1 2 3 4 5; do git pull --rebase && git push && break; sleep 5; done

@@ -310,7 +310,7 @@ async def main():
     r = 'TEST Racing'
     sat = (BASE + timedelta(days=(5 - BASE.weekday()) % 7 or 7)).date().isoformat()
     await say(r, 'racing_office', 'Alpha entered for Saturday at Track A.', lambda p: [
-        {'type': 'activity_completed', 'horse_mentions': nm('H1'), 'title': 'Alpha entered at Track A', 'category': 'racing_travel', 'racing_stage': 'entered', 'due_local': sat}])
+        {'type': 'activity_completed', 'horse_mentions': nm('H1'), 'title': 'Alpha entered at Track A', 'category': 'racing_travel', 'racing_stage': 'entered', 'due_local': sat, 'billable': True, 'charge_hint': 'Race entry fee'}])
     await say(r, 'trainer', 'Do not declare yet.', lambda p: [
         {'type': 'instruction', 'horse_mentions': nm('H1'), 'title': 'Hold Alpha declaration', 'category': 'racing_travel', 'racing_stage': 'declaration_hold'}])
     await say(r, 'racing_office', 'Entry confirmed, declaration still pending.', lambda p: [
@@ -322,11 +322,30 @@ async def main():
     e, h, w = await op_titled('entered'), await op_titled('hold'), await op_titled('withdraw')
     hp = await db.plans.find_one({'op_id': h['id']}, {'_id': 0})
     return {'entry': (e['state'], e.get('stage'), len(e['evidence'])), 'hold': h['state'], 'superseded': bool(hp.get('superseded_by')),
-            'withdraw': w['state'], 'stages': sorted(o.get('stage') or '' for o in await ops())}
+            'withdraw': w['state'], 'stages': sorted(o.get('stage') or '' for o in await ops()), 'charges_off': len(await charges())}
 """)
         assert out["entry"] == ["reported_completed", "entered", 2]
         assert out["hold"] == "cancelled" and out["superseded"]
         assert out["withdraw"] == "reported_completed" and "declared" not in out["stages"]
+        assert out["charges_off"] == 0  # race entry fees: no charge until Accounts enables the billing rule
+
+    def test_race_entry_fee_flagged_only_when_accounts_enables_it_and_never_approved(self):
+        out = pipeline("""
+async def main():
+    from core import get_config, set_config
+    before = await get_config('billing_rules', None)
+    await setup('TEST Racing')
+    try:
+        await set_config('billing_rules', {'race_entry_fees': True}, 'TEST')
+        await say('TEST Racing', 'racing_office', 'Alpha entered at Track B.', lambda p: [
+            {'type': 'activity_completed', 'horse_mentions': nm('H1'), 'title': 'Alpha entered', 'category': 'racing_travel', 'racing_stage': 'entered',
+             'billable': True, 'charge_hint': 'Race entry fee'}])
+        return {'charges': [(c['service_code'], c['status']) for c in await charges()]}
+    finally:
+        await set_config('billing_rules', before or {}, 'TEST')
+""")
+        assert len(out["charges"]) == 1 and out["charges"][0][0] == "RACE"
+        assert out["charges"][0][1] not in ("approved", "transferred")
 
 
 class TestGroupAwareness:
