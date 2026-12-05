@@ -52,6 +52,7 @@ jobs:
       MONGO_URL: mongodb://localhost:27017
       DB_NAME: yardtest
       FICTIONAL_DEV_MODE: "1"
+      CLERK_PUBLISHABLE_KEY: pk_test_ci_placeholder
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       MAX_BUDGET_USD: ${{ vars.MAX_BUDGET_USD }}
@@ -74,7 +75,7 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.11", cache: pip, cache-dependency-path: app/backend/requirements.txt}
       - name: Install YardApp backend (same pinned dependencies as the app)
-        run: pip install -r app/backend/requirements.txt --extra-index-url https://d33sy5i8bnduwe.cloudfront.net/simple/
+        run: grep -v '^emergentintegrations==' app/backend/requirements.txt > /tmp/req.txt && pip install -r /tmp/req.txt && pip install --no-deps $(grep '^emergentintegrations==' app/backend/requirements.txt) --extra-index-url https://d33sy5i8bnduwe.cloudfront.net/simple/
       - name: Run test package through the YardApp pipeline
         id: run
         working-directory: app

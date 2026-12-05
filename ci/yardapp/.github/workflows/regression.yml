@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.11", cache: pip, cache-dependency-path: backend/requirements.txt}
-      - run: pip install -r backend/requirements.txt --extra-index-url https://d33sy5i8bnduwe.cloudfront.net/simple/
+      - run: grep -v '^emergentintegrations==' backend/requirements.txt > /tmp/req.txt && pip install -r /tmp/req.txt && pip install --no-deps $(grep '^emergentintegrations==' backend/requirements.txt) --extra-index-url https://d33sy5i8bnduwe.cloudfront.net/simple/
       - name: Same paths and isolated test database as the development environment
         run: |
           sudo ln -s "$GITHUB_WORKSPACE" /app
@@ -33,4 +33,5 @@ jobs:
           MONGO_URL: mongodb://localhost:27017
           DB_NAME: ci_regression
           REACT_APP_BACKEND_URL: http://localhost:8001
-        run: python -m pytest test_intelligence_pipeline.py -p no:xdist -q
+          CLERK_PUBLISHABLE_KEY: pk_test_ci_placeholder
+        run: python -m pytest test_intelligence_pipeline.py -q

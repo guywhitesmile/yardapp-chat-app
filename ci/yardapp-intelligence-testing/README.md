@@ -47,7 +47,7 @@ inputs/
 | `ask` | `[{id, question, as_of_date}]`: Ask YardApp questions, answered as the trainer (Henry), as of that date |
 | `ui_dates` | optional dates for the exported screen data; default is every day in the period plus the following day ("tomorrow") |
 
-Example: `tests/DEMO_E2E_001`. This is a workflow demonstration written by the YardApp agent, **not** an independent test.
+Example: `examples/DEMO_E2E_001`. This is a workflow demonstration written by the YardApp agent, **not** an independent test. To run it, copy it to `tests/DEMO_E2E_001/`.
 
 ## Results format (`results/<TEST_ID>/<LABEL>/`, LABEL = `<UTC time>__<request_id>__r<repeat>`)
 | Path | Contents |

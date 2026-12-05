@@ -267,18 +267,28 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - Staged repository content in `/app/ci/yardapp-intelligence-testing` (workflow, plan.py, index.py, README, SETUP, schema, DEMO_E2E_001) and `/app/ci/yardapp/.github/workflows/regression.yml`.
   - DEMO_E2E_001 ran locally: 9 of 9 messages, $0.31.
   - Full suite: 233 passed, 25 skipped.
-- **Next:**
-  - connect GitHub;
-  - publish `yardapp` (baseline-b1 = audit v3 source; testing-baseline-1 = current);
-  - publish `yardapp-intelligence-testing`;
-  - the user adds the secrets (ANTHROPIC_API_KEY, YARDAPP_READ_TOKEN) and the variable (MAX_BUDGET_USD);
-  - push DEMO_E2E_001 and verify the Actions run end to end.
-  - The workflow push may need the `workflow` OAuth scope.
+- **Published 2026-12-05 (GitHub connection `85474318-53dd-4d4e-bc40-903b9c3ba22a`, account guywhitesmile):**
+  - `guywhitesmile/yardapp`:
+    - tag `baseline-b1` (d1b797e, B1 source from audit v3, inspection only);
+    - tag `testing-baseline-1` (d8cf8f5);
+    - `main` updated with CI fixes;
+    - `regression.yml` passes on GitHub Actions.
+  - `guywhitesmile/yardapp-intelligence-testing`:
+    - the workflow "YardApp independent test" is active;
+    - demo package in `examples/DEMO_E2E_001`, so it is not auto-triggered.
+- **CI details:**
+  - requirements are installed without emergentintegrations first, then `--no-deps emergentintegrations` (avoids the litellm URL conflict);
+  - `CLERK_PUBLISHABLE_KEY=pk_test_ci_placeholder` satisfies safety.py.
+- **To republish after each development cycle:**
+  1. `bash scripts/build_github_publish.sh /tmp/pub`
+  2. Clone both repositories with the connector access token (see the connectors skill apps.md, access-token), passed as a header only and never written to disk.
+  3. `rsync --delete --exclude .git`, then commit and push.
+- **Next:** the user adds the secrets (ANTHROPIC_API_KEY, YARDAPP_READ_TOKEN) and the variable (MAX_BUDGET_USD); ChatGPT copies the demo into `tests/` to verify the Actions run end to end.
 
   - `fictional_tests/YardApp_Fictional_Test_001_Rerun_Results.zip`, sha256 3e754e62…0ce3;
   - both served under `/dl/`.
 - **Open:**
-  - race entry fee flagged as a possible charge (business rule for Heather);
+  - race entry fees: resolved, no charge until Accounts enables the billing rule;
   - Rerun 4's chiropractor booking shows 11:00 instead of 10:00, a display bug fixed after the run;
   - AI interpretation varies between runs;
   - actual 03:15 scheduled backup still not observed.
