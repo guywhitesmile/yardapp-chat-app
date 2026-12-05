@@ -96,6 +96,9 @@ async def request_context(request: Request, call_next):
         # viewing replayed history is read-only apart from the replay controls and Ask YardApp
         if env == "replay" and request.method not in ("GET", "HEAD") and not request.url.path.startswith(("/api/admin/replay", "/api/ask", "/api/admin/security")):
             return JSONResponse({"detail": "Replay data is read-only"}, status_code=403)
+        # fictional test data: only the test controls and Ask may write (no Accounts, Yardman, chat or notification side effects)
+        if env == "fictional" and request.method not in ("GET", "HEAD") and not request.url.path.startswith(("/api/admin/replay", "/api/ask")):
+            return JSONResponse({"detail": "Fictional test data is read-only"}, status_code=403)
     resp = await call_next(request)
     resp.headers["X-Request-ID"] = rid
     resp.headers["X-Content-Type-Options"] = "nosniff"
@@ -131,7 +134,7 @@ async def startup():
         await ensure_validation()
         with suppress(Exception):
             await ledger.recover()
-        if env == "replay":
+        if env in ("replay", "fictional"):
             await replay.resume_runs()
         await jobs.run_workers(env, app.state.stop)
     for env in (ENVS if env_switch_allowed() else ["main"]):

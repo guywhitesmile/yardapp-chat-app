@@ -17,6 +17,7 @@ from pymongo.errors import DuplicateKeyError
 
 from core import (db, uid, real_now_iso, find_all, require_perm, audit, log, TZ, CURRENT_ENV, SIM_NOW, get_config, ENVS, clean, ROLES)
 from storage import put_bytes, get_bytes
+from pydantic import BaseModel
 
 WORKER = uid()  # this process; a run is processed by exactly one worker holding its lease
 LEASE_S = 180
@@ -52,7 +53,7 @@ _tasks: dict = {}
 
 
 def use_replay():
-    if CURRENT_ENV.get() != "autotest":  # automated tests stay in their own database
+    if CURRENT_ENV.get() not in ("autotest", "fictional"):  # tests and the fictional test route keep their own databasests stay in their own database
         CURRENT_ENV.set("replay")
 
 
@@ -465,7 +466,16 @@ async def summarise(run: dict, mids: list) -> dict:
 _admin = require_perm("users.manage")
 
 
+def fictional() -> bool:
+    return CURRENT_ENV.get() == "fictional"
+
+
+FICTIONAL_LABEL = "FICTIONAL TEST DATA — independently prepared, declared fully fictional; not real yard data"
+
+
 async def holds_real_data() -> bool:
+    if fictional():
+        return False
     ref = await get_config("replay_reference") or {}
     return bool(await db.replay_imports.find_one({"sample": False}, {"_id": 1})) or ref.get("sample") is False
 
@@ -473,6 +483,8 @@ async def holds_real_data() -> bool:
 async def admin(member: dict = Depends(_admin)) -> dict:
     """Admins only; once the replay database holds real data, preview auto-login can't even see counts or names."""
     use_replay()
+    if fictional() and member.get("preview_auto"):
+        raise HTTPException(403, "The fictional test route needs a genuine administrator sign-in (preview auto-login is not used here)")
     if member.get("preview_auto") and await holds_real_data():
         raise HTTPException(403, "This replay database holds real data. Sign in for real to use it.")
     return member
@@ -480,6 +492,12 @@ async def admin(member: dict = Depends(_admin)) -> dict:
 
 async def gate_real(member: dict, sample_only: bool):
     if sample_only:
+        return
+    if fictional():  # independently prepared fictional data: genuine admin + recorded fictional-dataset declaration
+        if member.get("preview_auto"):
+            raise HTTPException(403, "The fictional test route needs a genuine administrator sign-in")
+        if not await get_config("fictional_declaration"):
+            raise HTTPException(403, "Record the fictional-dataset declaration first (approver, independent review reference, confirmations)")
         return
     cp = await checkpoint()
     if not cp.get("passed"):
@@ -496,18 +514,50 @@ async def overview(member: dict = Depends(admin)):
                                                         "last": {"$max": "$local_date"}}}]).to_list(200)
     runs = await find_all("replay_runs", {}, sort=[("created_at", -1)], limit=20)
     clock = await get_config("replay_clock")
-    return {"database": ENVS["replay"], "groups": GROUPS, "stages": STAGES, "imports": imports, "reference": await reference_status(),
-            "checkpoint": await checkpoint(), "items": [{"group": a["_id"]["g"], "status": a["_id"]["s"], "count": a["n"], "first": a["first"], "last": a["last"]} for a in agg],
-            "runs": runs, "clock": clock, "samples": sorted(f for f in os.listdir(SAMPLE_DIR) if f.endswith((".zip", ".txt")) and "FICTIONAL" in f)}
+    mode = {"mode": "fictional_test", "label": FICTIONAL_LABEL, "declaration": await get_config("fictional_declaration"),
+            "checkpoint": {"passed": False, "not_required": True, "reason": "not required for declared fictional test data"}} if fictional() else \
+        {"mode": "historical_replay", "checkpoint": await checkpoint()}
+    return {"database": ENVS[CURRENT_ENV.get()], "groups": GROUPS, "stages": STAGES, "imports": imports, "reference": await reference_status(),
+            "items": [{"group": a["_id"]["g"], "status": a["_id"]["s"], "count": a["n"], "first": a["first"], "last": a["last"]} for a in agg],
+            "runs": runs, "clock": clock, "routing": await get_config("ai_routing", "advanced_only"), **mode,
+            "samples": sorted(f for f in os.listdir(SAMPLE_DIR) if f.endswith((".zip", ".txt")) and "FICTIONAL" in f)}
+
+
+class DeclarationIn(BaseModel):
+    approved_by: str
+    review_ref: str
+    fully_fictional: bool
+    no_real_personal_or_confidential_information: bool
+
+
+@router.post("/fictional-declaration")
+async def fictional_declaration(body: DeclarationIn, member: dict = Depends(admin)):
+    """Fictional test route only. A named approver declares the dataset fully fictional; recorded and audited."""
+    if not fictional():
+        raise HTTPException(409, "Declarations apply to the fictional test route only; real data needs the full security checkpoint")
+    if member.get("preview_auto"):
+        raise HTTPException(403, "A genuine administrator sign-in is required")
+    if not (body.approved_by.strip() and body.review_ref.strip() and body.fully_fictional and body.no_real_personal_or_confidential_information):
+        raise HTTPException(422, "Name the approver, give the independent review reference and confirm both statements")
+    rec = {"id": uid(), "approved_by": body.approved_by.strip(), "review_ref": body.review_ref.strip(), "by_user": member["user_id"], "at": real_now_iso(),
+           "statements": ["The dataset is fully fictional", "It contains no real personal or confidential information"]}
+    await db.config.update_one({"key": "fictional_declaration"}, {"$set": {"key": "fictional_declaration", "value": rec}}, upsert=True)
+    await db.fictional_declarations.insert_one({**rec})
+    await audit(member["user_id"], "fictional.declaration", "fictional_dataset", rec["id"], {"approved_by": rec["approved_by"], "review_ref": rec["review_ref"]})
+    return rec
 
 
 @router.post("/reference")
 async def api_reference(file: UploadFile = File(...), member: dict = Depends(admin)):
     use_replay()
-    await gate_real(member, False)
+    await gate_real(member, False)  # anything uploaded is treated as real data (or, on the fictional route, needs the declaration)
     raw = await file.read()
     pack = pack_from_xlsx(raw) if file.filename.lower().endswith(".xlsx") else json.loads(raw)
-    return await load_reference(member, pack, sample=False)
+    res = await load_reference(member, pack, sample=False)
+    if fictional():
+        await db.config.update_one({"key": "replay_reference"}, {"$set": {"value.data_class": "fictional_test",
+                                                                         "value.declaration_id": (await get_config("fictional_declaration"))["id"]}})
+    return res
 
 
 SHEETS = {"Approval": ["approved_by", "approved_at", "notes"], "Horses": ["id", "name", "aliases"], "Staff": ["whatsapp_name", "name", "role", "grants"],
@@ -580,8 +630,10 @@ async def api_import(file: UploadFile = File(...), group: str = Form(...), datas
     """Uploaded exports are always treated as real data (checkpoint + real sign-in), including an independently reviewed
     anonymised dataset; for that class the reviewer's approval reference is recorded with the import."""
     use_replay()
-    await gate_real(member, False)  # anything uploaded is treated as real data
-    if dataset_class not in DATASET_CLASSES:
+    await gate_real(member, False)  # anything uploaded is treated as real data (fictional route: genuine admin + declaration)
+    if fictional():
+        dataset_class, dataset_review_ref = "fictional_test", (await get_config("fictional_declaration"))["review_ref"]
+    elif dataset_class not in DATASET_CLASSES:
         raise HTTPException(422, f"dataset_class must be one of {', '.join(DATASET_CLASSES)}")
     if dataset_class == "anonymised_reviewed" and not dataset_review_ref.strip():
         raise HTTPException(422, "An anonymised dataset needs the independent review/approval reference")
@@ -589,7 +641,8 @@ async def api_import(file: UploadFile = File(...), group: str = Form(...), datas
     if len(raw) > 200 * 1024 * 1024:
         raise HTTPException(413, "Export too large — split it by date range")
     res = await import_export(member, file.filename, raw, group, sample=False)
-    await db.replay_imports.update_one({"id": res["id"]}, {"$set": {"dataset_class": dataset_class, "dataset_review_ref": dataset_review_ref.strip() or None}})
+    await db.replay_imports.update_one({"id": res["id"]}, {"$set": {"dataset_class": dataset_class, "dataset_review_ref": dataset_review_ref.strip() or None,
+                                                                **({"declaration_id": (await get_config("fictional_declaration"))["id"]} if fictional() else {})}})
     return {**res, "dataset_class": dataset_class}
 
 
@@ -638,7 +691,8 @@ async def api_start(body: dict, member: dict = Depends(admin)):
     run = {"id": uid(), "start": start, "end": end, "context_start": cstart, "context_days": cdays, "stage": stage, "groups": body.get("groups") or GROUPS, "media": {"photos": True, "voice": True, "documents": True, **(body.get("media") or {})},
            "estimate": est, "approved_cost_usd": float(body["approved_cost_usd"]), "approved_by": member["user_id"], "status": "running", "done": 0, "failed": 0,
            "spent_usd": 0.0, "reserved_usd": 0.0, "worker": None, "lease_until": None,
-           "created_at": real_now_iso(), "sample_only": est["sample_only"]}
+           "created_at": real_now_iso(), "sample_only": est["sample_only"], "data_class": "fictional_test" if fictional() else ("fictional_sample" if est["sample_only"] else "real"),
+           "routing": await get_config("ai_routing", "advanced_only")}
     try:  # one active run at a time, enforced by the database (two simultaneous starts can't both succeed)
         lk = await db.replay_locks.find_one({"_id": "active"})
         if lk and not await db.replay_runs.find_one({"id": lk.get("run_id"), "status": {"$in": ["running", "paused"]}}):
@@ -718,7 +772,7 @@ async def api_reset(body: dict, member: dict = Depends(admin)):
     return {"removed": n}
 
 
-REVIEW_COLS = ["source_message_id", "position", "phase", "occurred_local", "group", "author", "author_role", "message", "processing_status",
+REVIEW_COLS = ["data_class", "source_message_id", "position", "phase", "occurred_local", "group", "author", "author_role", "message", "processing_status",
                "skipped_or_failed_reason", "attachments", "captured_items", "horses", "operations", "potential_charges", "open_questions", "ai_calls",
                "ai_calculated_cost_usd", "reviewer_correct (Y/N/partly)", "reviewer_missed_items", "reviewer_incorrect_items", "reviewer_duplicates",
                "reviewer_incorrect_status", "reviewer_incorrect_horse", "reviewer_unnecessary_question", "reviewer_notes"]
@@ -796,7 +850,7 @@ async def export_records(run: dict) -> list:
 
 
 def _flat(r: dict) -> dict:
-    return {"source_message_id": r["source_message_id"], "position": r["position"], "phase": r["phase"], "occurred_local": r["occurred_local"], "group": r["group"],
+    return {"data_class": "FICTIONAL TEST DATA" if fictional() else "", "source_message_id": r["source_message_id"], "position": r["position"], "phase": r["phase"], "occurred_local": r["occurred_local"], "group": r["group"],
             "author": r["author"], "author_role": r["author_role"],
             "message": r["text"] + (f"\n[voice transcript] {r['transcript']}" if r.get("transcript") else ""), "processing_status": r["processing_status"],
             "skipped_or_failed_reason": r.get("error") or r.get("skipped_reason") or "",
@@ -823,9 +877,10 @@ async def api_export(rid: str, format: str = "csv", member: dict = Depends(admin
         raise HTTPException(404, "Not found")
     rows = await export_rows(run)
     await audit(member["user_id"], "replay.export", "replay_run", rid, {"rows": len(rows), "format": format})
-    name = f"yardapp_replay_{run['start']}_{rid[:8]}"
+    name = f"{'FICTIONAL_TEST_' if fictional() else ''}yardapp_replay_{run['start']}_{rid[:8]}"
     if format == "json":
-        body = json.dumps({"schema": "yardapp-replay-assessment-v2", "run": clean(run), "results": await results(run), "records": await export_records(run),
+        body = json.dumps({"schema": "yardapp-replay-assessment-v2", "data_class": run.get("data_class"), **({"label": FICTIONAL_LABEL} if fictional() else {}),
+                           "run": clean(run), "results": await results(run), "records": await export_records(run),
                            "note": "Every selected source message in original order. YardApp output only; no expected answers were given to the AI."},
                           indent=1, default=str)
         return Response(body, media_type="application/json", headers={"Content-Disposition": f'attachment; filename="{name}.json"', "Cache-Control": "no-store"})

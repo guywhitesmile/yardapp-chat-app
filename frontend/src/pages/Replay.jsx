@@ -1,9 +1,36 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { api, errMsg, useFetch, fmtDT, download, setReplayView, viewingReplay } from "@/lib/api";
+import { api, errMsg, useFetch, fmtDT, download, setReplayView, viewingReplay, replayTarget, setReplayTarget } from "@/lib/api";
 import { PageHeader, Spinner, Section, Btn, Card, Badge, inputCls } from "@/components/Shell";
 
 const call = async (fn, ok) => { try { const r = await fn(); if (ok) toast.success(ok); return r.data; } catch (e) { toast.error(errMsg(e)); return null; } };
+
+function ModeSwitch() {
+  const t = replayTarget();
+  const pick = (v) => { setReplayTarget(v); window.location.reload(); };
+  return (
+    <div className="flex gap-2 px-4 pt-3" data-testid="replay-mode-switch">
+      <Btn variant={t === "replay" ? "primary" : "ghost"} onClick={() => pick("replay")} data-testid="mode-historical-btn">Historical replay (real data)</Btn>
+      <Btn variant={t === "fictional" ? "primary" : "ghost"} onClick={() => pick("fictional")} data-testid="mode-fictional-btn">Independent fictional test</Btn>
+    </div>
+  );
+}
+
+function Declaration({ o, reload }) {
+  const [f, setF] = useState({ approved_by: "", review_ref: "", fully_fictional: false, no_real_personal_or_confidential_information: false });
+  const d = o.declaration;
+  const ok = f.approved_by.trim() && f.review_ref.trim() && f.fully_fictional && f.no_real_personal_or_confidential_information;
+  return (<Section title="Fictional dataset declaration" right={<Badge status={d ? "ready" : "pending"}>{d ? "recorded" : "required before upload"}</Badge>}>
+    <Card className="space-y-2 text-sm" data-testid="fictional-declaration-card">
+      <p className="text-xs text-[#991b1b]" data-testid="fictional-label">{o.label}. Real or merely pseudonymised data must NOT be uploaded here; it belongs under Historical replay, behind the full security checkpoint.</p>
+      {d && <p data-testid="fictional-declaration-record">Declared by {d.approved_by} · review reference {d.review_ref} · {fmtDT(d.at)}</p>}
+      <input className={inputCls} placeholder="Approver's full name" value={f.approved_by} onChange={(e) => setF({ ...f, approved_by: e.target.value })} data-testid="decl-approver-input" />
+      <input className={inputCls} placeholder="Independent dataset review reference" value={f.review_ref} onChange={(e) => setF({ ...f, review_ref: e.target.value })} data-testid="decl-review-ref-input" />
+      <label className="flex gap-2"><input type="checkbox" checked={f.fully_fictional} onChange={(e) => setF({ ...f, fully_fictional: e.target.checked })} data-testid="decl-fictional-check" />The dataset is fully fictional.</label>
+      <label className="flex gap-2"><input type="checkbox" checked={f.no_real_personal_or_confidential_information} onChange={(e) => setF({ ...f, no_real_personal_or_confidential_information: e.target.checked })} data-testid="decl-no-personal-check" />It contains no real personal or confidential information.</label>
+      <Btn disabled={!ok} onClick={async () => { await call(() => api.post("/admin/replay/fictional-declaration", f), "Declaration recorded"); reload(); }} data-testid="decl-submit-btn">{d ? "Record a new declaration" : "Record declaration"}</Btn>
+    </Card></Section>);
+}
 
 function Checkpoint() {
   const { data, reload } = useFetch("/admin/security/checkpoint");
@@ -112,14 +139,18 @@ function Purge({ reload }) {
 export default function Replay() {
   const { data: o, error, reload } = useFetch("/admin/replay");
   const [confirm, setConfirm] = useState("");
-  if (error) return <p className="p-6 text-sm text-[#991b1b]" data-testid="replay-not-allowed">Historical replay is only available to administrators.</p>;
+  const fict = replayTarget() === "fictional";
+  if (error) return (<div className="max-w-[900px] mx-auto"><ModeSwitch />
+    {fict && <div className="px-6"><Btn onClick={() => setReplayView(true)} data-testid="fictional-real-signin-btn">Sign in with my administrator account</Btn></div>}
+    <p className="p-6 text-sm text-[#991b1b]" data-testid="replay-not-allowed">{fict ? "The independent fictional test route needs a genuine administrator sign-in; preview auto-login is not accepted here. Sign out of the preview (You tab) and sign in with your own administrator account." : "Historical replay is only available to administrators."}</p></div>);
   if (!o) return <Spinner />;
   return (
     <div className="max-w-[900px] mx-auto pb-safe" data-testid="replay-page">
-      <PageHeader title="Historical replay" subtitle={`Isolated database ${o.database}. Nothing notifies anyone or reaches external systems.`} />
-      <Checkpoint />
-      <Section title="View the replayed yard"><Card className="space-y-2 text-sm">
-        <p>Opens Chats, Dailies, Horses, Accounts and Ask YardApp on the replay database, read-only. Go to the replayed date in Dailies. Needs a real sign-in.</p>
+      <PageHeader title={fict ? "Independent fictional test" : "Historical replay"} subtitle={`Isolated database ${o.database}. Nothing notifies anyone or reaches external systems. AI routing: ${o.routing}.`} />
+      <ModeSwitch />
+      {fict ? <Declaration o={o} reload={reload} /> : <Checkpoint />}
+      <Section title={fict ? "View the fictional test yard" : "View the replayed yard"}><Card className="space-y-2 text-sm">
+        <p>Opens Chats, Dailies, Horses, Accounts and Ask YardApp on this isolated database, read-only. Go to the replayed date in Dailies. Needs a real sign-in.</p>
         <Btn onClick={() => setReplayView(!viewingReplay())} data-testid="replay-view-btn">{viewingReplay() ? "Back to the demo yard" : "View replayed data"}</Btn></Card></Section>
       <Setup o={o} reload={reload} />
       <Plan o={o} reload={reload} />

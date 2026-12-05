@@ -9,7 +9,7 @@ import tempfile
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pymongo import MongoClient
 
-from core import db, uid, real_now_iso, find_all, require_perm, audit, log, ENVS, CURRENT_ENV
+from core import db, uid, real_now_iso, find_all, require_perm, audit, log, ENVS, CURRENT_ENV, TZ
 from storage import put_bytes, get_bytes
 
 router = APIRouter(prefix="/api")
@@ -157,7 +157,8 @@ async def automated_checks() -> list[dict]:
     which must be recent. Nothing here is a hard-coded success."""
     m = _main()
     last_b = m.backups.find_one({"env": "replay"}, {"_id": 0}, sort=[("at", -1)])
-    last_cron = m.cron_runs.find_one({"kind": "backup", "run_id": {"$not": {"$regex": "^TEST_"}}}, {"_id": 0}, sort=[("at", -1)])
+    last_cron = m.cron_runs.find_one({"kind": "backup", "trigger": "scheduled", "run_id": {"$not": {"$regex": "^TEST_"}}}, {"_id": 0}, sort=[("at", -1)])
+    other = m.cron_runs.find_one({"kind": "backup", "trigger": {"$ne": "scheduled"}, "run_id": {"$not": {"$regex": "^TEST_"}}}, {"_id": 0}, sort=[("at", -1)])
     last_r = m.restore_tests.find_one({}, {"_id": 0}, sort=[("at", -1)])
     gi = open("/app/.gitignore").read() if os.path.exists("/app/.gitignore") else ""
     pk = os.environ.get("REACT_APP_CLERK_PUBLISHABLE_KEY") or os.environ.get("CLERK_PUBLISHABLE_KEY") or ""
@@ -168,9 +169,10 @@ async def automated_checks() -> list[dict]:
          "detail": f"Replay data lives only in {ENVS['replay']}"},
         *await _executed_tests(),
         {"key": "backup_recent", "type": "evidence", "ok": bool(last_b) and _fresh(last_b["at"]),
-         "detail": f"Last replay-database backup: {last_b['at'][:16] if last_b else 'none yet'} (must be within {FRESH_HOURS} h)"},
+         "detail": f"Last replay-database backup: {last_b['at'][:16] + ' UTC (' + ('scheduled' if last_b.get('by') == 'schedule' else 'manual / out-of-schedule') + ')' if last_b else 'none yet'} (must be within {FRESH_HOURS} h)"},
         {"key": "scheduled_backup", "type": "evidence", "ok": bool(last_cron and last_cron["status"] == "done" and _fresh(last_cron["at"])),
-         "detail": f"Last scheduled backup (03:15 nightly): {last_cron['at'][:16] + ' ' + last_cron['status'] if last_cron else 'not run yet'}"},
+         "detail": f"Last scheduled overnight backup (03:15 Dublin): {last_cron['at'][:16] + ' UTC ' + last_cron['status'] if last_cron else 'none recorded yet'}"
+                   + (f" · last out-of-schedule run (not counted): {other['at'][:16]} UTC {other['status']}" if other else "")},
         {"key": "restore_tested", "type": "evidence", "ok": bool(last_r and last_r["passed"] and _fresh(last_r.get("at"))),
          "detail": f"Last restore test: {(last_r or {}).get('at', 'none yet')[:16]} {'passed' if (last_r or {}).get('passed') else ''}"},
         {"key": "exports_exclude_data", "type": "configuration", "ok": all(p in gi for p in ("test_reports/replay_", "backups/")),
@@ -228,32 +230,42 @@ async def api_restore_test(body: dict, member: dict = Depends(admin)):
     return await restore_test(body["backup_id"], member["user_id"])
 
 
-async def _scheduled(run_id: str):
+async def _scheduled(run_id: str, by: str = "schedule"):
     try:
         for env in ("replay", "main"):
-            b = await backup(env, "schedule")
+            b = await backup(env, by)
             if env == "replay":
                 try:
-                    await restore_test(b["id"], "schedule")
+                    await restore_test(b["id"], by)
                 except Exception as e:  # one retry; a second failure is recorded and shown on the checkpoint
                     log.warning("restore test retry after: %s", e)
-                    await restore_test(b["id"], "schedule")
+                    await restore_test(b["id"], by)
         _main().cron_runs.update_one({"run_id": run_id}, {"$set": {"status": "done", "finished_at": real_now_iso()}})
     except Exception as e:
         log.error("scheduled backup failed: %s", e)
         _main().cron_runs.update_one({"run_id": run_id}, {"$set": {"status": "failed", "error": str(e)[-500:]}})
 
 
+def scheduled_window(at_utc) -> bool:
+    """The nightly job runs at 03:15 Europe/Dublin. Only a call inside 03:15-04:15 Dublin counts as the scheduled overnight
+    backup; a call at any other time (for example a manual trigger of the same endpoint) is recorded as out-of-schedule."""
+    loc = at_utc.astimezone(TZ)
+    m = loc.hour * 60 + loc.minute
+    return 3 * 60 + 15 <= m < 4 * 60 + 15
+
+
 @router.post("/cron/backup")
 async def cron_backup(request: Request):
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    from datetime import datetime, timezone
     auth = request.headers.get("authorization", "")
     if not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:], os.environ["WEBHOOK_CRON_SECRET"]):
         raise HTTPException(401, "Unauthorised")
     run_id = request.headers.get("x-webhook-id") or uid()
     if _main().cron_runs.find_one({"run_id": run_id}):
         return {"duplicate": True}
-    _main().cron_runs.insert_one({"run_id": run_id, "kind": "backup", "at": real_now_iso(), "status": "queued"})
+    trigger = "scheduled" if scheduled_window(datetime.now(timezone.utc)) else "out_of_schedule_call"
+    _main().cron_runs.insert_one({"run_id": run_id, "kind": "backup", "at": real_now_iso(), "status": "queued", "trigger": trigger})
     CURRENT_ENV.set("main")
-    asyncio.create_task(_scheduled(run_id))
-    return {"accepted": True}
+    asyncio.create_task(_scheduled(run_id, "schedule" if trigger == "scheduled" else "out_of_schedule_call"))
+    return {"accepted": True, "trigger": trigger}

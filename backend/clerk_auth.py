@@ -63,7 +63,7 @@ def preview_login():
         from core import CURRENT_ENV
     except ImportError:
         from backend.core import CURRENT_ENV
-    return {"enabled": bool(preview_auto_email()) and CURRENT_ENV.get() != "replay"}
+    return {"enabled": bool(preview_auto_email()) and CURRENT_ENV.get() not in ("replay", "fictional")}
 
 
 @clerk_router.get("/clerk/config")

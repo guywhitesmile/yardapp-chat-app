@@ -4,7 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { Show, SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
-import { api, setTokenGetter, outbox, clearAppData, viewingReplay, setReplayView, replayDate, setReplayDate } from "@/lib/api";
+import { api, setTokenGetter, outbox, clearAppData, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate } from "@/lib/api";
 
 if (viewingReplay()) document.documentElement.classList.add("ya-ro"); // read-only view: write controls hidden (the server refuses writes anyway)
 
@@ -13,7 +13,7 @@ function ReplayBanner() {
   const change = (v) => { setD(v); setReplayDate(v); };
   return (
     <div className="sticky top-0 z-50 bg-[#B45309] text-white text-xs px-4 py-2 flex flex-wrap items-center justify-between gap-2" data-testid="replay-view-banner">
-      <span>Viewing historical replay data (read-only). Nothing here is live.</span>
+      <span data-testid="replay-view-label">{viewingFictional() ? "FICTIONAL TEST DATA (read-only): independently prepared, declared fully fictional. Not real yard data." : "Viewing historical replay data (read-only). Nothing here is live."}</span>
       <label className="flex items-center gap-1">Historical date for Ask
         <input type="date" value={d} onChange={(e) => change(e.target.value)} className="text-[#111] rounded px-1 py-0.5" data-testid="replay-date-input" />
         {!d && <span className="opacity-80">(the run's last day)</span>}</label>
@@ -52,7 +52,7 @@ function AuthPage({ children }) {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-8 p-4 bg-white">
       <Logo />
-      {viewingReplay() && <p className="text-sm text-[#B45309] max-w-sm text-center" data-testid="replay-view-signin-note">Historical replay data needs a real sign-in. <button className="underline" onClick={() => setReplayView(false)} data-testid="replay-view-leave-signin">Leave replay view</button></p>}
+      {viewingReplay() && <p className="text-sm text-[#B45309] max-w-sm text-center" data-testid="replay-view-signin-note">{viewingFictional() ? "The independent fictional test route needs a genuine administrator sign-in." : "Historical replay data needs a real sign-in."} <button className="underline" onClick={() => setReplayView(false)} data-testid="replay-view-leave-signin">Leave replay view</button></p>}
       {children}
       <p className="text-xs text-[#6b7280] max-w-sm text-center">Invite-only. New accounts wait for administrator approval. Synthetic demonstration environment.</p>
     </div>

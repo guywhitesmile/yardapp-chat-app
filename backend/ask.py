@@ -71,7 +71,7 @@ async def search(q: str, member: dict = Depends(active_member)):
 async def replay_today() -> str | None:
     """In the read-only replay view, 'today' is a historical date: the run's clock, never the real date."""
     from core import CURRENT_ENV, get_config
-    if CURRENT_ENV.get() != "replay":
+    if CURRENT_ENV.get() not in ("replay", "fictional"):
         return None
     clock = await get_config("replay_clock")
     if not clock:

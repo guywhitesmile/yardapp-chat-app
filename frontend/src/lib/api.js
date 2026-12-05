@@ -6,14 +6,19 @@ let tokenGetter = async () => null;
 export const setTokenGetter = (fn) => { tokenGetter = fn; };
 
 export const api = axios.create({ baseURL: `${BACKEND}/api`, timeout: 90000 });
-export const viewingReplay = () => sessionStorage.getItem("ya_view_env") === "replay";
+const viewEnv = () => { const v = sessionStorage.getItem("ya_view_env"); return v === "replay" || v === "fictional" ? v : null; };
+export const viewingReplay = () => !!viewEnv();
+export const viewingFictional = () => viewEnv() === "fictional";
+export const replayTarget = () => (sessionStorage.getItem("ya_replay_target") === "fictional" ? "fictional" : "replay");
+export const setReplayTarget = (t) => { if (t === "fictional") sessionStorage.setItem("ya_replay_target", "fictional"); else sessionStorage.removeItem("ya_replay_target"); };
 export const replayDate = () => (viewingReplay() && sessionStorage.getItem("ya_replay_date")) || null;
 export const setReplayDate = (d) => { if (d) sessionStorage.setItem("ya_replay_date", d); else sessionStorage.removeItem("ya_replay_date"); };
-export const setReplayView = (on) => { if (on) sessionStorage.setItem("ya_view_env", "replay"); else sessionStorage.removeItem("ya_view_env"); window.location.assign(on ? "/" : "/replay"); };
+export const setReplayView = (on) => { if (on) sessionStorage.setItem("ya_view_env", replayTarget()); else sessionStorage.removeItem("ya_view_env"); window.location.assign(on ? "/" : "/replay"); };
 api.interceptors.request.use(async (cfg) => {
   const t = await tokenGetter();
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
-  if (viewingReplay()) cfg.headers["X-Yard-Env"] = "replay";
+  if (viewEnv()) cfg.headers["X-Yard-Env"] = viewEnv();
+  else if (replayTarget() === "fictional" && (cfg.url || "").startsWith("/admin/replay")) cfg.headers["X-Yard-Env"] = "fictional";
   return cfg;
 });
 export async function download(path, name) {

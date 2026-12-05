@@ -338,3 +338,72 @@ async def main():
 asyncio.run(main())
 """)
         assert out["passed"] is False and "changed since sign-off" in out["reason"]
+
+
+FICT_PRE = """
+import core, replay
+from fastapi import HTTPException
+core.ENVS['fictional'] = core.ENVS['autotest'] + '_fict'   # throwaway test copy of the fictional route's database
+core.CURRENT_ENV.set('fictional')
+async def denied(coro):
+    try:
+        await coro
+        return None
+    except HTTPException as e:
+        return e.status_code
+"""
+
+
+class TestF13FictionalRoute:
+    def test_genuine_admin_and_declaration_required_checkpoint_not_used(self):
+        out = run_py(FICT_PRE + """
+async def main():
+    from motor.motor_asyncio import AsyncIOMotorClient
+    import os
+    adm = {'user_id': 'TEST_adm', 'role': 'admin', 'name': 'TEST_'}
+    r = {}
+    r['preview'] = await denied(replay.gate_real({**adm, 'preview_auto': True}, False))
+    r['no_decl'] = await denied(replay.gate_real(adm, False))
+    r['bad_decl'] = await denied(replay.fictional_declaration(replay.DeclarationIn(approved_by='TEST_ A', review_ref='', fully_fictional=True,
+                                 no_real_personal_or_confidential_information=True), adm))
+    await replay.fictional_declaration(replay.DeclarationIn(approved_by='TEST_ Approver', review_ref='TEST_REV_1', fully_fictional=True,
+                                       no_real_personal_or_confidential_information=True), adm)
+    r['with_decl'] = await denied(replay.gate_real(adm, False))
+    r['holds_real'] = await replay.holds_real_data()
+    r['label'] = replay._flat({'source_message_id': 'x', 'position': 1, 'phase': 'evaluated', 'occurred_local': '', 'group': 'Work', 'author': 'a',
+                               'author_role': 'r', 'text': '', 'processing_status': 'done', 'attachments': [], 'extracted_items': [], 'operations': [],
+                               'potential_charges': [], 'clarifications': [], 'ai_calls': 0, 'ai_calculated_cost_usd': 0})['data_class']
+    core.CURRENT_ENV.set('autotest')   # the real-data path is unchanged: still blocked without a valid checkpoint
+    r['replay_blocked'] = await denied(replay.gate_real(adm, False))
+    await AsyncIOMotorClient(os.environ['MONGO_URL']).drop_database(core.ENVS['fictional'])
+    print(json.dumps(r))
+asyncio.run(main())
+""")
+        assert out == {"preview": 403, "no_decl": 403, "bad_decl": 422, "with_decl": None, "holds_real": False,
+                       "label": "FICTIONAL TEST DATA", "replay_blocked": 403}
+
+    def test_fictional_environment_refuses_preview_auto_login_and_writes(self, api):
+        import requests
+        from conftest import BASE_URL
+        r = requests.get(f"{BASE_URL}/api/admin/replay", headers={"X-Yard-Env": "fictional"}, timeout=30)
+        assert r.status_code in (401, 403)
+        w = requests.post(f"{BASE_URL}/api/accounts/exports", headers={"X-Yard-Env": "fictional"}, json={"ids": []}, timeout=30)
+        assert w.status_code == 403 and "read-only" in w.text
+
+
+class TestF14ScheduledBackupLabel:
+    def test_only_the_overnight_window_counts_as_scheduled(self):
+        out = run_py("""
+from datetime import datetime, timezone
+import security
+print(json.dumps([security.scheduled_window(datetime(2026, 12, 4, 22, 21, tzinfo=timezone.utc)),
+                  security.scheduled_window(datetime(2026, 12, 5, 3, 16, tzinfo=timezone.utc)),
+                  security.scheduled_window(datetime(2026, 7, 5, 2, 20, tzinfo=timezone.utc))]))
+""")
+        assert out == [False, True, True]  # 22:21 manual call: not scheduled; 03:16 Dublin (winter, UTC) and 03:20 Dublin (summer, 02:20 UTC)
+
+    def test_checkpoint_ignores_out_of_schedule_runs(self, api):
+        r = api("admin_demo").get("/api/admin/security/checkpoint").json()
+        sb = next(c for c in r["automated"] if c["key"] == "scheduled_backup")
+        if "none recorded" in sb["detail"]:
+            assert sb["ok"] is False

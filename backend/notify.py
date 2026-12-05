@@ -52,8 +52,8 @@ async def notify(user_id: str, title: str, body: str, link: str = "/", urgent: b
                  dedupe_key: str | None = None, kind: str = "task"):
     """In-app inbox item (always) + queued push attempts per device. Never claims delivery."""
     from core import CURRENT_ENV, SIM_NOW
-    if not user_id or os.environ.get("NOTIFICATIONS_OFF", "").lower() in ("1", "on", "true") or CURRENT_ENV.get() == "replay" or SIM_NOW.get():
-        return None  # replay never notifies anyone
+    if not user_id or os.environ.get("NOTIFICATIONS_OFF", "").lower() in ("1", "on", "true") or CURRENT_ENV.get() in ("replay", "fictional") or SIM_NOW.get():
+        return None  # replay and fictional tests never notify anyone
     n = {"id": uid(), "user_id": user_id, "title": title, "body": body, "link": link, "urgent": urgent, "task_id": task_id,
          "kind": kind, "created_at": now_iso(), "read_at": None, "opened_at": None,
          "dedupe_key": dedupe_key or uid(), "push_status": "no_device"}

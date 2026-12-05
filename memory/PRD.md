@@ -191,3 +191,14 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - **Package:** `audit_package/YardApp_Complete_Final_Audit_v2.zip`, sha256 da46dbad…7985.
 - **Next milestone:** independently assessed historical testing (six groups, about 61 messages, 29 checks) once the dataset is approved and the checkpoint is signed off with a real sign-in.
 
+
+## 2026-12-05: Independent fictional test route (Option B, approved) and scheduled-backup labelling fix
+- **New environment:** `fictional`, database `DB_NAME_fictionaltest` (`core.ENVS`, `HISTORY_ENVS`). It is separate from the demo, replay and production databases.
+- **Access:** no preview auto-login. Read-only viewing; only `/api/admin/replay` and `/api/ask` accept writes. No notifications. Unavailable in production builds.
+- **Gate:** the fictional route requires a genuine administrator sign-in plus a recorded declaration (`POST /api/admin/replay/fictional-declaration`: approver, review reference, two confirmations; audited). It does not use the security checkpoint. Real and pseudonymised data stay behind the full checkpoint, which is unchanged.
+- **Labels:** records `data_class=fictional_test`; exports named `FICTIONAL_TEST_`; CSV column `data_class`; JSON label; fictional viewing banner.
+- **Frontend (Replay.jsx):** mode switch (Historical replay / Independent fictional test); Declaration card; "Sign in with my administrator account" button.
+- **Backups:** `/api/cron/backup` records `trigger=scheduled` only within 03:15–04:15 Dublin; any other call is `out_of_schedule_call`. The checkpoint counts only scheduled runs. The 4 December runs were relabelled `out_of_schedule_call`. No overnight run has been recorded yet.
+- **Tests:** 219 passed, 25 skipped (new: TestF13FictionalRoute, TestF14ScheduledBackupLabel).
+- **Instructions:** `memory/FICTIONAL_TEST_ROUTE.md`.
+
