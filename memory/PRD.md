@@ -202,3 +202,10 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - **Tests:** 219 passed, 25 skipped (new: TestF13FictionalRoute, TestF14ScheduledBackupLabel).
 - **Instructions:** `memory/FICTIONAL_TEST_ROUTE.md`.
 
+
+## 2026-12-05: Fictional route guard fix (approved by the user before Fictional Test 001)
+- **Fix:** `replay.py` `load_reference`, `api_reset` and `api_purge` now accept `ENVS["fictional"]`. The guard list still excludes the demo and production database. No change to AI prompts, extraction or safeguards.
+- **Test:** `TestF13::test_reference_reset_and_purge_work_on_fictional_database_only`. Full suite: 220 passed, 25 skipped.
+- **Incident:** an earlier draft of that test called reset in the "main" context, which `use_replay()` redirects to the replay database. It reset the **fictional sample** replay results there: 13 items back to pending; imports, reference pack and files kept. The demo database was not touched. The test was corrected.
+- **Fictional Test 001:** dataset structure validated (61 messages, all dated 2026-06-12, every author on the roster, 1 missing attachment). The Approval sheet still holds a placeholder approver name, which the user must replace. Waiting for the user's genuine sign-in, declaration, uploads and run start.
+

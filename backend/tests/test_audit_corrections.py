@@ -390,6 +390,27 @@ asyncio.run(main())
         w = requests.post(f"{BASE_URL}/api/accounts/exports", headers={"X-Yard-Env": "fictional"}, json={"ids": []}, timeout=30)
         assert w.status_code == 403 and "read-only" in w.text
 
+    def test_reference_reset_and_purge_work_on_fictional_database_only(self):
+        out = run_py(FICT_PRE + """
+async def main():
+    from motor.motor_asyncio import AsyncIOMotorClient
+    import os
+    adm = {'user_id': 'TEST_adm', 'role': 'admin', 'name': 'TEST_'}
+    pack = {'approved_by': 'TEST_ Approver', 'horses': [{'id': 'TEST_h1', 'name': 'TEST_Horse', 'aliases': []}],
+            'staff': [{'whatsapp_name': 'TEST_Wa', 'name': 'TEST_Person', 'role': 'trainer'}], 'accounts': [], 'horse_owners': [], 'charge_rules': []}
+    r = {}
+    r['load'] = (await denied(replay.load_reference(adm, pack, sample=False)))
+    r['reset'] = await denied(replay.api_reset({'confirm': 'RESET REPLAY'}, adm))
+    r['purge'] = await denied(replay.api_purge({'confirm': 'DELETE HISTORICAL DATA'}, adm))
+    r['main_refused'] = core.ENVS['main'] not in (core.ENVS['replay'], core.ENVS['autotest'], core.ENVS['fictional'])  # guard list never includes demo
+    core.CURRENT_ENV.set('autotest')
+    await AsyncIOMotorClient(os.environ['MONGO_URL']).drop_database(core.ENVS['fictional'])
+    print(json.dumps(r))
+asyncio.run(main())
+""")
+        assert out == {"load": None, "reset": None, "purge": None, "main_refused": True}
+
+
 
 class TestF14ScheduledBackupLabel:
     def test_only_the_overnight_window_counts_as_scheduled(self):

@@ -191,8 +191,8 @@ async def load_reference(member: dict, pack: dict, sample: bool) -> dict:
         raise HTTPException(422, f"{len(bad)} ownership row(s) need horse_id, account_id, share and from (date ownership began)")
     if await db.replay_items.count_documents({"status": {"$ne": "pending"}}):
         raise HTTPException(409, "Reset the replay before changing reference data")
-    if db.name not in (ENVS["replay"], ENVS["autotest"]):
-        raise HTTPException(500, "Refused: not the replay database")
+    if db.name not in (ENVS["replay"], ENVS["autotest"], ENVS["fictional"]):  # isolated history databases only, never demo/production
+        raise HTTPException(500, "Refused: not an isolated replay or fictional test database")
     # the replay database holds ONLY the approved pack: anything else (e.g. copied demo records) is replaced
     for coll, key in (("horses", "horses"), ("accounts", "accounts"), ("horse_owners", "horse_owners"), ("charge_rules", "charge_rules")):
         await db[coll].delete_many({})
@@ -760,15 +760,15 @@ async def api_reset(body: dict, member: dict = Depends(admin)):
     use_replay()
     if body.get("confirm") != "RESET REPLAY":
         raise HTTPException(422, "Type RESET REPLAY to confirm")
-    if db.name not in (ENVS["replay"], ENVS["autotest"]):
-        raise HTTPException(500, "Refused: not the replay database")
+    if db.name not in (ENVS["replay"], ENVS["autotest"], ENVS["fictional"]):  # isolated history databases only, never demo/production
+        raise HTTPException(500, "Refused: not an isolated replay or fictional test database")
     n = {c: (await db[c].delete_many({})).deleted_count for c in REPLAY_DERIVED}
     await db.users.delete_many({"roster": False})
     await db.replay_items.update_many({}, {"$set": {"status": "pending"}, "$unset": {"run_id": "", "message_id": "", "error": "", "processed_at": ""}})
     await db.replay_runs.update_many({"status": {"$in": ["running", "paused"]}}, {"$set": {"status": "cancelled"}})
     await db.replay_locks.delete_many({})
     await db.config.delete_one({"key": "replay_clock"})
-    await audit(member["user_id"], "replay.reset", "replay", ENVS["replay"], n)
+    await audit(member["user_id"], "replay.reset", "replay", db.name, n)
     return {"removed": n}
 
 
@@ -898,8 +898,8 @@ async def api_purge(body: dict, member: dict = Depends(admin)):
     here so they can be removed on request, and nothing in the app can reach them once their records are gone."""
     if body.get("confirm") != "DELETE HISTORICAL DATA":
         raise HTTPException(422, "Type DELETE HISTORICAL DATA to confirm")
-    if db.name not in (ENVS["replay"], ENVS["autotest"]):
-        raise HTTPException(500, "Refused: not the replay database")
+    if db.name not in (ENVS["replay"], ENVS["autotest"], ENVS["fictional"]):  # isolated history databases only, never demo/production
+        raise HTTPException(500, "Refused: not an isolated replay or fictional test database")
     if await db.replay_runs.find_one({"status": {"$in": ["running", "paused"]}}):
         raise HTTPException(409, "Cancel the running replay first")
     paths = sorted({f["path"] for f in await find_all("replay_files", {}, limit=500000, proj={"_id": 0, "path": 1})} |
