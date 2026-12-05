@@ -209,3 +209,18 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - **Incident:** an earlier draft of that test called reset in the "main" context, which `use_replay()` redirects to the replay database. It reset the **fictional sample** replay results there: 13 items back to pending; imports, reference pack and files kept. The demo database was not touched. The test was corrected.
 - **Fictional Test 001:** dataset structure validated (61 messages, all dated 2026-06-12, every author on the roster, 1 missing attachment). The Approval sheet still holds a placeholder approver name, which the user must replace. Waiting for the user's genuine sign-in, declaration, uploads and run start.
 
+
+## 2026-12-05: Developer testing mode (authorised by the user; stays on until the user disables it) and Fictional Test 001
+- **Switch and guard:** `FICTIONAL_DEV_MODE=1` in backend/.env. `core.fictional_dev_mode()` is true only if the flag is set, environment switching is allowed (not production: no live Clerk key, no `YARDAPP_PRODUCTION`), and MongoDB is the local preview server.
+- **What the mode allows:** preview auto-login on the FICTIONAL database only (`resolve_user`, `/preview-login`, `replay.admin`, `gate_real`, `fictional_declaration`).
+- **Unchanged:** the real-data replay still refuses auto-login, and its checkpoint is unchanged.
+- **Script:** `scripts/fictional_dev_test.py run|export`. It hard-stops unless dev mode is on and the target is `*_fictionaltest`. It records the declaration and the approval as a developer-run test authorised by the user, imports, estimates, runs and exports.
+- **Fictional Test 001:**
+  - 61 messages, 0 failed; 57 items, 28 operations, 5 charges (amount unknown), 6 clarifications.
+  - 83 requests, all `claude-opus-5-5`, $1.8475 calculated.
+  - Results in `/app/audit_package/fictional_tests/YardApp_Fictional_Test_001_Results.zip` (sha256 51756ae5…5390), with 20 screenshots.
+  - A dev-viewer trainer user and its memberships were added to the fictional database for screenshots.
+- **No intelligence corrections** until the user has assessed the results.
+- **Tests:** TestF15FictionalDevMode added.
+- **To disable:** set `FICTIONAL_DEV_MODE=0` and restart the backend.
+

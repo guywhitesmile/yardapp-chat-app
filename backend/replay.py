@@ -483,7 +483,8 @@ async def holds_real_data() -> bool:
 async def admin(member: dict = Depends(_admin)) -> dict:
     """Admins only; once the replay database holds real data, preview auto-login can't even see counts or names."""
     use_replay()
-    if fictional() and member.get("preview_auto"):
+    from core import fictional_dev_mode
+    if fictional() and member.get("preview_auto") and not fictional_dev_mode():
         raise HTTPException(403, "The fictional test route needs a genuine administrator sign-in (preview auto-login is not used here)")
     if member.get("preview_auto") and await holds_real_data():
         raise HTTPException(403, "This replay database holds real data. Sign in for real to use it.")
@@ -493,8 +494,9 @@ async def admin(member: dict = Depends(_admin)) -> dict:
 async def gate_real(member: dict, sample_only: bool):
     if sample_only:
         return
-    if fictional():  # independently prepared fictional data: genuine admin + recorded fictional-dataset declaration
-        if member.get("preview_auto"):
+    if fictional():  # independently prepared fictional data: genuine admin (or developer test mode) + recorded declaration
+        from core import fictional_dev_mode
+        if member.get("preview_auto") and not fictional_dev_mode():
             raise HTTPException(403, "The fictional test route needs a genuine administrator sign-in")
         if not await get_config("fictional_declaration"):
             raise HTTPException(403, "Record the fictional-dataset declaration first (approver, independent review reference, confirmations)")
@@ -535,7 +537,8 @@ async def fictional_declaration(body: DeclarationIn, member: dict = Depends(admi
     """Fictional test route only. A named approver declares the dataset fully fictional; recorded and audited."""
     if not fictional():
         raise HTTPException(409, "Declarations apply to the fictional test route only; real data needs the full security checkpoint")
-    if member.get("preview_auto"):
+    from core import fictional_dev_mode
+    if member.get("preview_auto") and not fictional_dev_mode():
         raise HTTPException(403, "A genuine administrator sign-in is required")
     if not (body.approved_by.strip() and body.review_ref.strip() and body.fully_fictional and body.no_real_personal_or_confidential_information):
         raise HTTPException(422, "Name the approver, give the independent review reference and confirm both statements")

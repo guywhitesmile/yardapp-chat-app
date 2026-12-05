@@ -428,3 +428,24 @@ print(json.dumps([security.scheduled_window(datetime(2026, 12, 4, 22, 21, tzinfo
         sb = next(c for c in r["automated"] if c["key"] == "scheduled_backup")
         if "none recorded" in sb["detail"]:
             assert sb["ok"] is False
+
+
+class TestF15FictionalDevMode:
+    def test_dev_mode_needs_flag_preview_and_local_db(self):
+        out = run_py("""
+import os, core
+r = {}
+os.environ['FICTIONAL_DEV_MODE'] = '1'; r['on'] = core.fictional_dev_mode()
+os.environ['YARDAPP_PRODUCTION'] = '1'; r['production'] = core.fictional_dev_mode(); del os.environ['YARDAPP_PRODUCTION']
+u = os.environ['MONGO_URL']; os.environ['MONGO_URL'] = 'mongodb+srv://cluster.example.net'; r['remote_db'] = core.fictional_dev_mode(); os.environ['MONGO_URL'] = u
+os.environ['FICTIONAL_DEV_MODE'] = '0'; r['off'] = core.fictional_dev_mode()
+print(json.dumps(r))
+""")
+        assert out == {"on": True, "production": False, "remote_db": False, "off": False}
+
+    def test_preview_auto_login_still_refused_for_real_data_replay(self):
+        import requests
+        from conftest import BASE_URL
+        assert requests.get(f"{BASE_URL}/api/admin/replay", headers={"X-Yard-Env": "replay"}, timeout=30).status_code in (401, 403)
+        w = requests.post(f"{BASE_URL}/api/accounts/exports", headers={"X-Yard-Env": "fictional"}, json={"ids": []}, timeout=30)
+        assert w.status_code == 403

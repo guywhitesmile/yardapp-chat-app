@@ -43,6 +43,14 @@ def env_switch_allowed() -> bool:
     return not (os.environ.get("CLERK_SECRET_KEY", "").startswith("sk_live") or os.environ.get("YARDAPP_PRODUCTION") == "1")
 
 
+def fictional_dev_mode() -> bool:
+    """Temporary developer testing mode (authorised by the yard owner 2026-12-05): preview auto-login may use the isolated
+    FICTIONAL test database only. Off unless FICTIONAL_DEV_MODE=1, and never outside the development preview (environment
+    switching must be allowed and MongoDB must be the preview pod's local server). Demo, replay and production are unaffected."""
+    url = os.environ.get("MONGO_URL", "")
+    return os.environ.get("FICTIONAL_DEV_MODE") == "1" and env_switch_allowed() and ("localhost" in url or "127.0.0.1" in url)
+
+
 class _JournaledCollection:
     """Write-ahead intent for specialist records: the journal entry is written BEFORE the specialist write, so any write
     whose ledger follow-on never completed (new or existing record) is found and re-synced by ledger.recover()."""
@@ -290,7 +298,8 @@ def _clerk_user(user_id: str) -> dict:
 async def resolve_user(request: Request) -> dict:
     if request.headers.get("authorization") or request.cookies.get("__session"):
         return require_user(request)
-    em = preview_auto_email() if CURRENT_ENV.get() not in HISTORY_ENVS else None  # history environments never auto-sign-in
+    env = CURRENT_ENV.get()
+    em = preview_auto_email() if env not in HISTORY_ENVS or (env == "fictional" and fictional_dev_mode()) else None  # real-data replay never auto-signs-in
     if em:
         u = await db.users.find_one({"email": em}, {"_id": 0, "user_id": 1})
         if u:
