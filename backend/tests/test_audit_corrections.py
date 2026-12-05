@@ -232,7 +232,7 @@ ai.llm_json = fake
 async def main():
     from core import db
     await db.config.delete_one({'key': 'ai_routing'})
-    d, t = await ai.extract('p', [], 'Helvick Dancer give bute 2g', ['x'], {})
+    d, t = await ai.extract('p', [], 'Helvick Dancer give bute 2g', None, {})
     d2, t2 = await ai.extract('p', [], 'all good', None, {}, mode='intelligent')
     d3, t3 = await ai.extract('p', [], 'vet scoped him', None, {}, mode='intelligent')
     print(json.dumps({'default': tiers[:1], 'intel_plain': tiers[1:2], 'intel_risk': tiers[2:]}))

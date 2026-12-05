@@ -224,3 +224,37 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - **Tests:** TestF15FictionalDevMode added.
 - **To disable:** set `FICTIONAL_DEV_MODE=0` and restart the backend.
 
+
+## 2026-12-05: Independent Test 001 corrections (user-approved request; developer testing mode stays on)
+- **User's assessment of the first run:** 14 passed, 6 partly passed, 9 failed.
+- **Permanent AI policy:** advanced model as the default everywhere, with no downgrades and no cheaper-model benchmarking. Keep budget controls, and keep the model configuration flexible.
+- **Root causes and fixes:** see `/app/memory/TEST001_CORRECTIONS.md`.
+  - per-horse outcomes: `_split` record on the same operation, `horse_details`, Dailies rows per horse outcome;
+  - confirmations and repeat evidence: `add_evidence`, no duplicate charge;
+  - bookings in the AI context, cross-group: `apply_change`, op_ ids;
+  - measurements: read scope not applied to chat reports, `part_of_day` precision, `correct_measurement`;
+  - group purpose in the prompt; chiropractor category;
+  - `movement_stage`, `racing_stage`, withdrawal supersedes holds;
+  - authorised reporters get no verification card;
+  - one targeted recheck when a horse is named and nothing is found;
+  - booking local time; cancelled records keep their planned date.
+- **Prompt:** extract-v1.9.
+- **Tests:**
+  - new: `tests/test_intelligence_pipeline.py`, 10 full-pipeline tests with a scripted interpreter;
+  - full suite: 232 passed, 25 skipped, 0 failed.
+- **Fictional Test 001 reruns:** all on the original package; each exported before the fictional database alone was reset with `scripts/fictional_dev_test.py reset`.
+  - Rerun 1: $2.25
+  - Rerun 2: $2.21
+  - Rerun 3: $2.23
+  - Rerun 4 (final): 58 auto-captured, 0 clarifications, 4 charges, 0 Needs Attention, $2.26
+  - All preserved under `audit_package/fictional_tests/`.
+- **Deliverables:**
+  - `audit_package/YardApp_Complete_Final_Audit_v3.zip`, sha256 5d8b9309…6a7f;
+  - `fictional_tests/YardApp_Fictional_Test_001_Rerun_Results.zip`, sha256 3e754e62…0ce3;
+  - both served under `/dl/`.
+- **Open:**
+  - race entry fee flagged as a possible charge (business rule for Heather);
+  - Rerun 4's chiropractor booking shows 11:00 instead of 10:00, a display bug fixed after the run;
+  - AI interpretation varies between runs;
+  - actual 03:15 scheduled backup still not observed.
+

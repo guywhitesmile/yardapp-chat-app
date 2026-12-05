@@ -7,7 +7,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core import db, uid, now_iso, real_now_iso, local_date, has_perm, active_member, require_perm, allowed_horse_ids, audit, find_all, log
+from core import db, uid, now_iso, real_now_iso, local_date, local_to_utc, has_perm, active_member, require_perm, allowed_horse_ids, audit, find_all, log
 
 router = APIRouter(prefix="/api")
 STATES = ("observed", "instructed", "planned", "rescheduled", "cancelled", "reported_completed", "verified_completed", "confirmed_not_done")
@@ -16,7 +16,7 @@ NOT_DONE = {"cancelled", "confirmed_not_done"}
 GROUPS = {"vet": "vet_treatments", "treatments": "vet_treatments", "monitoring": "monitoring", "observation": "monitoring",
           "exercise": "exercise_feeding", "feed": "exercise_feeding", "clipping": "services", "farriery": "services",
           "chiropractor": "services", "movements": "racing_movements", "racing_travel": "racing_movements", "general": "other"}
-SERVICE_CAT = {"clipping": "clipping", "farrier": "farriery", "chiropractor": "vet"}
+SERVICE_CAT = {"clipping": "clipping", "farrier": "farriery", "chiropractor": "chiropractor"}
 LOCKED = ("approved", "exported", "transfer_pending", "posted", "reconciled", "transfer_uncertain", "recorded_in_yardman_manual")
 CLOSED = ("rejected", "converted", "reversed")
 SPECIALIST = ("plans", "service_requests", "observations", "measurements", "treatment_instructions")
@@ -31,7 +31,7 @@ def derive(collection: str, r: dict) -> str | None:
         return {"planned": "planned", "rescheduled": "rescheduled", "cancelled": "cancelled", "reported_completed": "reported_completed",
                 "verified_completed": "verified_completed", "open": "observed"}.get(s, "planned")
     if collection == "service_requests":
-        return {"requested": "planned", "scheduled": "planned", "completed": "verified_completed" if r.get("verified_by") else "reported_completed",
+        return {"requested": "planned", "scheduled": "planned", "rescheduled": "rescheduled", "completed": "verified_completed" if r.get("verified_by") else "reported_completed",
                 "cancelled": "cancelled", "not_done": "confirmed_not_done"}.get(s, "planned")
     if collection in ("observations", "measurements"):
         return "observed"
@@ -56,7 +56,7 @@ def _title(collection: str, r: dict) -> str:
     if collection == "service_requests":
         return f"{r['service'].title()}" + (f" — {r['detail']}" if r.get("detail") else "")
     if collection == "measurements":
-        return f"{r.get('type', 'reading').title()} {r.get('value', '')}{r.get('unit', '')}".strip()
+        return f"{r.get('type', 'reading').title()} {r.get('value', '')}{r.get('unit', '')}".strip() + (f" ({r['part_of_day']})" if r.get("part_of_day") else "")
     if collection == "treatment_instructions":
         return f"{r.get('product') or 'Treatment'} {r.get('dose') or ''}{r.get('unit') or ''}".strip()
     return r.get("text") or r.get("notes") or collection
@@ -83,11 +83,17 @@ def op_key(collection: str, r: dict, source: dict | None) -> str:
 
 
 def _timing(collection: str, r: dict, state: str, source: dict) -> dict:
+    if state in NOT_DONE and not r.get("completed_at"):  # a cancelled plan keeps the day it was planned for
+        pf = r.get("planned_for") or r.get("requested_for") or ""
+        d = r.get("planned_date") or (local_date(pf) if ("+" in pf or pf.endswith("Z")) else pf[:10] or None)
+        return {"occurred_at": None, "occurred_date": d or (local_date(source["at"]) if source.get("at") else None), "occurred_precision": "date"}
     occ = r.get("completed_at") or r.get("administered_at") or r.get("occurred_at") or r.get("recorded_at")
     if state in ("planned", "rescheduled", "instructed"):
         occ = r.get("planned_for") or r.get("requested_for")
-        if collection == "service_requests" and occ and (len(occ) <= 10 or "T00:00:00" in occ):
+        if collection == "service_requests" and occ and (len(occ) <= 10 or "T00:00:00" in occ or occ.endswith("T00:00")):
             return {"occurred_at": None, "occurred_date": occ[:10], "occurred_precision": "date"}
+        if collection == "service_requests" and occ and len(occ) <= 16:  # a booking time given in chat is Dublin local time
+            occ = local_to_utc(occ)
     precision = r.get("occurred_precision") or ("time" if occ and (r.get("time_specified", True) or state not in ("planned", "rescheduled")) else
                                                 ("date" if r.get("planned_date") else "unknown"))
     return {"occurred_at": occ if precision == "time" else None,
@@ -107,40 +113,51 @@ async def sync(actor_id: str, collection: str, r: dict, source: dict | None = No
     await db.write_journal.insert_one({"id": jid, "collection": collection, "record_id": r["id"], "op_id": oid, "role": role,
                                        "source": {k: v for k, v in source.items() if k in ("message_id", "channel_id", "author_id", "at", "text", "proposal_id", "item_idx")},
                                        "actor_id": actor_id, "status": "started", "at": now_iso()})
-    op = await db.operations.find_one({"id": oid}, {"_id": 0, "state": 1, "horse_outcomes": 1, "merged_into": 1, "corrected": 1})
+    pj = {"_id": 0, "state": 1, "horse_outcomes": 1, "merged_into": 1, "corrected": 1, "horse_ids": 1}
+    op = await db.operations.find_one({"id": oid}, pj)
     if op and op.get("merged_into"):
         oid = op["merged_into"]
-        op = await db.operations.find_one({"id": oid}, {"_id": 0, "state": 1, "horse_outcomes": 1, "corrected": 1})
+        op = await db.operations.find_one({"id": oid}, pj)
     hids = _horses(r)
     state = derive(collection, r)
     now = now_iso()
     ch = await db.channels.find_one({"id": source.get("channel_id")}, {"_id": 0, "confidential": 1}) if source.get("channel_id") else None
     st = {"updated_at": now}
     push = {}
+    days = []
+    # a record covering only some of the operation's horses (one horse's outcome) never rewrites the others' dates or title
+    partial = bool(op) and bool(set(op.get("horse_ids") or []) - set(hids))
     if state:
-        outcomes = {**((op or {}).get("horse_outcomes") or {}), **{h: state for h in hids}}
+        prev = (op or {}).get("horse_outcomes") or {}
+        outcomes = {**prev, **{h: state for h in hids}}
         agg = state if len(set(outcomes.values())) <= 1 else "mixed"
         st.update({f"horse_outcomes.{h}": state for h in hids})
+        timing = _timing(collection, r, state, source)
+        st.update({f"horse_details.{h}": {"state": state, **timing, "record": f"{collection}:{r['id']}", "reported_at": source.get("at")} for h in hids})
+        days = [d for d in (timing.get("occurred_date"), local_date(source.get("at")) if source.get("at") else None) if d]
         st.update({"state": agg, "category": _category(collection, r), "verification": "verified" if state == "verified_completed" else "source_reported"})
         corrected = (op or {}).get("corrected") or {}
-        if "title" not in corrected:
+        if "title" not in corrected and not partial:
             st["title"] = _title(collection, r)
-        st.update({k: v for k, v in _timing(collection, r, state, source).items() if k not in corrected})
+        if not partial:
+            st.update({k: v for k, v in timing.items() if k not in corrected})
+        if r.get("stage"):
+            st["stage"] = r["stage"]
         st["group"] = GROUPS.get(st["category"], "other")
-        if _abnormal(collection, r):
-            st["abnormal"] = True
+        if collection == "measurements":
+            st["abnormal"] = _abnormal(collection, r)
         if r.get("verified_by"):
             st.update({"verified_by": r["verified_by"], "verified_at": r.get("verified_at")})
         if role == "completion" or state in DONE and source.get("author_id"):
             st.setdefault("completed_reported_by", source.get("author_id"))
-        if not op or op.get("state") != agg:
+        if not op or op.get("state") != agg or any(prev.get(h) != state for h in hids):
             push["history"] = {"at": source.get("at") or now, "reported_at": source.get("at"), "processed_at": real_now_iso(), "by": actor_id,
                                "state": agg, "horse_states": {h: state for h in hids}, "collection": collection, "record_id": r["id"],
                                "message_id": source.get("message_id")}
     ins = {"id": oid, "created_at": now, "created_by": actor_id, "reported_at": source.get("at") or now, "reported_by": source.get("author_id") or actor_id,
            "merged_into": None}
     upd = {"$set": st, "$setOnInsert": {k: v for k, v in ins.items() if k not in st}, "$inc": {"version": 1},
-           "$addToSet": {"links": {"collection": collection, "id": r["id"], "role": role}, "horse_ids": {"$each": hids}}}
+           "$addToSet": {"links": {"collection": collection, "id": r["id"], "role": role}, "horse_ids": {"$each": hids}, "day_keys": {"$each": days}}}
     if source.get("message_id"):
         upd["$addToSet"]["evidence"] = {"role": role, "message_id": source["message_id"], "channel_id": source.get("channel_id"),
                                         "author_id": source.get("author_id"), "at": source.get("at"), "text": (source.get("text") or "")[:300]}
@@ -155,6 +172,22 @@ async def sync(actor_id: str, collection: str, r: dict, source: dict | None = No
     await db.write_journal.update_one({"id": jid}, {"$set": {"status": "done", "op_id": oid, "done_at": now_iso()}})
     await close_intents(collection, r["id"], started)
     return oid
+
+
+async def add_evidence(op_id: str | None, role: str, source: dict, detail: str | None = None):
+    """Links a further message (a repeat confirmation or extra detail) to an existing operation without changing its status."""
+    if not op_id or not source.get("message_id"):
+        return
+    op = await db.operations.find_one({"id": op_id}, {"_id": 0, "merged_into": 1})
+    oid = (op or {}).get("merged_into") or op_id
+    ch = await db.channels.find_one({"id": source.get("channel_id")}, {"_id": 0, "confidential": 1}) if source.get("channel_id") else None
+    upd = {"$addToSet": {"evidence": {"role": role, "message_id": source["message_id"], "channel_id": source.get("channel_id"), "author_id": source.get("author_id"),
+                                      "at": source.get("at"), "text": (source.get("text") or "")[:300]}, "channel_ids": source.get("channel_id"),
+                         **({"day_keys": local_date(source["at"])} if source.get("at") else {})},
+           "$set": {"updated_at": now_iso(), **({"confidential": True} if (ch or {}).get("confidential") else {})}, "$inc": {"version": 1}}
+    if detail:
+        upd["$push"] = {"details": {"at": source.get("at"), "message_id": source["message_id"], "text": detail[:300]}}
+    await db.operations.update_one({"id": oid}, upd)
 
 
 async def close_intents(collection: str, rid: str, before: str):
@@ -387,6 +420,7 @@ async def redact(member: dict, ops: list) -> list:
         if allowed is not None and set(o.get("horse_ids") or []) - set(allowed):
             o["horse_ids"] = [h for h in o["horse_ids"] if h in allowed]
             o["horse_outcomes"] = {h: s for h, s in (o.get("horse_outcomes") or {}).items() if h in allowed}
+            o["horse_details"] = {h: s for h, s in (o.get("horse_details") or {}).items() if h in allowed}
             o["partial"] = True
             vis = set(o["horse_outcomes"].values())
             o["state"] = next(iter(vis)) if len(vis) == 1 else ("mixed" if vis else o.get("state"))
@@ -586,29 +620,48 @@ async def accounts_summary(member: dict, date: str, with_rows: bool = False) -> 
     return res
 
 
+def horse_rows(o: dict, v: dict, past: bool) -> list:
+    """One Dailies row per distinct horse outcome: horses in one instruction with different outcomes are shown separately,
+    each with its own status and dates. Returns [(horse_ids, current_state, state_on_day, timing)]."""
+    hids = o.get("horse_ids") or []
+    now_o, day_o = o.get("horse_outcomes") or {}, (v.get("horse_outcomes") or {}) if past else {}
+    det = o.get("horse_details") or {}
+    base = {k: o.get(k) for k in ("occurred_date", "occurred_at", "occurred_precision")}
+    key = (lambda h: (now_o.get(h), day_o.get(h), (det.get(h) or {}).get("occurred_date")))
+    if len(hids) < 2 or len({key(h) for h in hids}) < 2:
+        return [(hids, o.get("state"), v.get("state"), base)]
+    out = {}
+    for h in hids:
+        out.setdefault(key(h), []).append(h)
+    return [(hs, now_o.get(hs[0]) or o.get("state"), day_o.get(hs[0]) or v.get("state"),
+             {k: (det.get(hs[0]) or {}).get(k, base[k]) for k in base}) for hs in out.values()]
+
+
 @router.get("/dailies2")
 async def dailies2(date: str, member: dict = Depends(active_member)):
     """Ledger-based Dailies. For past days each row carries the status known at the end of that day (`state_on_day`)
     as well as today's current status (`state`), so later outcomes never rewrite history."""
     from core import horses_by_id, today_local
-    ops = await query(member, {"$or": [{"occurred_date": date}, {"history.at": {"$regex": f"^{date}"}}]}, limit=1000, sort=[("occurred_date", 1)])
+    ops = await query(member, {"$or": [{"occurred_date": date}, {"day_keys": date}, {"history.at": {"$regex": f"^{date}"}}]}, limit=1000, sort=[("occurred_date", 1)])
     hs = await horses_by_id({h for o in ops for h in o.get("horse_ids") or []})
     past = date < today_local()
     groups = {}
     for o in ops:
-        st = o.get("state")
-        if st in ("planned", "rescheduled") and (o.get("occurred_date") or "9999") < today_local():
-            st = "unconfirmed"
         on_day = view_as_of(o, date) if past else None
         if past and on_day is None and (o.get("occurred_date") or "") != date:
             continue
         v = on_day or {}
-        groups.setdefault(o.get("group") or "other", []).append({
-            "op_id": o["id"], "horses": [hs.get(h, {}).get("name") for h in o.get("horse_ids") or []], "partial": o.get("partial", False),
-            "title": v.get("title") or o.get("title"), "state": st, "state_on_day": (v.get("state") or "not_yet_reported") if past else st,
-            "date": o.get("occurred_date"), "at": o.get("occurred_at"), "precision": o.get("occurred_precision"),
-            "verification": v.get("verification", "source_reported") if past else o.get("verification"),
-            "abnormal": (v.get("abnormal", False) if past else o.get("abnormal", False)), "needs_review": False if past else o.get("needs_review", False)})
+        for hids, row_state, day_state, det in horse_rows(o, v, past):
+            st = row_state
+            if st in ("planned", "rescheduled") and (det.get("occurred_date") or "9999") < today_local():
+                st = "unconfirmed"
+            groups.setdefault(o.get("group") or "other", []).append({
+                "op_id": o["id"], "row_id": f"{o['id']}:{','.join(hids)}" if len(hids) < len(o.get("horse_ids") or []) else o["id"],
+                "horses": [hs.get(h, {}).get("name") for h in hids], "partial": o.get("partial", False),
+                "title": v.get("title") or o.get("title"), "state": st, "state_on_day": (day_state or "not_yet_reported") if past else st,
+                "date": det.get("occurred_date"), "at": det.get("occurred_at"), "precision": det.get("occurred_precision"), "stage": o.get("stage"),
+                "verification": v.get("verification", "source_reported") if past else o.get("verification"),
+                "abnormal": (v.get("abnormal", False) if past else o.get("abnormal", False)), "needs_review": False if past else o.get("needs_review", False)})
     out = {"date": date, "past": past, "groups": groups, "counts": {g: len(v) for g, v in groups.items()}, "summaries": {}, "exceptions": {}}
     for g, rows in groups.items():
         out["summaries"][g], out["exceptions"][g] = _summary([{**r, "state": r["state_on_day"] if past else r["state"]} for r in rows])

@@ -61,7 +61,7 @@ async def complete_service_request(member, rid: str, outcome: str = "", complete
     except ValueError:
         raise HTTPException(422, "completed_at must be an ISO date-time")
     at = completed_at or (source or {}).get("at") or now_iso()
-    r = await db.service_requests.find_one_and_update({"id": rid, "status": {"$in": ["requested", "scheduled"]}},
+    r = await db.service_requests.find_one_and_update({"id": rid, "status": {"$in": ["requested", "scheduled", "rescheduled"]}},
                                                       {"$set": {"status": "completed", "completed_at": at, "outcome": outcome, "completed_by": member["user_id"],
                                                                 "occurred_date": occurred_date or local_date(at),
                                                                 "occurred_precision": "time" if completed_at else ("date" if occurred_date else "reported"),

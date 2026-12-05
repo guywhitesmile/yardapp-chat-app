@@ -142,9 +142,10 @@ class TestRiskTiers:
         acts = acts_for(m["id"])
         assert len(acts) == 1, acts
         a = acts[0]
-        assert a["status"] == "reported_completed" and a["needs_verification"] is True, a
+        # reported by the trainer (clinically authorised): captured without a verification card; anyone unauthorised still can't verify
+        assert a["status"] == "reported_completed" and a["needs_verification"] is False, a
         att = api("trainer").get("/api/attention").json()
-        assert any(x["kind"] == "verify_activity" and x["activity"]["id"] == a["id"] for x in att)
+        assert not any(x["kind"] == "verify_activity" and x["activity"]["id"] == a["id"] for x in att)
         cc = list(DB.charge_candidates.find({"source.proposal_id": p["id"]}, {"_id": 0}))
         assert cc and cc[0]["status"] == "potential", cc
         d = api("trainer").get("/api/dailies").json()

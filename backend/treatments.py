@@ -7,7 +7,7 @@ import re as _re
 
 from core import (db, uid, now_iso, now_dt, TZ, find_all, active_member, require_perm, has_perm, base_doc, audit,
                   record_event, update_versioned, local_date, horses_by_id, users_by_id, allowed_horse_ids, clean, get_config, tasks_enabled,
-                  local_fmt, parse_dt)
+                  local_fmt, parse_dt, real_now_iso)
 from tasks import create_task, OPEN, barn_manager_for
 from notify import notify, schedule_job, JOB_HANDLERS, notify_cfg
 from notify import cancel_jobs
@@ -343,7 +343,12 @@ class MeasureIn(BaseModel):
 
 
 async def add_measurement(member, m: dict, source=None):
-    await check_horse(member, m["horse_id"])
+    if (source or {}).get("message_id"):
+        # reported in a group chat: the reporter's read scope never blocks recording what they saw (reads stay scoped)
+        if not m.get("horse_id") or not await db.horses.find_one({"id": m["horse_id"]}):
+            raise HTTPException(404, "Horse not found")
+    else:
+        await check_horse(member, m["horse_id"])
     if not m.get("value") or not m.get("unit"):
         raise HTTPException(422, "Value and unit required")
     float(m["value"])
@@ -362,6 +367,38 @@ async def add_measurement(member, m: dict, source=None):
                        f"{m['type'].title()} {m['value']}{m['unit']}" + (" — above yard threshold" if flag else ""),
                        ref={"collection": "measurements", "id": doc["id"]}, source=source)
     return clean(doc)
+
+
+async def correct_measurement(member, mid: str, value: str, unit: str | None, source: dict) -> dict:
+    """An explicit correction of an earlier reading changes that reading (no second reading); the original and every
+    corrected value stay in the reading's history and on its operation."""
+    m = await db.measurements.find_one({"id": mid}, {"_id": 0})
+    if not m:
+        raise HTTPException(404, "Original reading not found")
+    float(value)
+    import ledger
+    unit = unit or m.get("unit")
+    th = await get_config("thresholds", {"temperature_c": 38.5})
+    flag = m["type"] == "temperature" and unit == "C" and float(value) >= float(th["temperature_c"])
+    before = {"value": m.get("value"), "unit": m.get("unit")}
+    at = source.get("at") or now_iso()
+    await db.measurements.update_one({"id": mid}, {"$set": {"value": str(value), "unit": unit, "flag": "above yard threshold" if flag else None, "corrected": True,
+                                                            "original_value": m.get("original_value") or m.get("value"), "updated_at": now_iso()},
+                                                   "$inc": {"version": 1},
+                                                   "$push": {"history": {"at": at, "by": member["user_id"], "action": "corrected", "before": before,
+                                                                         "after": {"value": str(value), "unit": unit}, "source": source}}})
+    m = await db.measurements.find_one({"id": mid}, {"_id": 0})
+    old_title = ledger._title("measurements", {**m, **before})
+    src = {**source, "author_id": source.get("author_id") or member["user_id"]}
+    op_id = await ledger.sync(member["user_id"], "measurements", m, src, role="correction")
+    await db.operations.update_one({"id": op_id}, {"$push": {"history": {"at": at, "reported_at": at, "processed_at": real_now_iso(),
+                                                                         "by": member["user_id"], "state": "observed", "message_id": source.get("message_id"),
+                                                                         "correction": {"before": {"title": old_title, **before}, "after": {"title": ledger._title("measurements", m), "value": m["value"], "unit": unit},
+                                                                                        "reason": (source.get("text") or "")[:200]}}}})
+    await record_event(member["user_id"], f"measurement.{m['type']}.corrected", [m["horse_id"]], at, f"{m['type'].title()} corrected {before['value']} → {value}{unit}",
+                       ref={"collection": "measurements", "id": mid}, source=source)
+    await audit(member["user_id"], "measurement.correct", "measurements", mid, {"before": before, "after": value})
+    return clean(m)
 
 
 @router.post("/measurements")

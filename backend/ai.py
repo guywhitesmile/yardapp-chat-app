@@ -19,10 +19,12 @@ DEFAULT_TIERS = {"routine": ["anthropic", "claude-haiku-5-5"], "advanced": list(
 # Calculated (not provider-billed) cost per million tokens, USD; edit in config `ai_prices` when real rates are confirmed.
 DEFAULT_PRICES = {"claude-haiku-5-5": [1.0, 5.0], "claude-opus-5-5": [5.0, 25.0]}
 HIGH_RISK = {"treatment_instruction", "administration", "charge", "correction", "cancellation", "service_completed"}
-PROMPT_VERSION = "extract-v1.8"
+PROMPT_VERSION = "extract-v1.9"
 # Model routing (config `ai_routing`). Default: every message straight to the advanced model, which is the reference standard
 # for the independent historical benchmark. A cheaper tier is used only if independent testing shows comparable accuracy.
 ROUTING_MODES = ("advanced_only", "intelligent", "routine_only")
+RECHECK = ("\nRECHECK: this message names a horse but nothing was found. Read it again: return an item for any instruction, request, plan, "
+           "report, reading or confirmation it contains; return items [] only if it is genuinely just conversation or a question.")
 DEFAULT_ROUTING = "advanced_only"
 RISK_RX = re.compile(r"\b(bute|mg|ml|dose|inject\w*|antibiotic\w*|sedat\w*|invoice|charge|cancel\w*|instead|wrong|not him|vet|lame|scope\w*|scan\w*|"
                      r"x-?ray|treat\w*|medic\w*|bill\w*|owner\w*)\b", re.I)
@@ -58,7 +60,7 @@ async def settle(run_id: str | None, reserved: float, spent: float):
 TYPES = ["task", "task_update", "task_cancel", "treatment_instruction", "administration", "measurement", "observation",
          "service_request", "service_completed", "activity_completed", "movement", "exercise_plan", "feed_change", "equipment_request", "note"]
 TYPES_V1 = ["instruction", "instruction_update", "instruction_cancel", "activity_completed", "treatment_instruction", "administration", "measurement",
-            "observation", "service_request", "service_completed", "movement", "exercise_plan", "feed_change", "equipment_request", "note"]
+            "observation", "service_request", "service_completed", "movement", "exercise_plan", "feed_change", "equipment_request", "note", "confirmation"]
 COMPLETED_BILLABLE = ("activity_completed",)
 
 SYSTEM = f"""You extract operational records for an Irish racehorse training yard from staff messages.
@@ -109,8 +111,36 @@ Every item must include "why": one short sentence quoting the words that made yo
 Every item must include "summary": one plain-English sentence of what you understood, as you would tell Henry (no field names).
 Capture every explicitly stated detail exactly, including durations ("for 3 days"): put a stated duration in "duration" and only set end_date if the start is stated.
 When only a day is given with no time ("tomorrow", "on Monday"), give due_local / new_due_local as "YYYY-MM-DD" with NO time. Never invent a time.
-Add "category" to instruction / activity_completed items: one of vet, exercise, clipping, farriery, movements, racing_travel, feed, treatments, general.
-Never use the words task, assign or deadline in questions; ask short, targeted clarification questions only when something is genuinely unclear."""
+Add "category" to instruction / activity_completed items: one of vet, exercise, clipping, farriery, chiropractor, movements, racing_travel, feed, treatments, general.
+Never use the words task, assign or deadline in questions; ask short, targeted clarification questions only when something is genuinely unclear.
+GROUP gives the chat's name and operational purpose: use it as a strong signal for category and service (in a chiropractor group, "can you see
+Bob on Monday" is a chiropractor arrangement, not vet work), but follow the message when it clearly says otherwise.
+OPEN_ACTIVITIES lists open plans and bookings AND work recently reported done (see each "status", per horse for bookings). Ids may be plan ids or
+op_... ids; use them exactly as task_ref.
+SOME HORSES ONLY: when an update, cancellation, completion or confirmation applies to only some horses of an OPEN_ACTIVITIES item, put ONLY those
+horses in horse_mentions; the other horses' plans stay as they were ("leave Bob until tomorrow, Tom today only" -> instruction_update for Bob only;
+"Bob only, Tom not needed" -> instruction_cancel for Tom only; "done Bob, Tom not yet" -> activity_completed / service_completed for Bob only).
+CONFIRMATION: a message that only repeats or confirms something already in OPEN_ACTIVITIES (same event, nothing new happened: "entry confirmed",
+"same one", "OK not clipped" after it was cancelled, "still Monday", "back in his box now" after a reported return, "not done yet" while the plan
+stands) -> type confirmation with task_ref and any new detail in notes. Never create a second record for an event already listed.
+A message that fixes or changes a day or time ("Monday at 10 works") is instruction_update with new_due_local, not a confirmation.
+CLINICAL: cleaning, dressing or bandaging done during a vet's examination is part of that examination (notes of the activity_completed),
+not an administration, unless a named medication or product is given.
+BOOKINGS: moving, cancelling or completing a listed booking or plan uses instruction_update / instruction_cancel / service_completed /
+activity_completed with its task_ref, never a new service_request or instruction.
+REPEATED SERVICES: a completion of work already listed as done (same horse, same service, same occasion, e.g. more detail about the same
+clip or shoeing) -> confirmation with task_ref. Only a genuinely separate occasion (a second visit or a different job) is a new record; then
+set "separate_occasion": true.
+MOVEMENTS (including turnout to / bringing in from a paddock, travel and returns): add "movement_stage": "proposed" (asked for or requested),
+"booked" (transport confirmed booked), "underway" (has left), "completed" (it has happened: arrived, returned, turned out, brought in) or
+"cancelled". For a completed movement put the time it happened in occurred_local when stated ("returned at 16:15").
+RACING (category racing_travel): add "racing_stage": "entry_proposed", "entered", "declaration_hold" (told not to declare yet), "declared" or
+"withdrawn". "Bob entered for Saturday at X" -> activity_completed racing_stage entered, due_local = race day. An entry is never a declaration.
+A withdrawal instruction -> instruction racing_stage withdrawn; a confirmation that it was done -> activity_completed with its task_ref.
+MEASUREMENTS: a clearly stated reading ("Bob weighed 486 kg", "temp 38.1 C this morning") is a measurement with measure_type, value and
+value_unit; add "part_of_day": "morning" | "afternoon" | "evening" when stated; occurred_local only for a stated time or another day.
+No question is needed for a clear reading. An explicit correction of an earlier reading ("correction 37.8, typed wrong") is a measurement with
+"corrects_ref" = that reading's id from RECENT_READINGS and the horse of that reading; a genuinely new reading has no corrects_ref."""
 
 
 def system_prompt() -> str:
@@ -193,7 +223,11 @@ async def extract(prompt: str, images: list, text: str, named: list | None, meta
     if images:
         return await llm_json(system_prompt(), prompt, images, tier="vision", meta={**meta, "escalation": "attachment"}), ["vision"]
     if mode == "advanced_only":
-        return await llm_json(system_prompt(), prompt, tier="advanced", meta={**meta, "escalation": "advanced_only"}), ["advanced (advanced_only)"]
+        data = await llm_json(system_prompt(), prompt, tier="advanced", meta={**meta, "escalation": "advanced_only"})
+        if named and not data.get("items"):  # reliability: a message naming a horse that yields nothing gets one targeted second reading
+            data = await llm_json(system_prompt(), prompt + RECHECK, tier="advanced", meta={**meta, "escalation": "recheck:no_items_but_horse_named"})
+            return data, ["advanced (advanced_only)", "advanced (recheck: horse named, nothing found)"]
+        return data, ["advanced (advanced_only)"]
     if mode == "routine_only":
         return await llm_json(system_prompt(), prompt, tier="routine", meta=meta), ["routine (routine_only)"]
     if RISK_RX.search(text or ""):
@@ -228,6 +262,32 @@ def escalation_reason(data: dict, images: list, text: str = "", named: list | No
 
 
 QUICK_SKIP = re.compile(r"^(ok|okay|thanks|thank you|grand|great|cheers|yes|no|👍|lol|nice|sound)[.! ]*$", re.I)
+PURPOSE_HINTS = ((r"clip", "clipping arrangements and completions"), (r"chiro|physio", "chiropractic / physio arrangements and treatments"),
+                 (r"travel|transport|lorry|\bbox", "transport and horse movements"), (r"gallop|exercise|work ?list", "exercise and gallops"),
+                 (r"\bentr|declar", "race entries"), (r"racing|\brace", "entries, declarations, runners and racing information"),
+                 (r"\bvet", "veterinary matters"), (r"farri|shoe", "farriery"), (r"\bwork\b|yard|general|team", "general yard operations"))
+
+
+def group_purpose(ch: dict) -> str:
+    """The group's stated purpose (channel `purpose`), else read from its name; context for interpretation, never a restriction."""
+    if ch.get("purpose"):
+        return ch["purpose"]
+    name = (ch.get("name") or "").lower()
+    found = [p for rx, p in PURPOSE_HINTS if re.search(rx, name)]
+    return "; ".join(dict.fromkeys(found)) or "not stated"
+
+
+async def recent_readings(msg: dict, member: dict, named: list) -> list:
+    """Readings from the last day in this group, or for horses named in the message that the author may see; used to apply
+    an explicit correction to the original reading instead of recording a second one."""
+    since = (datetime.fromisoformat(msg["created_at"]) - timedelta(hours=24)).isoformat()
+    allowed = await allowed_horse_ids(member)
+    ors = [{"source.channel_id": msg["channel_id"]}] + ([{"horse_id": {"$in": [h for h in named if allowed is None or h in allowed]}}] if named else [])
+    rows = await find_all("measurements", {"$or": ors, "source.at": {"$gte": since, "$lte": msg["created_at"]}}, sort=[("occurred_at", -1)], limit=10)
+    from core import horses_by_id
+    hs = await horses_by_id({r["horse_id"] for r in rows})
+    return [{"id": r["id"], "horse": hs.get(r["horse_id"], {}).get("name"), "type": r.get("type"), "value": r.get("value"), "unit": r.get("unit"),
+             "part_of_day": r.get("part_of_day"), "reported": local_fmt((r.get("source") or {}).get("at"))} for r in rows]
 
 
 def heic_to_jpeg(raw: bytes) -> bytes:
@@ -291,6 +351,7 @@ async def process_message(member: dict, msg: dict, force: bool = False, job_id: 
         # only the people in THIS group (not the whole staff register): enough to resolve "Bob did it", nothing more
         mids = [m["user_id"] async for m in db.memberships.find({"channel_id": msg["channel_id"]}, {"user_id": 1})]
         staff = await find_all("users", {"user_id": {"$in": mids}, "role": {"$ne": "pending"}}, proj={"_id": 0, "user_id": 1, "name": 1, "role": 1})
+        readings = []
         if tasks_enabled():
             open_tasks = await find_all("tasks", {"requester_id": member["user_id"], "status": {"$in": ["proposed", "assigned", "acknowledged", "in_progress"]}},
                                         sort=[("created_at", -1)], limit=10, proj={"_id": 0, "id": 1, "title": 1, "due_at": 1})
@@ -299,9 +360,10 @@ async def process_message(member: dict, msg: dict, force: bool = False, job_id: 
             tl = text.lower()
             named = [h["id"] for h in idx if any(n and len(n) > 2 and n.lower() in tl for n in [h.get("name"), h.get("stable_name"), *(h.get("aliases") or [])])]
             chn = {c["id"]: c["name"] for c in await find_all("channels", {}, proj={"_id": 0, "id": 1, "name": 1})}
-            open_tasks = [{"id": x["id"], "title": x["text"], "due_at": x.get("planned_for") or x.get("planned_date"),
+            open_tasks = [{"id": x["id"], "title": x["text"], "due_at": x.get("planned_for") or x.get("planned_date"), "status": x.get("status"),
                            "group": chn.get((x.get("source") or {}).get("channel_id")) if not x.get("basic_only") else "another group"}
-                          for x in await open_activities(msg["channel_id"], member, named, msg.get("created_at"))]
+                          for x in await open_activities(msg["channel_id"], member, named, msg.get("created_at"), include_done=True)]
+            readings = await recent_readings(msg, member, named)
         mt = datetime.fromisoformat(msg["created_at"]).astimezone(TZ)
         recent = await find_all("messages", {"channel_id": msg["channel_id"], "created_at": {"$lt": msg["created_at"]}}, sort=[("created_at", -1)], limit=5,
                                 proj={"_id": 0, "text": 1, "transcript": 1, "id": 1})
@@ -315,9 +377,11 @@ async def process_message(member: dict, msg: dict, force: bool = False, job_id: 
                                                          proj={"_id": 0, "id": 1})] if msg.get("reply_to") else []
         lbl_open, lbl_rep = ("OPEN_TASKS", "TASKS_CREATED_FROM_REPLIED_MESSAGE") if tasks_enabled() else ("OPEN_ACTIVITIES", "ACTIVITIES_FROM_REPLIED_MESSAGE")
         prompt = (f"MESSAGE_TIME: {mt.strftime('%A %Y-%m-%d %H:%M')} Europe/Dublin\nAUTHOR: {member['name']} ({member['role']})\n"
+                  f"GROUP: {ch.get('name')} — purpose: {group_purpose(ch)}\n"
                   f"HORSES: {'; '.join(h['name'] + (' (' + ', '.join(h.get('aliases') or []) + ')' if h.get('aliases') else '') for h in idx)}\n"
                   f"STAFF: {'; '.join(s['name'] for s in staff)}\n"
-                  f"{lbl_open} (same group in full; other groups: basic facts only; 'group' = where it was raised): {json.dumps([{'id': t['id'], 'title': t['title'], 'group': t.get('group'), 'due': local_fmt(t.get('due_at')) if t.get('due_at') and len(str(t['due_at'])) > 10 else t.get('due_at')} for t in open_tasks])}\n"
+                  f"{lbl_open} (same group in full; other groups: basic facts only; 'group' = where it was raised): {json.dumps([{'id': t['id'], 'title': t['title'], 'status': t.get('status'), 'group': t.get('group'), 'due': local_fmt(t.get('due_at')) if t.get('due_at') and len(str(t['due_at'])) > 10 else t.get('due_at')} for t in open_tasks])}\n"
+                  + (f"RECENT_READINGS: {json.dumps(readings)}\n" if readings else "") +
                   f"RECENT_THREAD (context only, do not extract from it): {thread}\n"
                   + (f"REPLYING_TO: {(reply or {}).get('text', '')[:200]}\n" if reply else "")
                   + (f"{lbl_rep} (prefer these for 'it'/'that'): {json.dumps(replied_tasks)}\n" if replied_tasks else "")
@@ -333,6 +397,12 @@ async def process_message(member: dict, msg: dict, force: bool = False, job_id: 
         for i, it in enumerate(data.get("items") or []):
             if it.get("type") not in (TYPES if tasks_enabled() else TYPES_V1):
                 continue
+            if it.get("type") == "measurement" and it.get("corrects_ref"):
+                rd = next((r for r in readings if r["id"] == it["corrects_ref"]), None)
+                if not rd:
+                    it["corrects_ref"] = None
+                elif not it.get("horse_mentions"):
+                    it["horse_mentions"] = [rd["horse"]]
             v = await validate_item(member, i + off, it, text, idx, staff, open_tasks)
             fp = item_fp(v)
             if pool[fp] > 0:  # same item already committed on an earlier attempt; each prior item is consumed once
@@ -381,7 +451,7 @@ async def auto_handle(member, pid: str, msg: dict):
            "text": (p.get("source_text") or "")[:300], "prompt_version": p.get("prompt_version"), "model": p.get("model"), "auto": True}
     seen = set()
     for it in p["items"]:
-        key = (it["type"], it.get("task_ref")) if it.get("task_ref") else None
+        key = (it["type"], it.get("task_ref"), tuple(sorted(h.get("horse_id") or "" for h in it.get("horses") or []))) if it.get("task_ref") else None
         if key and key in seen:
             await db.proposals.update_one({"id": pid, "items.idx": it["idx"]}, {"$set": {"items.$.status": "duplicate"}})
             continue
@@ -393,13 +463,13 @@ async def auto_handle(member, pid: str, msg: dict):
         if st == "auto":
             if it["type"] in ("activity_completed", "service_completed", "observation", "measurement", "administration") and not it.get("occurred_local"):
                 it["occurred_local"] = datetime.fromisoformat(msg["created_at"]).astimezone(TZ).strftime("%Y-%m-%dT%H:%M")
-                it["occurred_precision"] = "reported"
+                it["occurred_precision"] = "part_of_day" if it["type"] == "measurement" and it.get("part_of_day") else "reported"
             try:
                 ref = await commit_item(member, it, src)
                 if it["type"] == "service_completed" and ref.get("ids"):
                     await db.charge_candidates.update_many({"source.service_request_id": {"$in": ref["ids"]}},
                                                            {"$set": {"from_chat": True, "source.message_id": p["message_id"], "source.channel_id": p["channel_id"]}})
-                if it.get("billable") and it["type"] in COMPLETED_BILLABLE:
+                if it.get("billable") and it["type"] in COMPLETED_BILLABLE and not ref.get("confirmation"):
                     ref["charges"] = len(await flag_charges(member, it, pid, p, ref))
                 await db.proposals.update_one({"id": pid, "items.idx": it["idx"]}, {"$set": {"items.$.status": "auto_captured", "items.$.ref": ref}})
                 continue
@@ -592,6 +662,9 @@ async def validate_item(member, i, it, text, idx, staff, open_tasks) -> dict:
             flags.append(f"{f} '{it[f]}' not found in source — removed")
             it[f] = None
     t = it["type"]
+    refs = {x["id"] for x in open_tasks}
+    if t == "confirmation" and it.get("task_ref") not in refs:
+        it["type"], it["task_ref"], t = "note", None, "note"  # nothing to confirm: kept as a plain note, never a question
     need = {"task": ["title"], "treatment_instruction": ["product", "dose", "unit", "route", "frequency", "start_date"],
             "administration": ["product", "dose", "unit", "route"], "measurement": ["measure_type", "value", "value_unit"],
             "service_request": ["service"], "service_completed": ["service"], "task_update": ["task_ref", "new_due_local"],
@@ -607,7 +680,7 @@ async def validate_item(member, i, it, text, idx, staff, open_tasks) -> dict:
     if t in ("task_update", "task_cancel", "instruction_update", "instruction_cancel") and it.get("task_ref") not in {x["id"] for x in open_tasks}:
         it["task_ref"] = None
         missing.append("task_ref")
-    if t == "activity_completed" and it.get("task_ref") not in {x["id"] for x in open_tasks}:
+    if t in ("activity_completed", "service_completed") and it.get("task_ref") not in refs:
         it["task_ref"] = None
     if t not in COMPLETED_BILLABLE:
         it["billable"] = False
@@ -664,6 +737,12 @@ async def flag_charges(member, it: dict, pid: str, p: dict, ref: dict) -> list:
     coll = ref.get("collection")
     rid = ref.get("id") or (ref.get("ids") or [None])[0]
     op_id = ((await db[coll].find_one({"id": rid}, {"_id": 0, "op_id": 1})) or {}).get("op_id") if coll and rid and coll != "events" else None
+    if op_id:  # the same operation already carries this horse's charge for this service: repeated evidence, not a second charge
+        have = {c["horse_id"] for c in await find_all("charge_candidates", {"op_id": op_id, "service_code": code, "status": {"$nin": ["rejected", "reversed"]}},
+                                                     proj={"_id": 0, "horse_id": 1})}
+        hids = [h for h in hids if h not in have]
+        if not hids:
+            return []
     return await potential_charges(member["user_id"], hids, code, desc, when,
                                    {"message_id": p["message_id"], "proposal_id": pid, "channel_id": p["channel_id"], "op_id": op_id}, f"{pid}|{it['idx']}", req_ids)
 
@@ -684,16 +763,27 @@ async def commit_item(member, it: dict, source: dict) -> dict:
     if t in ("task", "task_update", "task_cancel") and not tasks_enabled():
         t = {"task": "instruction", "task_update": "instruction_update", "task_cancel": "instruction_cancel"}[t]
     if not tasks_enabled() or t in ("instruction", "instruction_update", "instruction_cancel", "activity_completed"):
-        from activities import create_activity, change_activity
+        from activities import create_activity, apply_change
+        ref = it.get("task_ref")
+        if t == "movement" and it.get("movement_stage") == "completed":
+            a = await create_activity(member, it, hids, source, completed=True)
+            return {"collection": "plans", "id": a["id"]}
+        if t == "movement" and it.get("movement_stage") == "cancelled":
+            if ref:
+                return await apply_change(member, ref, "cancel", it, hids, source)
+            ev = await record_event(member["user_id"], "note", hids, source.get("at") or now_iso(), it.get("title") or it.get("notes") or "Note", source=source)
+            return {"collection": "events", "id": ev["id"]}  # nothing open to cancel: a note, never a new planned trip
         if t in ("instruction", "exercise_plan", "feed_change", "movement"):
             a = await create_activity(member, it, hids, source)
             return {"collection": "plans", "id": a["id"]}
         if t in ("instruction_update", "instruction_cancel"):
-            a = await change_activity(member, it["task_ref"], "cancel" if t == "instruction_cancel" else "reschedule", it, source)
-            return {"collection": "plans", "id": a["id"]}
+            return await apply_change(member, ref, "cancel" if t == "instruction_cancel" else "reschedule", it, hids, source)
+        if t == "confirmation":
+            return await apply_change(member, ref, "confirm", it, hids, source)
         if t == "activity_completed":
-            a = await (change_activity(member, it["task_ref"], "complete", it, source) if it.get("task_ref")
-                       else create_activity(member, it, hids, source, completed=True))
+            if ref:
+                return await apply_change(member, ref, "complete", it, hids, source)
+            a = await create_activity(member, it, hids, source, completed=True)
             return {"collection": "plans", "id": a["id"]}
     if t == "instruction":
         doc = {"id": uid(), "kind": "plans", "subtype": "instruction", "horse_ids": hids, "horse_id": hids[0] if hids else None,
@@ -748,10 +838,18 @@ async def commit_item(member, it: dict, source: dict) -> dict:
                                               "reason": it.get("notes")}, source)
         return {"collection": "treatment_instructions", "id": r["id"], "note": "Saved as DRAFT — an authorised person must activate it"}
     if t == "measurement":
+        from treatments import correct_measurement
+        if it.get("corrects_ref"):
+            r = await correct_measurement(member, it["corrects_ref"], it["value"], it.get("value_unit"), source)
+            return {"collection": "measurements", "ids": [r["id"]], "correction": True}
+        ol = it.get("occurred_local") or ""
+        prec = it.get("occurred_precision") or ("time" if len(ol) > 10 else "part_of_day" if it.get("part_of_day") else "date")
+        at = source.get("at") or now_iso()
+        occ = local_to_utc(ol) if len(ol) > 10 else (at if not ol or ol[:10] == local_date(at) else local_to_utc(ol[:10] + "T12:00"))
         refs = []
         for h in hids:
-            r = await add_measurement(member, {"horse_id": h, "type": it["measure_type"], "value": it["value"], "unit": it["value_unit"],
-                                               "occurred_at": local_to_utc(it["occurred_local"]) if it.get("occurred_local") else None}, source)
+            r = await add_measurement(member, {"horse_id": h, "type": it["measure_type"], "value": it["value"], "unit": it["value_unit"], "occurred_at": occ,
+                                               "occurred_precision": prec, "part_of_day": it.get("part_of_day"), "occurred_date": ol[:10] or local_date(occ)}, source)
             refs.append(r["id"])
         return {"collection": "measurements", "ids": refs}
     if t == "service_request":
@@ -759,9 +857,12 @@ async def commit_item(member, it: dict, source: dict) -> dict:
                                                     "requested_for": it.get("due_local")}, source)
         return {"collection": "service_requests", "ids": [r["id"] for r in rs]}
     if t == "service_completed":
+        if it.get("task_ref"):
+            from activities import apply_change
+            return await apply_change(member, it["task_ref"], "complete", it, hids, source)
         ids = []
         for h in hids:
-            req = await db.service_requests.find_one({"horse_id": h, "service": it["service"], "status": {"$in": ["requested", "scheduled"]}}, {"_id": 0})
+            req = await db.service_requests.find_one({"horse_id": h, "service": it["service"], "status": {"$in": ["requested", "scheduled", "rescheduled"]}}, {"_id": 0})
             if not req:
                 (req,) = await create_service_requests(member, {"service": it["service"], "horse_ids": [h]}, source)
             await complete_service_request(member, req["id"], it.get("notes", ""), local_to_utc(it["occurred_local"]) if it.get("occurred_local") and len(it["occurred_local"]) > 10 else None,
@@ -847,7 +948,7 @@ async def confirm(pid: str, body: ConfirmIn, member: dict = Depends(active_membe
                                                      "prompt_version": p.get("prompt_version"), "model": p.get("model")})
             await db.proposals.update_one({"id": pid, "items.idx": ci.idx}, {"$set": {"items.$.status": "committed", "items.$.ref": ref,
                                                                                        "items.$.confirmed_by": member["user_id"], "items.$.edits": ci.edits}})
-            if merged.get("billable") and merged["type"] in COMPLETED_BILLABLE:
+            if merged.get("billable") and merged["type"] in COMPLETED_BILLABLE and not ref.get("confirmation"):
                 try:
                     ref["charges"] = len(await flag_charges(member, merged, pid, p, ref))
                 except Exception as e:

@@ -8,7 +8,10 @@ import { useMe, can } from "@/App";
 import { Page, Back, Sec, OpSheet, STATE_LABEL, shortDate } from "@/components/v3";
 import { GROUPS } from "@/pages/Dailies";
 
-const opWhen = (o) => (o.occurred_precision === "time" && o.occurred_at ? fmtDT(o.occurred_at) : o.occurred_date ? shortDate(o.occurred_date) : "date not stated");
+const opWhen = (op, hid) => {
+  const o = { ...op, ...((op.horse_details || {})[hid] || {}) };
+  return o.occurred_precision === "time" && o.occurred_at ? fmtDT(o.occurred_at) : o.occurred_date ? shortDate(o.occurred_date) : "date not stated";
+};
 
 function Hero({ h }) {
   const temps = h.measurements.filter((m) => m.type === "temperature");
@@ -39,7 +42,7 @@ function OpList({ ops, hid, onOpen, empty }) {
   if (!ops.length) return <p className="text-[14px] text-[#6B7280]">{empty}</p>;
   return ops.map((o) => (
     <button key={o.id} onClick={() => onOpen(o.id)} className="w-full text-left py-2 flex justify-between gap-3" data-testid={`horse-op-${o.id}`}>
-      <span className="text-[15px]">{o.title}<small className="block text-[12px] text-[#6B7280]">{opWhen(o)}</small></span>
+      <span className="text-[15px]">{o.title}<small className="block text-[12px] text-[#6B7280]">{opWhen(o, hid)}</small></span>
       <span className="text-[13px] text-[#6B7280] shrink-0">{STATE_LABEL[(o.horse_outcomes || {})[hid] || o.state]}</span>
     </button>));
 }
@@ -70,7 +73,7 @@ export default function HorseDetail() {
       {all.length ? <div data-testid="horse-latest">{all.slice(0, 5).map((o, i) => (
         <button key={o.id} onClick={() => setOpen(o.id)} className="w-full text-left flex gap-3 py-3 border-b border-[#ECEEF0]" data-testid={`horse-latest-${i}`}>
           <span className="w-2 flex justify-center pt-2"><i className={`h-[7px] w-[7px] rounded-full ${["planned", "rescheduled", "instructed"].includes(o.state) ? "bg-[#D1D5DB]" : "bg-[#1F6B4F]"}`} /></span>
-          <span className="flex-1"><p className="font-semibold text-[15px]">{o.title}</p><small className="text-[13px] text-[#6B7280]">{opWhen(o)} · {STATE_LABEL[(o.horse_outcomes || {})[id] || o.state]}{o.verification === "verified" ? " · verified" : ""}</small></span>
+          <span className="flex-1"><p className="font-semibold text-[15px]">{o.title}</p><small className="text-[13px] text-[#6B7280]">{opWhen(o, id)} · {STATE_LABEL[(o.horse_outcomes || {})[id] || o.state]}{o.verification === "verified" ? " · verified" : ""}</small></span>
         </button>))}</div> : <p className="text-[14px] text-[#6B7280] py-2">Nothing recorded from the chats yet.</p>}
       <div className="mt-2">
         {GROUPS.filter(([k]) => k !== "other").map(([k, label]) => {

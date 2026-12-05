@@ -34,13 +34,13 @@ export default function DailyCategory() {
       <ErrorNote error={error} />
       {loading && !d ? <Spinner /> : !rows.length ? <p className="text-[15px] text-[#6B7280] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>
         : SECTIONS.map(([name, test]) => {
-          const list = rows.filter((r) => !used.has(r.op_id) && test(st(r), r));
-          list.forEach((r) => used.add(r.op_id));
+          const list = rows.filter((r) => !used.has(r.row_id || r.op_id) && test(st(r), r));
+          list.forEach((r) => used.add(r.row_id || r.op_id));
           if (!list.length) return null;
           return (<div key={name} data-testid={`category-section-${name.split(" ")[0].toLowerCase()}`}>
             <Sec>{name}</Sec>
             {list.map((r) => (
-              <Item key={r.op_id} testid={`op-row-${r.op_id}`} onClick={() => setOpen(r.op_id)} title={r.horses.filter(Boolean).join(", ") + (r.partial ? " (+ others)" : "") || "—"}
+              <Item key={r.row_id || r.op_id} testid={`op-row-${r.row_id || r.op_id}`} onClick={() => setOpen(r.op_id)} title={r.horses.filter(Boolean).join(", ") + (r.partial ? " (+ others)" : "") || "—"}
                 line={r.title} muted={["planned", "rescheduled", "instructed"].includes(st(r))} strike={st(r) === "cancelled"}
                 warn={r.abnormal ? "Above the yard's temperature threshold" : r.needs_review ? "Messages disagree — check" : st(r) === "unconfirmed" ? STATE_LABEL.unconfirmed : null}
                 meta={`${when(r, date)}${d.past && r.state !== r.state_on_day ? ` · later: ${STATE_LABEL[r.state] || r.state}` : ""}`}

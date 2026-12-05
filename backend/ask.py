@@ -134,12 +134,18 @@ async def _ops(member, f: dict, p: dict, **kw):
 
 def _state(o: dict, hid: str | None, today: str) -> str:
     st = ((o.get("horse_outcomes") or {}).get(hid) if hid else None) or o.get("state")
-    if st in ("planned", "rescheduled") and (o.get("occurred_date") or "9999") < today:
+    if st in ("planned", "rescheduled") and (_det(o, hid).get("occurred_date") or "9999") < today:
         return "unconfirmed"
     return st
 
 
-def _when(o: dict) -> str:
+def _det(o: dict, hid: str | None = None) -> dict:
+    """This horse's own dates when its outcome differs from the others in the same instruction."""
+    return {**o, **((o.get("horse_details") or {}).get(hid) or {})} if hid else o
+
+
+def _when(o: dict, hid: str | None = None) -> str:
+    o = _det(o, hid)
     if o.get("occurred_precision") == "time" and o.get("occurred_at"):
         return local_fmt(o["occurred_at"])
     return o.get("occurred_date") or ""
@@ -311,7 +317,7 @@ async def answer(member, p, q) -> dict:
             doc = await db.horses.find_one({"id": h}, {"_id": 0, "location": 1})
             lines.append(f"{hmap.get(h, {}).get('name')}: {(doc.get('location') or {}).get('label') or 'location not recorded'}.")
             for o in await _ops(member, {"horse_ids": h, "group": "racing_movements", **({"occurred_date": f["occurred_date"]} if p.get("date") else {})}, p, limit=3):
-                lines.append(f"  {o['title']} — {SAY.get(_state(o, h, today), _state(o, h, today))} {_when(o)}".rstrip())
+                lines.append(f"  {o['title']} — {SAY.get(_state(o, h, today), _state(o, h, today))} {_when(o, h)}".rstrip())
         return {"lines": lines, "records": [{"label": n, "link": f"/horses/{h}"} for h, n in zip(hids, names)], "horse": hname, "evidence": []}
 
     if topic == "outstanding":
@@ -350,7 +356,7 @@ async def answer(member, p, q) -> dict:
             st = _state(o, h, today)
             who = await _reporter(o) if st in ("reported_completed", "verified_completed", "observed") else None
             lines.append(f"{(hs.get(h) or {}).get('name', '') + ': ' if (len(hids) != 1) and h else ''}{o['title']} — {SAY.get(st, st)}"
-                         + (f", {_when(o)}" if _when(o) else "") + (f" · reported by {who}" if who else ""))
+                         + (f", {_when(o, h)}" if _when(o, h) else "") + (f" · reported by {who}" if who else ""))
         records.append({"label": o["title"], "link": f"/horses/{(o.get('horse_ids') or [''])[0]}"})
     lines += _more(len(ops), total, "records")
     return {"lines": lines, "records": records[:6], "horse": hname, "evidence": await _evidence(member, ops)}

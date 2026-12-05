@@ -83,6 +83,18 @@ def dump(rows):
     return json.dumps(rows, indent=1, default=str)
 
 
+async def reset(a):
+    """Empties ONLY the isolated fictional test database (every collection, AI cache included, so nothing is reused);
+    the reset is logged in the output folder. No other database is read or written."""
+    safe()
+    if not os.path.isdir(os.path.join(OUT, a.label)):
+        sys.exit(f"REFUSED: export {a.label} first, so its results are preserved before the reset")
+    n = {c: (await db[c].delete_many({})).deleted_count for c in await db.list_collection_names()}
+    with open(os.path.join(OUT, a.label, "reset_after_export.json"), "w") as f:
+        f.write(dump({"at": real_now_iso(), "database": db.name, "removed": n, "by": DEV["name"]}))
+    print("reset:", db.name, sum(n.values()), "records removed")
+
+
 async def export(a):
     safe()
     run = await db.replay_runs.find_one({}, {"_id": 0}, sort=[("created_at", -1)])
@@ -102,6 +114,8 @@ async def export(a):
         "records/interpretations_and_clarifications.json": dump(await find_all("proposals", {}, limit=None, proj={"_id": 0})),
         "records/activities_plans.json": dump(await find_all("plans", {}, limit=None, proj={"_id": 0})),
         "records/observations.json": dump(await find_all("observations", {}, limit=None, proj={"_id": 0})),
+        "records/measurements.json": dump(await find_all("measurements", {}, limit=None, proj={"_id": 0})),
+        "records/service_bookings.json": dump(await find_all("service_requests", {}, limit=None, proj={"_id": 0})),
         "records/treatments.json": dump({c: await find_all(c, {}, limit=None, proj={"_id": 0}) for c in ("treatment_instructions", "administrations")}),
         "records/invoices.json": dump(await find_all("invoices", {}, limit=None, proj={"_id": 0})),
         "ai/ai_usage.json": dump(await find_all("ai_usage", {}, limit=None, proj={"_id": 0})),
@@ -111,7 +125,12 @@ async def export(a):
     henry = await db.users.find_one({"role": "trainer"}, {"_id": 0})
     if henry:
         from activities import attention
-        files["records/needs_attention_trainer_view.json"] = dump(await attention({**henry, "user_id": henry["user_id"]}))
+        from datetime import datetime
+        from core import SIM_NOW
+        tok = SIM_NOW.set(datetime.fromisoformat(run["clock"])) if run.get("clock") else None  # as Henry sees it at the end of the test day
+        files["records/needs_attention_trainer_view.json"] = dump({"as_of": run.get("clock"), "items": await attention({**henry, "user_id": henry["user_id"]})})
+        if tok:
+            SIM_NOW.reset(tok)
     use = await find_all("ai_usage", {}, limit=None, proj={"_id": 0})
     ok = [u for u in use if u.get("ok")]
     summ = {"requests_ok": len(ok), "requests_failed": len(use) - len(ok), "cache_hits": sum(1 for u in ok if u.get("cache_hit")),
@@ -133,10 +152,10 @@ async def export(a):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["run", "export"])
+    ap.add_argument("cmd", choices=["run", "export", "reset"])
     ap.add_argument("--package")
     ap.add_argument("--label", required=True)
     ap.add_argument("--date")
     ap.add_argument("--budget", type=float, default=20)
     a = ap.parse_args()
-    asyncio.run(run(a) if a.cmd == "run" else export(a))
+    asyncio.run(run(a) if a.cmd == "run" else reset(a) if a.cmd == "reset" else export(a))
