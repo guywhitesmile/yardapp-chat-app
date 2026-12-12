@@ -188,7 +188,12 @@ def clean(doc):
     return doc
 
 
+WITHDRAWABLE = {"events", "measurements", "observations", "treatment_instructions", "charge_candidates", "plans", "service_requests", "operations", "activities", "structured_entries"}
+
+
 async def find_all(coll: str, q: dict, sort=None, limit=500, proj=None):
+    if coll in WITHDRAWABLE and "withdrawn" not in q:
+        q = {**q, "withdrawn": {"$ne": True}}  # records from a message deleted for everyone stay in the audit trail but out of every view
     cur = db[coll].find(q, proj or {"_id": 0})
     if sort:
         cur = cur.sort(sort)

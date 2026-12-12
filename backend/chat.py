@@ -137,6 +137,9 @@ async def channel_info(cid: str, member: dict = Depends(active_member)):
     ms = await find_all("memberships", {"channel_id": cid})
     us = await users_by_id([m["user_id"] for m in ms])
     c["members"] = [{"user_id": m["user_id"], "name": us.get(m["user_id"], {}).get("name"), "role": us.get(m["user_id"], {}).get("role")} for m in ms]
+    pins = await find_all("messages", {"id": {"$in": c.get("pinned_message_ids") or []}, "deleted": {"$ne": True}}, proj={"_id": 0, "id": 1, "text": 1, "kind": 1, "author_id": 1})
+    order = {p: i for i, p in enumerate(c.get("pinned_message_ids") or [])}
+    c["pinned"] = sorted([{**p, "author_name": us.get(p["author_id"], {}).get("name")} for p in pins], key=lambda p: order.get(p["id"], 9))
     return c
 
 
@@ -158,7 +161,7 @@ async def mark_read(cid: str, member: dict = Depends(active_member)):
 @router.get("/channels/{cid}/messages")
 async def messages(cid: str, before: str = "", limit: int = 60, member: dict = Depends(active_member)):
     await membership(member, cid)
-    q = {"channel_id": cid}
+    q = {"channel_id": cid, "hidden_for": {"$ne": member["user_id"]}}
     if before:
         q["created_at"] = {"$lt": before}
     rows = await find_all("messages", q, sort=[("created_at", -1)], limit=min(limit, 200))
@@ -168,16 +171,24 @@ async def messages(cid: str, before: str = "", limit: int = 60, member: dict = D
     att_ids = [a for r in rows for a in r.get("attachment_ids", [])]
     atts = {a["id"]: a for a in await find_all("attachments", {"id": {"$in": att_ids}}, proj={"_id": 0, "path": 0})}
     props = {p["message_id"]: p for p in await find_all("proposals", {"message_id": {"$in": [r["id"] for r in rows]}})}
+    mine = next((m for m in ms if m["user_id"] == member["user_id"]), {})
+    last_read = mine.get("last_read_at") or ""
+    divider = next((r["id"] for r in rows if r["author_id"] != member["user_id"] and r["created_at"] > last_read), None) if last_read else None
     for r in rows:
+        r["unread_divider"] = r["id"] == divider
+        r["starred"] = member["user_id"] in (r.pop("starred_by", None) or [])
+        r.pop("hidden_for", None)
+        r.pop("edit_history", None)
         r["author_name"] = us.get(r["author_id"], {}).get("name", "YardApp")
         r["attachments"] = [atts[a] for a in r.get("attachment_ids", []) if a in atts]
         r["read_by"] = sum(1 for m in ms if m["user_id"] != r["author_id"] and (m.get("last_read_at") or "") >= r["created_at"])
         r["member_count"] = len(ms) - 1
         r["proposal"] = props.get(r["id"])
         if r.get("reply_to"):
-            p = await db.messages.find_one({"id": r["reply_to"]}, {"_id": 0, "text": 1, "author_id": 1})
+            p = await db.messages.find_one({"id": r["reply_to"]}, {"_id": 0, "text": 1, "author_id": 1, "deleted": 1, "kind": 1})
             if p:
-                r["reply_preview"] = {"text": p.get("text", "")[:120], "author": (await users_by_id([p["author_id"]])).get(p["author_id"], {}).get("name")}
+                r["reply_preview"] = {"id": r["reply_to"], "text": "This message was deleted" if p.get("deleted") else (p.get("text") or f"[{p.get('kind')}]")[:120],
+                                      "author": (await users_by_id([p["author_id"]])).get(p["author_id"], {}).get("name")}
     await db.memberships.update_one({"channel_id": cid, "user_id": member["user_id"]}, {"$set": {"last_read_at": now_iso()}})
     return rows
 
@@ -212,6 +223,9 @@ async def post_message(member, cid, body: MsgIn, transcript: str | None = None):
         await enqueue(clean(msg), member)
     else:
         await db.messages.update_one({"id": msg["id"]}, {"$set": {"analyse": False}})
+    if body.text and "http" in body.text and body.kind != "structured":
+        from messages_ext import link_preview, _spawn
+        _spawn(link_preview(msg["id"], body.text))
     return clean(msg)
 
 
@@ -226,10 +240,17 @@ async def react(mid: str, body: dict, member: dict = Depends(active_member)):
     if not m:
         raise HTTPException(404, "Not found")
     await membership(member, m["channel_id"])
-    e = body.get("emoji", "👍")[:4]
+    if m.get("deleted"):
+        raise HTTPException(400, "Deleted messages cannot be reacted to")
+    e = (body.get("emoji") or "👍")[:8]
     users = m.get("reactions", {}).get(e, [])
-    op = "$pull" if member["user_id"] in users else "$addToSet"
-    await db.messages.update_one({"id": mid}, {op: {f"reactions.{e}": member["user_id"]}})
+    if member["user_id"] in users:
+        await db.messages.update_one({"id": mid}, {"$pull": {f"reactions.{e}": member["user_id"]}})
+    else:  # one reaction per person, like WhatsApp: a new emoji replaces the old one
+        pulls = {f"reactions.{k}": member["user_id"] for k in (m.get("reactions") or {}) if k != e}
+        if pulls:
+            await db.messages.update_one({"id": mid}, {"$pull": pulls})
+        await db.messages.update_one({"id": mid}, {"$addToSet": {f"reactions.{e}": member["user_id"]}})
     return {"ok": True}
 
 

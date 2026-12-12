@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Plus, Camera, Mic, SendHorizontal, Square, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip } from "lucide-react";
+import { Plus, Camera, Mic, SendHorizontal, Trash2, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip, Search, X, Ban, Forward, Pencil, Lock } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, outbox, newId, openAttachment } from "@/lib/api";
 import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
-import { useRecorder } from "@/components/AskPanel";
 import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked } from "@/components/StructuredInput";
+import { MessageMenu } from "@/components/chat/MessageMenu";
+import { DeleteSheet, ForwardSheet, InfoSheet } from "@/components/chat/ChatSheets";
+import { Album, Lightbox, PhotoSendPreview } from "@/components/chat/Media";
+import { VoicePlayer, useHoldRecorder } from "@/components/chat/Voice";
 import { useMe, can } from "@/App";
 
 const NAME_COLOURS = ["#1f7aec", "#2e8b57", "#c2185b", "#e65100", "#6a1b9a", "#00838f", "#b7472a", "#558b2f"];
@@ -20,14 +23,14 @@ const dayLabel = (iso) => {
   if (k === dayKey(new Date(t - 864e5).toISOString())) return "Yesterday";
   return new Date(iso).toLocaleDateString("en-IE", { timeZone: "Europe/Dublin", weekday: "long", day: "numeric", month: "long" });
 };
+const ageMs = (m) => Date.now() - new Date(m.created_at).getTime();
+const isImg = (a) => a.mime.startsWith("image/");
 
-function Attachment({ a }) {
+function FileAtt({ a }) {
   const [url, setUrl] = useState(null);
-  useEffect(() => { if (a.mime.startsWith("image/") || a.mime.startsWith("audio/") || a.mime.startsWith("video/")) openAttachment(a.id).then(setUrl).catch(() => {}); }, [a.id, a.mime]);
-  if (a.mime.startsWith("image/")) return url ? <img src={url} alt={a.filename} className="rounded-[12px] max-h-72 mt-1" data-testid="msg-image" /> : <div className="h-24 w-40 bg-black/5 rounded-[12px] mt-1" />;
-  if (a.mime.startsWith("audio/")) return url ? <audio controls src={url} className="mt-1 max-w-full" data-testid="msg-audio" /> : null;
+  useEffect(() => { if (a.mime.startsWith("video/")) openAttachment(a.id).then(setUrl).catch(() => {}); }, [a.id, a.mime]);
   if (a.mime.startsWith("video/")) return url ? <video controls src={url} className="mt-1 rounded-[12px] max-h-72" /> : null;
-  return <button onClick={async () => window.open(await openAttachment(a.id), "_blank")} className="mt-1 flex items-center gap-2 text-sm underline" data-testid="msg-document"><FileText className="h-4 w-4" />{a.filename}</button>;
+  return <button onClick={async () => window.open(await openAttachment(a.id), "_blank")} className="mt-1 flex items-center gap-2 rounded-lg bg-black/[0.05] px-3 py-2 text-[15px]" data-testid="msg-document"><FileText className="h-5 w-5 text-[#54656f]" />{a.filename}</button>;
 }
 
 function Transcript({ m, mine, reload }) {
@@ -53,7 +56,6 @@ function Ticks({ m }) {
 }
 
 const dmy = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
-
 function StructuredTable({ s }) {
   const dates = s.type === "peptizole" || s.type === "antepsin", temp = s.type === "temperatures";
   const cols = dates ? "grid-cols-[1fr_auto_auto]" : temp ? "grid-cols-[1fr_auto]" : "grid-cols-1";
@@ -73,26 +75,25 @@ function StructuredTable({ s }) {
   );
 }
 
-function Body({ m }) {
-  if (m.kind === "structured" && m.structured?.entries?.length) return <StructuredTable s={m.structured} />;
-  if (m.kind === "structured" && m.text) {
-    const [head, ...rows] = m.text.split("\n");
-    return <div className="text-[17px] leading-[22px] text-[#111b21]" data-testid="msg-structured"><p className="font-semibold">{head}</p>{rows.map((r, i) => <p key={i}>{r}</p>)}</div>;
-  }
-  return m.text ? <p className="text-[17px] leading-[22px] text-[#111b21] whitespace-pre-wrap break-words">{m.text}</p> : null;
+function RichText({ text, names }) {
+  const parts = text.split(/(https?:\/\/[^\s]+|@[A-Za-zÀ-ÿ'’-]+)/g);
+  return parts.map((p, i) => /^https?:\/\//.test(p) ? <a key={i} href={p} target="_blank" rel="noreferrer" className="text-[#027eb5] underline break-all" onClick={(e) => e.stopPropagation()}>{p}</a>
+    : p.startsWith("@") && names.has(p.slice(1).toLowerCase()) ? <span key={i} className="text-[#027eb5] font-medium">{p}</span> : p);
 }
 
-function Actions({ m, mine, me, reload, onReply, open, setOpen }) {
+function Body({ m, names }) {
+  if (m.deleted) return <p className="text-[16px] italic text-[#667781] flex items-center gap-1.5" data-testid="msg-deleted"><Ban className="h-4 w-4" />This message was deleted</p>;
+  if (m.kind === "structured" && m.structured?.entries?.length) return <StructuredTable s={m.structured} />;
+  return m.text ? <p className="text-[17px] leading-[22px] text-[#111b21] whitespace-pre-wrap break-words"><RichText text={m.text} names={names} /></p> : null;
+}
+
+function LinkCard({ p }) {
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
-      <DropdownMenuTrigger className={`absolute top-1 right-1 h-6 w-6 rounded-full flex items-center justify-center bg-inherit text-[#8696a0] transition-opacity ${open ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
-        aria-label="Message options" data-testid={`msg-menu-${m.id}`}><ChevronDown className="h-4 w-4" /></DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => onReply(m)} data-testid={`msg-reply-${m.id}`}>Reply</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => api.post(`/messages/${m.id}/react`, { emoji: "👍" }).then(reload)} data-testid={`msg-react-${m.id}`}>React 👍</DropdownMenuItem>
-        {!mine && me.features?.tasks && <DropdownMenuItem onClick={() => api.post(`/messages/${m.id}/ack`).then(reload)} data-testid={`msg-ack-${m.id}`}>Acknowledge</DropdownMenuItem>}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <a href={p.url} target="_blank" rel="noreferrer" className="block rounded-[10px] bg-black/[0.05] px-3 py-2 mb-1 border-l-4 border-[#25d366]" data-testid="msg-link-preview" onClick={(e) => e.stopPropagation()}>
+      <span className="block text-[14px] font-semibold text-[#111b21] line-clamp-2">{p.title}</span>
+      {p.description && <span className="block text-[13px] text-[#54656f] line-clamp-2">{p.description}</span>}
+      <span className="block text-[12px] text-[#667781] mt-0.5">{p.domain}</span>
+    </a>
   );
 }
 
@@ -102,31 +103,68 @@ const Tail = ({ mine }) => (
   </svg>
 );
 
-function Bubble({ m, mine, first, last, group, reload, onReply, staff, me }) {
-  const [open, setOpen] = useState(false);
-  const reactions = Object.entries(m.reactions || {}).filter(([, u]) => u.length);
-  const tap = (e) => { if (!m.pending && e.currentTarget.contains(e.target) && !e.target.closest("button,a,audio,video,img,textarea,input,[role=menuitem]")) setOpen(true); };
+function BubbleInner({ m, mine, first, group, reload, me, names, onPhoto, onQuote }) {
+  const images = (m.attachments || []).filter(isImg);
+  const files = (m.attachments || []).filter((a) => !isImg(a) && !a.mime.startsWith("audio/"));
+  const audio = (m.attachments || []).find((a) => a.mime.startsWith("audio/"));
   return (
-    <div className={`flex items-end gap-1.5 ${mine ? "justify-end pr-3 pl-12" : "justify-start pl-2 pr-10"} ${first ? "mt-2" : "mt-[3px]"} ${reactions.length ? "mb-3" : ""} ya-fade`} data-testid={`message-${m.id}`}>
+    <>
+      {group && !mine && first && <div className="text-[15px] font-semibold leading-5 mb-0.5 pr-5" style={{ color: colourFor(m.author_name) }} data-testid="msg-author">~ {m.author_name}</div>}
+      {m.forwarded && !m.deleted && <p className="text-[13px] italic text-[#667781] flex items-center gap-1 mb-0.5" data-testid="msg-forwarded"><Forward className="h-3.5 w-3.5" />Forwarded</p>}
+      {m.reply_preview && !m.deleted && (
+        <button onClick={(e) => { e.stopPropagation(); onQuote?.(m.reply_preview.id); }} className="block w-full text-left rounded-[10px] bg-black/[0.05] border-l-4 px-2.5 py-1.5 mb-1.5" style={{ borderColor: colourFor(m.reply_preview.author) }} data-testid="msg-reply-quote">
+          <div className="text-[14px] font-semibold" style={{ color: colourFor(m.reply_preview.author) }}>~ {m.reply_preview.author}</div>
+          <div className="text-[14px] text-[#54656f] line-clamp-3">{m.reply_preview.text}</div>
+        </button>
+      )}
+      {m.link_preview && !m.deleted && <LinkCard p={m.link_preview} />}
+      {images.length > 0 && <Album images={images} onOpen={(i) => onPhoto?.(images, i, m.text)} />}
+      {audio && <VoicePlayer a={audio} mine={mine} />}
+      {files.map((a) => <FileAtt key={a.id} a={a} />)}
+      <div className={images.length ? "pt-1" : ""}><Body m={m} names={names} /></div>
+      {m.kind === "voice" && !m.deleted && <Transcript m={m} mine={mine} reload={reload} />}
+      {me.features?.tasks && m.acks?.length > 0 && <p className="text-[11px] text-[#2e8b57]">Acknowledged by {m.acks.map((a) => a.name.split(" ")[0]).join(", ")}</p>}
+      <div className="float-right ml-3 -mb-1 mt-1 flex items-center gap-1 text-[12px] leading-4 text-[#667781]" data-testid="msg-time">
+        {m.starred && <Star className="h-3 w-3 fill-current" data-testid="msg-starred" />}{m.edited && !m.deleted && <span data-testid="msg-edited">Edited</span>}
+        <span>{timeOf(m.created_at)}</span>{mine && !m.deleted && <Ticks m={m} />}
+      </div>
+      <div className="clear-both" />
+    </>
+  );
+}
+
+function useGestures(onReply, onMenu, disabled) {
+  const g = useRef({});
+  const [dx, setDx] = useState(0);
+  if (disabled) return { dx: 0, handlers: {} };
+  const clear = () => { clearTimeout(g.current.timer); };
+  return {
+    dx,
+    handlers: {
+      onTouchStart: (e) => { const t = e.touches[0]; g.current = { x: t.clientX, y: t.clientY, moved: false, timer: setTimeout(() => { g.current.long = true; navigator.vibrate?.(10); onMenu(); }, 450) }; },
+      onTouchMove: (e) => {
+        const t = e.touches[0], ddx = t.clientX - g.current.x, ddy = t.clientY - g.current.y;
+        if (Math.abs(ddx) > 8 || Math.abs(ddy) > 8) { g.current.moved = true; clear(); }
+        if (ddx > 0 && Math.abs(ddx) > Math.abs(ddy)) setDx(Math.min(ddx, 80));
+      },
+      onTouchEnd: () => { clear(); if (dx > 60) { navigator.vibrate?.(10); onReply(); } setDx(0); },
+      onContextMenu: (e) => { e.preventDefault(); onMenu(); },
+    },
+  };
+}
+
+function Bubble({ m, mine, first, last, group, reload, staff, me, names, onMenu, onReply, onPhoto, onQuote, flash }) {
+  const reactions = Object.entries(m.reactions || {}).filter(([, u]) => u.length);
+  const { dx, handlers } = useGestures(() => onReply(m), () => onMenu(m), m.pending);
+  return (
+    <div id={`msg-${m.id}`} className={`relative flex items-end gap-1.5 ${mine ? "justify-end pr-3 pl-12" : "justify-start pl-2 pr-10"} ${first ? "mt-2" : "mt-[3px]"} ${reactions.length ? "mb-3" : ""} ${flash ? "bg-[#25d366]/15 transition-colors" : ""}`} data-testid={`message-${m.id}`}>
+      {dx > 10 && <span className="absolute left-3 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-white/80 flex items-center justify-center" style={{ opacity: dx / 70 }}><ChevronLeft className="h-4 w-4 rotate-180" /></span>}
       {group && !mine && (last ? <div className="h-8 w-8 rounded-full shrink-0 flex items-center justify-center text-[13px] font-semibold text-white" style={{ background: colourFor(m.author_name) }} data-testid="msg-avatar">{(m.author_name || "?")[0]}</div> : <div className="w-8 shrink-0" />)}
-      <div onClick={tap} className={`group relative max-w-[88%] min-w-[84px] rounded-[18px] px-[11px] pt-[6px] pb-[7px] wa-bubble ${mine ? "bg-[#d9fdd3]" : "bg-white"} ${last ? (mine ? "rounded-br-[4px]" : "rounded-bl-[4px]") : ""} ${m.pending ? "opacity-70" : ""}`}>
+      <div {...handlers} style={{ transform: dx ? `translateX(${dx}px)` : undefined, WebkitUserSelect: "none" }}
+        className={`group relative max-w-[88%] min-w-[84px] rounded-[18px] px-[11px] pt-[6px] pb-[7px] wa-bubble select-none sm:select-text ${mine ? "bg-[#d9fdd3]" : "bg-white"} ${last ? (mine ? "rounded-br-[4px]" : "rounded-bl-[4px]") : ""} ${m.pending ? "opacity-70" : ""}`}>
         {last && <Tail mine={mine} />}
-        {!m.pending && <Actions m={m} mine={mine} me={me} reload={reload} onReply={onReply} open={open} setOpen={setOpen} />}
-        {group && !mine && first && <div className="text-[15px] font-semibold leading-5 mb-0.5 pr-5" style={{ color: colourFor(m.author_name) }} data-testid="msg-author">~ {m.author_name}</div>}
-        {m.reply_preview && (
-          <div className="rounded-[10px] bg-black/[0.05] border-l-4 px-2.5 py-1.5 mb-1.5" style={{ borderColor: colourFor(m.reply_preview.author) }} data-testid="msg-reply-quote">
-            <div className="text-[14px] font-semibold" style={{ color: colourFor(m.reply_preview.author) }}>~ {m.reply_preview.author}</div>
-            <div className="text-[14px] text-[#54656f] line-clamp-3">{m.reply_preview.text}</div>
-          </div>
-        )}
-        <Body m={m} />
-        {(m.attachments || []).map((a) => <Attachment key={a.id} a={a} />)}
-        {m.kind === "voice" && <Transcript m={m} mine={mine} reload={reload} />}
-        {me.features?.tasks && m.acks?.length > 0 && <p className="text-[11px] text-[#2e8b57]">Acknowledged by {m.acks.map((a) => a.name.split(" ")[0]).join(", ")}</p>}
-        <div className="float-right ml-3 -mb-1 mt-1 flex items-center gap-1 text-[12px] leading-4 text-[#667781]" data-testid="msg-time">
-          <span>{timeOf(m.created_at)}</span>{mine && <Ticks m={m} />}
-        </div>
-        <div className="clear-both" />
+        {!m.pending && <button onClick={() => onMenu(m)} className="absolute top-1 right-1 h-6 w-6 rounded-full bg-inherit text-[#8696a0] hidden sm:flex items-center justify-center opacity-0 group-hover:opacity-100" aria-label="Message options" data-testid={`msg-menu-${m.id}`}><ChevronDown className="h-4 w-4" /></button>}
+        <BubbleInner m={m} mine={mine} first={first} group={group} reload={reload} me={me} names={names} onPhoto={onPhoto} onQuote={onQuote} />
         {reactions.length > 0 && <div className="absolute -bottom-3 left-3 bg-white rounded-full px-1.5 py-0.5 text-xs wa-bubble" data-testid="msg-reactions">{reactions.map(([e, u]) => `${e}${u.length > 1 ? " " + u.length : ""}`).join(" ")}</div>}
         {m.proposal && me.features?.tasks && <ProposalCard key={m.proposal.id + m.proposal.status + (m.proposal.items || []).map((i) => i.status).join()} proposal={{ ...m.proposal, canManage: can(me, "tasks.manage_all") }}
           staff={staff} onChange={reload} mine={mine} />}
@@ -135,7 +173,7 @@ function Bubble({ m, mine, first, last, group, reload, onReply, staff, me }) {
   );
 }
 
-function Header({ info, flag }) {
+function Header({ info, flag, onSearch }) {
   const nav = useNavigate();
   const names = [...new Set((info?.members || []).map((x) => x.name).filter(Boolean))].join(", ");
   return (
@@ -148,12 +186,65 @@ function Header({ info, flag }) {
       </div>
       <DropdownMenu><DropdownMenuTrigger className="h-11 px-4 rounded-full bg-white border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.08)] flex items-center" aria-label="Chat options" data-testid="thread-options"><MoreHorizontal className="h-5 w-5" /></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={() => flag({ pinned: true })}><Pin className="h-4 w-4 mr-2" />Pin</DropdownMenuItem>
+          <DropdownMenuItem onClick={onSearch} data-testid="thread-search"><Search className="h-4 w-4 mr-2" />Search</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => flag({ pinned: true })}><Pin className="h-4 w-4 mr-2" />Pin chat</DropdownMenuItem>
           <DropdownMenuItem onClick={() => flag({ favorite: true })}><Star className="h-4 w-4 mr-2" />Favourite</DropdownMenuItem>
           <DropdownMenuItem onClick={() => flag({ archived: true })} data-testid="thread-archive"><Archive className="h-4 w-4 mr-2" />Archive</DropdownMenuItem>
         </DropdownMenuContent></DropdownMenu>
     </header>
   );
+}
+
+function SearchBar({ cid, onPick, onClose }) {
+  const [q, setQ] = useState("");
+  const [res, setRes] = useState([]);
+  useEffect(() => { const t = setTimeout(() => { if (q.trim().length > 1) api.get(`/channels/${cid}/search`, { params: { q } }).then((r) => setRes(r.data)).catch(() => {}); else setRes([]); }, 250); return () => clearTimeout(t); }, [q, cid]);
+  return (
+    <div className="bg-[#f4f2ee] px-3 pb-2 relative z-20" data-testid="chat-search">
+      <div className="flex items-center gap-2"><div className="flex-1 h-9 rounded-[10px] bg-white flex items-center gap-2 px-3"><Search className="h-4 w-4 text-[#667781]" />
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="flex-1 bg-transparent text-[16px] focus:outline-none" data-testid="chat-search-input" /></div>
+        <button onClick={onClose} className="text-[16px] text-[#027eb5]" data-testid="chat-search-cancel">Cancel</button></div>
+      {res.length > 0 && <div className="absolute left-3 right-3 mt-1 bg-white rounded-[12px] shadow-lg max-h-[50dvh] overflow-y-auto" data-testid="chat-search-results">
+        {res.map((r) => <button key={r.id} onClick={() => onPick(r.id)} className="block w-full text-left px-3 py-2 border-b border-black/[0.05] active:bg-black/5" data-testid={`chat-search-result-${r.id}`}>
+          <span className="flex justify-between text-[13px] text-[#667781]"><span>{r.author_name}</span><span>{new Date(r.created_at).toLocaleDateString("en-IE")}</span></span>
+          <span className="block text-[15px] line-clamp-2">{r.text || r.transcript}</span></button>)}</div>}
+    </div>
+  );
+}
+
+function PinnedBar({ pins, onJump }) {
+  const [i, setI] = useState(0);
+  if (!pins?.length) return null;
+  const p = pins[i % pins.length];
+  return (
+    <button onClick={() => { onJump(p.id); setI(i + 1); }} className="w-full flex items-center gap-2 px-4 py-1.5 bg-white border-b border-black/5 text-left" data-testid="pinned-bar">
+      <Pin className="h-4 w-4 text-[#667781] shrink-0 rotate-45" /><span className="min-w-0 flex-1"><span className="block text-[12px] text-[#027eb5]">Pinned{pins.length > 1 ? ` ${(i % pins.length) + 1}/${pins.length}` : ""}</span>
+        <span className="block text-[14px] truncate">{p.text || `[${p.kind}]`}</span></span>
+    </button>
+  );
+}
+
+function MentionPicker({ members, q, onPick }) {
+  const list = members.filter((x) => (x.name || "").toLowerCase().split(/\s+/).some((w) => w.startsWith(q))).slice(0, 6);
+  if (!list.length) return null;
+  return (
+    <div className="mx-1 mb-1.5 bg-white rounded-[12px] shadow-md overflow-hidden" data-testid="mention-picker">
+      {list.map((x) => <button key={x.user_id} onClick={() => onPick(x)} className="flex items-center gap-2 w-full px-3 py-2 text-[16px] active:bg-black/5" data-testid={`mention-${x.user_id}`}>
+        <span className="h-7 w-7 rounded-full text-white text-[12px] flex items-center justify-center" style={{ background: colourFor(x.name) }}>{x.name[0]}</span>{x.name}</button>)}
+    </div>
+  );
+}
+
+function useKeyboardViewport() {
+  const [kb, setKb] = useState(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    const f = () => setKb(window.innerHeight - vv.height > 120 ? { height: vv.height, top: vv.offsetTop } : null);
+    vv.addEventListener("resize", f); vv.addEventListener("scroll", f);
+    return () => { vv.removeEventListener("resize", f); vv.removeEventListener("scroll", f); };
+  }, []);
+  return kb;
 }
 
 export default function ChatThread() {
@@ -165,16 +256,53 @@ export default function ChatThread() {
   const { data: staff } = useFetch("/staff");
   const [text, setText] = useState("");
   const [reply, setReply] = useState(null);
+  const [editing, setEditing] = useState(null);
   const [busy, setBusy] = useState(false);
   const [st, setSt] = useState(emptyStructured());
   const [horses, setHorses] = useState([]);
-  const fileRef = useRef(), camRef = useRef(), endRef = useRef();
+  const [menu, setMenu] = useState(null);
+  const [sheet, setSheet] = useState(null);
+  const [photos, setPhotos] = useState([]);
+  const [viewer, setViewer] = useState(null);
+  const [older, setOlder] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [flash, setFlash] = useState(null);
+  const [atBottom, setAtBottom] = useState(true);
+  const [divider, setDivider] = useState(null);
+  const fileRef = useRef(), camRef = useRef(), endRef = useRef(), listRef = useRef(), inputRef = useRef();
   const [pending, setPending] = useState(outbox.all().filter((o) => o.channel_id === id));
   const isGroup = info.data?.type === "group";
+  const kb = useKeyboardViewport();
+  const members = (info.data?.members || []).filter((x) => x.user_id !== me.user_id && x.name);
+  const names = new Set((info.data?.members || []).map((x) => (x.name || "").split(" ")[0].toLowerCase()));
+  const pinnedIds = new Set((info.data?.pinned || []).map((p) => p.id));
   useEffect(() => { const t = setInterval(() => { msgs.reload(); setPending(outbox.all().filter((o) => o.channel_id === id)); }, 5000); return () => clearInterval(t); }, [id]); // eslint-disable-line
-  useEffect(() => { endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length]);
+  useEffect(() => { if (!divider) { const d = (msgs.data || []).find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data]); // eslint-disable-line
+  useEffect(() => { if (atBottom) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length, kb?.height]); // eslint-disable-line
   useEffect(() => { if (sp.get("camera")) setTimeout(() => camRef.current?.click(), 300); }, [sp]);
   useEffect(() => { if (st.open && !horses.length) { api.get("/horses", { params: { status: "active" } }).then((r) => setHorses(r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {}); } }, [st.open]); // eslint-disable-line
+  const latest = msgs.data || [];
+  const base = [...older.filter((o) => !latest.some((m) => m.id === o.id)), ...latest];
+  const all = [...base, ...pending.filter((p) => !base.some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true }))]
+    .map((m) => ({ ...m, pinned: pinnedIds.has(m.id) }));
+  const reloadAll = () => { msgs.reload(); info.reload(); };
+  const loadOlder = async () => {
+    if (!all.length) return [];
+    const r = await api.get(`/channels/${id}/messages`, { params: { before: all[0].created_at } });
+    setOlder((o) => [...r.data, ...o]);
+    return r.data;
+  };
+  const jumpTo = async (mid) => {
+    setSearching(false);
+    let found = all.some((m) => m.id === mid);
+    for (let n = 0; !found && n < 15; n++) { const page = await loadOlder(); if (!page.length) break; found = page.some((m) => m.id === mid); }
+    setTimeout(() => { document.getElementById(`msg-${mid}`)?.scrollIntoView({ block: "center", behavior: "smooth" }); setFlash(mid); setTimeout(() => setFlash(null), 1600); }, 120);
+  };
+  const onScroll = (e) => {
+    const el = e.currentTarget;
+    setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 250);
+    if (el.scrollTop < 40 && !busy && all.length >= 60) { const h = el.scrollHeight; loadOlder().then(() => requestAnimationFrame(() => { el.scrollTop = el.scrollHeight - h; })); }
+  };
   const sEntries = st.open && st.type ? allEntries(st) : [];
   const send = async () => {
     if (sEntries.length) {
@@ -189,79 +317,144 @@ export default function ChatThread() {
       return;
     }
     if (!text.trim()) return;
+    if (editing) {
+      try { await api.patch(`/messages/${editing.id}`, { text }); setEditing(null); setText(""); msgs.reload(); } catch (e) { toast.error(errMsg(e)); }
+      return;
+    }
     const item = { channel_id: id, text, client_id: newId(), reply_to: reply?.id, created_at: new Date().toISOString() };
-    setText(""); setReply(null);
+    setText(""); setReply(null); setAtBottom(true);
     try { await api.post(`/channels/${id}/messages`, item); msgs.reload(); }
     catch (e) { if (!e.response) { outbox.add(item); setPending(outbox.all().filter((o) => o.channel_id === id)); toast.warning("Offline — message queued, not yet on server"); } else toast.error(errMsg(e)); }
   };
-  const upload = async (file) => {
-    if (!file) return;
+  const uploadOne = async (file) => {
+    const fd = new FormData(); fd.append("file", file); fd.append("channel_id", id);
+    return (await api.post("/attachments", fd)).data;
+  };
+  const sendDocument = async (file) => {
+    setBusy(true);
+    try { const a = await uploadOne(file); await api.post(`/channels/${id}/messages`, { text: "", client_id: newId(), attachment_ids: [a.id], kind: "document", analyse: !a.duplicate }); msgs.reload(); }
+    catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  const pickFiles = (list) => {
+    const fs = Array.from(list || []);
+    if (!fs.length) return;
+    const media = fs.filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/"));
+    if (media.length) setPhotos((p) => [...p, ...media].slice(0, 10));
+    fs.filter((f) => !media.includes(f)).forEach(sendDocument);
+  };
+  const sendPhotos = async (caption) => {
     setBusy(true);
     try {
-      const fd = new FormData(); fd.append("file", file); fd.append("channel_id", id);
-      const a = (await api.post("/attachments", fd)).data;
-      if (a.duplicate) toast.info("This file was already shared here — not processed twice");
-      const kind = file.type.startsWith("image/") ? "photo" : file.type.startsWith("video/") ? "video" : "document";
-      await api.post(`/channels/${id}/messages`, { text, client_id: newId(), attachment_ids: [a.id], kind, analyse: !a.duplicate });
-      setText(""); msgs.reload();
+      const ids = []; let dup = true;
+      for (const f of photos) { const a = await uploadOne(f); ids.push(a.id); dup = dup && a.duplicate; }
+      const kind = photos.every((f) => f.type.startsWith("video/")) ? "video" : "photo";
+      await api.post(`/channels/${id}/messages`, { text: caption, client_id: newId(), attachment_ids: ids, kind, analyse: !dup, reply_to: reply?.id });
+      setPhotos([]); setReply(null); setAtBottom(true); msgs.reload();
     } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
   };
-  const voice = useRecorder(async (blob) => {
+  const rec = useHoldRecorder(async (blob) => {
     setBusy(true);
     const fd = new FormData(); fd.append("file", new File([blob], "voice.webm", { type: blob.type.split(";")[0] })); fd.append("client_id", newId());
-    try { const r = await api.post(`/channels/${id}/voice`, fd); if (r.data.transcription_status === "failed") toast.warning("Transcription failed — voice note saved, please type the instruction"); msgs.reload(); }
+    try { const r = await api.post(`/channels/${id}/voice`, fd); if (r.data.transcription_status === "failed") toast.warning("Transcription failed — voice note saved, please type the instruction"); setAtBottom(true); msgs.reload(); }
     catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
   });
   const flag = (f) => api.post(`/channels/${id}/flags`, f).then(() => toast.success("Updated"));
-  const all = [...(msgs.data || []), ...pending.filter((p) => !(msgs.data || []).some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true }))];
+  const canEdit = (m) => m.author_id === me.user_id && !m.deleted && !m.pending && (m.kind || "text") === "text" && !(m.attachments || []).length && ageMs(m) < 15 * 60e3;
+  const canDeleteAll = (m) => !m.deleted && (can(me, "users.manage") || (m.author_id === me.user_id && ageMs(m) < 2 * 864e5));
+  const onAction = async (a, arg) => {
+    const m = menu;
+    try {
+      if (a === "react") await api.post(`/messages/${m.id}/react`, { emoji: arg });
+      if (a === "reply") { setReply(m); setTimeout(() => inputRef.current?.focus(), 50); return; }
+      if (a === "copy") { await navigator.clipboard.writeText(m.text || m.transcript || ""); toast.success("Copied"); return; }
+      if (a === "star") await api.post(`/messages/${m.id}/star`);
+      if (a === "pin") { await api.post(`/messages/${m.id}/pin`); info.reload(); }
+      if (a === "edit") { setEditing(m); setText(m.text); setReply(null); setTimeout(() => inputRef.current?.focus(), 50); return; }
+      if (["forward", "info", "delete"].includes(a)) { setSheet({ type: a, m }); return; }
+      msgs.reload();
+    } catch (e) { toast.error(errMsg(e)); }
+  };
+  const mentionQ = (/(^|\s)@([\wÀ-ÿ'’-]*)$/.exec(text) || [])[2];
+  const pickMention = (x) => { setText(text.replace(/@([\wÀ-ÿ'’-]*)$/, `@${x.name.split(" ")[0]} `)); inputRef.current?.focus(); };
   const canSend = sEntries.length > 0 || !!text.trim();
+  const newBelow = !atBottom;
   return (
-    <div className="wa-thread max-w-[760px] mx-auto h-[100dvh] flex flex-col wa-wallpaper" data-testid="chat-thread">
-      <Header info={info.data} flag={flag} />
+    <div className="wa-thread relative max-w-[760px] mx-auto h-[100dvh] flex flex-col wa-wallpaper" data-testid="chat-thread"
+      style={kb ? { position: "fixed", top: kb.top, left: 0, right: 0, height: kb.height } : undefined}>
+      <Header info={info.data} flag={flag} onSearch={() => setSearching(true)} />
+      {searching && <SearchBar cid={id} onPick={jumpTo} onClose={() => setSearching(false)} />}
+      <PinnedBar pins={info.data?.pinned} onJump={jumpTo} />
       {isGroup && <StructuredBar open={st.open} onOpen={() => setSt(st.open ? emptyStructured() : { ...emptyStructured(), open: true })} />}
       {st.open && <StructuredPanel s={st} set={setSt} horses={horses} />}
-      <div className="flex-1 py-2 overflow-y-auto" data-testid="thread-messages">
+      <div ref={listRef} onScroll={onScroll} className="flex-1 py-2 overflow-y-auto relative" data-testid="thread-messages">
         {msgs.loading && !msgs.data ? <Spinner /> : all.map((m, i) => {
           const prev = all[i - 1], next = all[i + 1];
           const newDay = !prev || dayKey(prev.created_at) !== dayKey(m.created_at);
-          const first = newDay || prev.author_id !== m.author_id;
-          const last = !next || next.author_id !== m.author_id || dayKey(next.created_at) !== dayKey(m.created_at);
+          const first = newDay || prev.author_id !== m.author_id || m.id === divider;
+          const last = !next || next.author_id !== m.author_id || dayKey(next.created_at) !== dayKey(m.created_at) || next.id === divider;
+          const unreadCount = m.id === divider ? all.slice(i).filter((x) => x.author_id !== me.user_id).length : 0;
           return (
             <div key={m.id}>
               {newDay && <div className="flex justify-center my-2"><span className="px-3 py-1 rounded-lg bg-white/90 text-[12.5px] text-[#54656f] wa-bubble" data-testid="thread-day">{dayLabel(m.created_at)}</span></div>}
-              <Bubble m={m} mine={m.author_id === me.user_id} first={first} last={last} group={isGroup} reload={msgs.reload} onReply={setReply} staff={staff} me={me} />
+              {m.id === divider && <div className="my-2 py-1 bg-white/70 text-center text-[13px] text-[#54656f]" data-testid="unread-divider">{unreadCount} unread message{unreadCount > 1 ? "s" : ""}</div>}
+              <Bubble m={m} mine={m.author_id === me.user_id} first={first} last={last} group={isGroup} reload={msgs.reload} staff={staff} me={me} names={names}
+                onMenu={setMenu} onReply={(x) => { setReply(x); inputRef.current?.focus(); }} onPhoto={(imgs, idx, cap) => setViewer({ imgs, idx, cap })} onQuote={jumpTo} flash={flash === m.id} />
             </div>
           );
         })}
         <div ref={endRef} className="h-1" />
       </div>
-      <div className="bg-[#f6f6f6] px-2 pt-2 pb-[max(env(safe-area-inset-bottom),8px)]">
-        {reply && <div className="mx-1 mb-1.5 rounded-[10px] bg-white border-l-4 px-2.5 py-1.5 flex justify-between text-[13px]" style={{ borderColor: colourFor(reply.author_name) }} data-testid="composer-reply">
-          <span className="min-w-0"><span className="font-semibold block" style={{ color: colourFor(reply.author_name) }}>~ {reply.author_name}</span><span className="text-[#54656f] line-clamp-1">{(reply.text || "").slice(0, 80)}</span></span>
-          <button onClick={() => setReply(null)} aria-label="Cancel reply">✕</button></div>}
+      {newBelow && <button onClick={() => { setAtBottom(true); endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }}
+        className="absolute right-3 bottom-[84px] z-20 h-10 w-10 rounded-full bg-white wa-bubble flex items-center justify-center" style={kb ? { bottom: 64 } : undefined} aria-label="Jump to latest" data-testid="jump-latest"><ChevronDown className="h-6 w-6 text-[#54656f]" /></button>}
+      <div className={`bg-[#f6f6f6] px-2 pt-2 ${kb ? "pb-1.5" : "pb-[max(env(safe-area-inset-bottom),8px)]"}`} data-testid="composer-bar">
+        {mentionQ !== undefined && members.length > 0 && <MentionPicker members={members} q={mentionQ.toLowerCase()} onPick={pickMention} />}
+        {(reply || editing) && <div className="mx-1 mb-1.5 rounded-[10px] bg-white border-l-4 px-2.5 py-1.5 flex justify-between gap-2 text-[13px]" style={{ borderColor: editing ? "#25d366" : colourFor(reply.author_name) }} data-testid={editing ? "composer-editing" : "composer-reply"}>
+          <span className="min-w-0">{editing ? <span className="font-semibold block text-[#1f8a5a] flex items-center gap-1"><Pencil className="h-3.5 w-3.5" />Editing message</span>
+            : <span className="font-semibold block" style={{ color: colourFor(reply.author_name) }}>~ {reply.author_name}</span>}
+            <span className="text-[#54656f] line-clamp-1">{((editing || reply).text || `[${(editing || reply).kind}]`).slice(0, 80)}</span></span>
+          <button onClick={() => { setReply(null); if (editing) { setEditing(null); setText(""); } }} aria-label="Cancel" data-testid="composer-cancel-context"><X className="h-4 w-4 text-[#54656f]" /></button></div>}
         <div className="flex items-end gap-2">
-          <input ref={fileRef} type="file" hidden onChange={(e) => upload(e.target.files[0])} accept="image/*,video/*,application/pdf,.csv,.xlsx,.docx,.txt" data-testid="composer-file-input" />
-          <input ref={camRef} type="file" hidden accept="image/*" capture="environment" onChange={(e) => upload(e.target.files[0])} data-testid="composer-camera-input" />
-          <button aria-label="Attach file" onClick={() => fileRef.current.click()} className="h-9 w-9 shrink-0 flex items-center justify-center text-[#111b21]" data-testid="composer-attach-btn"><Plus className="h-7 w-7" strokeWidth={1.5} /></button>
-          {sEntries.length > 0 ? (
-            <div className="flex-1 min-h-[36px] rounded-full bg-white border border-black/[0.12] px-3.5 flex items-center text-[15px] text-[#54656f]" data-testid="composer-structured-summary">
-              <Paperclip className="h-4 w-4 mr-2 shrink-0" />{sEntries.length} horse{sEntries.length > 1 ? "s" : ""} ready to send</div>
+          <input ref={fileRef} type="file" hidden multiple onChange={(e) => { pickFiles(e.target.files); e.target.value = ""; }} accept="image/*,video/*,application/pdf,.csv,.xlsx,.docx,.txt" data-testid="composer-file-input" />
+          <input ref={camRef} type="file" hidden accept="image/*" capture="environment" onChange={(e) => { pickFiles(e.target.files); e.target.value = ""; }} data-testid="composer-camera-input" />
+          {rec.st ? (
+            <div className="flex-1 h-9 flex items-center gap-3 px-2" data-testid="voice-recording">
+              {rec.st.locked ? <button onClick={rec.cancel} aria-label="Discard recording" data-testid="voice-discard"><Trash2 className="h-6 w-6 text-[#54656f]" /></button> : <span className="h-2.5 w-2.5 rounded-full bg-[#e5484d] animate-pulse" />}
+              <span className="text-[17px] tabular-nums">{rec.fmt(rec.st.secs)}</span>
+              {!rec.st.locked && <span className="flex-1 text-center text-[15px] text-[#667781]" style={{ transform: `translateX(${rec.st.dx / 2}px)` }}>‹ Slide to cancel</span>}
+              {!rec.st.locked && <Lock className="h-4 w-4 text-[#8696a0]" />}
+            </div>
+          ) : <>
+            <button aria-label="Attach file" onClick={() => fileRef.current.click()} className="h-9 w-9 shrink-0 flex items-center justify-center text-[#111b21]" data-testid="composer-attach-btn"><Plus className="h-7 w-7" strokeWidth={1.5} /></button>
+            {sEntries.length > 0 ? (
+              <div className="flex-1 min-h-[36px] rounded-full bg-white border border-black/[0.12] px-3.5 flex items-center text-[15px] text-[#54656f]" data-testid="composer-structured-summary">
+                <Paperclip className="h-4 w-4 mr-2 shrink-0" />{sEntries.length} horse{sEntries.length > 1 ? "s" : ""} ready to send</div>
+            ) : (
+              <textarea ref={inputRef} rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message" data-testid="composer-input"
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) { e.preventDefault(); send(); } }}
+                className="flex-1 resize-none rounded-[18px] bg-white border border-black/[0.12] px-3.5 py-[6px] min-h-[36px] text-[17px] leading-[22px] focus:outline-none max-h-32" />
+            )}
+            {!canSend && <button aria-label="Take photo" onClick={() => camRef.current.click()} className="h-9 w-9 shrink-0 flex items-center justify-center text-[#111b21]" data-testid="composer-camera-btn"><Camera className="h-[26px] w-[26px]" strokeWidth={1.5} /></button>}
+          </>}
+          {canSend && !rec.st ? (
+            <button aria-label={editing ? "Save edit" : "Send"} onClick={send} disabled={busy} className="h-9 w-9 rounded-full bg-[#5fb760] text-white flex items-center justify-center shrink-0" data-testid="composer-send-btn">{editing ? <Check className="h-5 w-5" /> : <SendHorizontal className="h-[18px] w-[18px]" />}</button>
+          ) : rec.st?.locked ? (
+            <button aria-label="Send voice note" onClick={rec.send} className="h-9 w-9 rounded-full bg-[#5fb760] text-white flex items-center justify-center shrink-0" data-testid="voice-send"><SendHorizontal className="h-[18px] w-[18px]" /></button>
           ) : (
-            <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message" data-testid="composer-input"
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
-              className="flex-1 resize-none rounded-[18px] bg-white border border-black/[0.12] px-3.5 py-[6px] min-h-[36px] text-[17px] leading-[22px] focus:outline-none max-h-32" />
-          )}
-          {!canSend && <button aria-label="Take photo" onClick={() => camRef.current.click()} className="h-9 w-9 shrink-0 flex items-center justify-center text-[#111b21]" data-testid="composer-camera-btn"><Camera className="h-[26px] w-[26px]" strokeWidth={1.5} /></button>}
-          {canSend ? (
-            <button aria-label="Send" onClick={send} disabled={busy} className="h-9 w-9 rounded-full bg-[#5fb760] text-white flex items-center justify-center shrink-0" data-testid="composer-send-btn"><SendHorizontal className="h-[18px] w-[18px]" /></button>
-          ) : (
-            <button aria-label={voice.recording ? "Stop recording" : "Record voice"} onClick={voice.recording ? voice.stop : voice.start} disabled={busy}
-              className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 text-white ${voice.recording ? "bg-[#dc2626] animate-pulse" : "bg-[#5fb760]"}`} data-testid="composer-voice-btn">
-              {voice.recording ? <Square className="h-4 w-4" /> : <Mic className="h-[19px] w-[19px]" />}
+            <button aria-label="Hold to record voice note" {...rec.bind} disabled={busy} style={{ touchAction: "none" }}
+              className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 text-white select-none ${rec.st ? "bg-[#e5484d] scale-125" : "bg-[#5fb760]"} transition-transform`} data-testid="composer-voice-btn">
+              <Mic className="h-[19px] w-[19px]" />
             </button>
           )}
         </div>
       </div>
+      {menu && <MessageMenu m={menu} mine={menu.author_id === me.user_id} canEdit={canEdit(menu)} onAction={onAction} onClose={() => setMenu(null)}>
+        <div className={`rounded-[18px] px-[11px] pt-[6px] pb-[7px] wa-bubble ${menu.author_id === me.user_id ? "bg-[#d9fdd3]" : "bg-white"}`}><Body m={menu} names={names} /></div>
+      </MessageMenu>}
+      {sheet?.type === "delete" && <DeleteSheet m={sheet.m} canEveryone={canDeleteAll(sheet.m)} onDone={reloadAll} onClose={() => setSheet(null)} />}
+      {sheet?.type === "forward" && <ForwardSheet m={sheet.m} currentId={id} onClose={() => { setSheet(null); msgs.reload(); }} />}
+      {sheet?.type === "info" && <InfoSheet m={sheet.m} onClose={() => setSheet(null)} />}
+      {photos.length > 0 && <PhotoSendPreview files={photos} setFiles={setPhotos} onSend={sendPhotos} busy={busy} />}
+      {viewer && <Lightbox images={viewer.imgs} index={viewer.idx} caption={viewer.cap} onClose={() => setViewer(null)} />}
     </div>
   );
 }
