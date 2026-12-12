@@ -403,3 +403,10 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - **Tests:** iteration_12: backend 22/22 (`tests/test_message_actions.py`) and all UI flows pass. Minor findings fixed afterwards: attachment order, stale link preview after an edit, partial forward. Test data cleaned up.
 - **Not built yet:** profile photos and group info, typing/online indicators, iPhone push notifications, calls and Status.
 
+- **2026-12-12 instant open, new header, keyboard:**
+  - `sw.js` v3 is cache-first for the app shell (refreshed in the background); `useFetch` shows the localStorage cache instantly, then revalidates (keyed by path and view env; cleared on sign-out via `clearAppData`);
+  - `ya_me` and `ya_auto` are cached; the `Gate` renders from the cached profile while Clerk loads, and the token getter waits for Clerk;
+  - inline first-paint skeleton in `index.html`; the emergent script is deferred;
+  - the home header is now a rounded app icon plus "Henry de Bromhead Racing" in dark text on white; theme-color is #ffffff;
+  - the keyboard hook compares against the full screen height and locks document scroll; ChatThread is keyed by chat id;
+  - iteration_13: all frontend flows pass.

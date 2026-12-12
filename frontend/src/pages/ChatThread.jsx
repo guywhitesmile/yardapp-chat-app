@@ -260,7 +260,7 @@ function useKeyboardViewport() {
   return kb;
 }
 
-export default function ChatThread() {
+export function ChatThreadInner() {
   const { id } = useParams();
   const [sp] = useSearchParams();
   const me = useMe();
@@ -470,4 +470,9 @@ export default function ChatThread() {
       {viewer && <Lightbox images={viewer.imgs} index={viewer.idx} caption={viewer.cap} onClose={() => setViewer(null)} />}
     </div>
   );
+}
+
+export default function ChatThread() {
+  const { id } = useParams();
+  return <ChatThreadInner key={id} />;  // a fresh screen per chat, so replies, drafts and photos never carry over
 }
