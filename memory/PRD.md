@@ -427,3 +427,7 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - Fix: `<div id="ya-top-edge">` in index.html, and --sat = env(safe-area-inset-top) + 12px.
   - The checker confirms a candidate on all pages. Do NOT use black-translucent.
   - Haptic now fires on finger lift: iOS needs a user activation, so a click at the moment the menu appears is not possible in a web app.
+- **2026-12-12 keyboard:** tapping the chat or dragging down on it (while the keyboard is open) now closes the keyboard.
+  - PLATFORM LIMITS (web/PWA on iPhone), both needing a native App Store wrapper such as Capacitor:
+    - The iOS keyboard accessory bar (up/down/tick) cannot be hidden.
+    - Long-press haptics are impossible: since iOS 26.5, haptics fire only on a direct tap on a switch, and a long press is not a tap.

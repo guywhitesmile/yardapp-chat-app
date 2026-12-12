@@ -304,6 +304,8 @@ export function ChatThreadInner() {
   useEffect(() => { if (sp.get("camera")) setTimeout(() => camRef.current?.click(), 300); }, [sp]);
   useEffect(() => { if (st.open && !horses.length) { api.get("/horses", { params: { status: "active" } }).then((r) => setHorses(r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {}); } }, [st.open]); // eslint-disable-line
   useEffect(() => { const r = document.documentElement.style; r.setProperty("--ya-status", "#f4f2ee"); return () => r.removeProperty("--ya-status"); }, []);
+  const dragY = useRef(0);
+  const hideKeyboard = () => { const a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.blur(); };  // tap or drag down on the chat closes the keyboard, like WhatsApp
   const latest = msgs.data || [];
   const base = [...older.filter((o) => !latest.some((m) => m.id === o.id)), ...latest];
   const all = [...base, ...pending.filter((p) => !base.some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true }))]
@@ -409,7 +411,9 @@ export function ChatThreadInner() {
       <PinnedBar pins={info.data?.pinned} onJump={jumpTo} onHold={(p) => setSheet({ type: "pin", m: p })} />
       {isGroup && <StructuredBar open={st.open} onOpen={() => setSt(st.open ? emptyStructured() : { ...emptyStructured(), open: true })} />}
       {st.open && <StructuredPanel s={st} set={setSt} horses={horses} />}
-      <div ref={listRef} onScroll={onScroll} className="flex-1 min-h-0 py-2 overflow-y-auto relative" data-testid="thread-messages">
+      <div ref={listRef} onScroll={onScroll} onClick={hideKeyboard} onTouchStart={(e) => { dragY.current = e.touches[0].clientY; }}
+        onTouchMove={(e) => { if (kb && e.touches[0].clientY - dragY.current > 40) hideKeyboard(); }}
+        className="flex-1 min-h-0 py-2 overflow-y-auto relative" data-testid="thread-messages">
         {msgs.loading && !msgs.data ? <Spinner /> : all.map((m, i) => {
           const prev = all[i - 1], next = all[i + 1];
           const newDay = !prev || dayKey(prev.created_at) !== dayKey(m.created_at);
