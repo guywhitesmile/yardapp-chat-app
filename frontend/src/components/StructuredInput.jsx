@@ -3,6 +3,7 @@ import { Plus, X, Search, Pencil, CalendarDays } from "lucide-react";
 import { format, parseISO } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
+import { toast } from "sonner";
 
 export const STYPES = [
   { key: "peptizole", label: "Peptizole", fields: "dates" },
@@ -137,6 +138,8 @@ function DateField({ label, value, onChange, min, strong, testid }) {
   );
 }
 
+const insertAt = (list, e, at) => (at == null ? [...list, e] : [...list.slice(0, at), e, ...list.slice(at)]);
+
 export function StructuredPanel({ s, set, horses }) {
   const horseRef = useRef(), tempRef = useRef(), noteRef = useRef();
   const t = tdef(s);
@@ -147,7 +150,7 @@ export function StructuredPanel({ s, set, horses }) {
   const add = (state = s) => {
     if (!draftValid(state)) return;
     const nd = { horse: null, hq: "", start: state.draft.start, last: state.draft.last, temp: "", note: "" };  // dates carry over; change them per horse if needed
-    set({ ...state, entries: [...state.entries, toEntry(state.draft)], draft: nd });
+    set({ ...state, entries: insertAt(state.entries, toEntry(state.draft), state.draft.at), draft: nd });
     refocus();
   };
   const pick = (h, hq) => {
@@ -157,9 +160,16 @@ export function StructuredPanel({ s, set, horses }) {
     setTimeout(() => (t.fields === "temperature" ? tempRef : noteRef).current?.focus(), 30);
   };
   const edit = (i) => {
-    const e = s.entries[i];
-    set({ ...s, entries: s.entries.filter((_, j) => j !== i),
-      draft: { horse: { id: e.horse_id, name: e.horse_name }, hq: "", start: e.start_date || "", last: e.last_date || "", temp: e.temperature ?? "", note: e.note || "" } });
+    if (draftBlocked(s)) { toast.warning(`Finish ${d.horse.name}'s details, or remove that horse, first`); return; }
+    let list = s.entries, idx = i;
+    if (draftValid(s)) { const at = d.at ?? list.length; list = insertAt(list, toEntry(d), at); if (at <= i) idx += 1; }  // keep the horse already being typed
+    const e = list[idx];
+    set({ ...s, entries: list.filter((_, j) => j !== idx),
+      draft: { horse: { id: e.horse_id, name: e.horse_name }, hq: "", start: e.start_date || "", last: e.last_date || "", temp: e.temperature ?? "", note: e.note || "", at: idx } });
+  };
+  const changeType = () => {
+    if ((s.entries.length || d.horse) && !window.confirm("Change type? The horses you've added will be cleared.")) return;
+    set({ ...s, type: null, entries: [], q: "", draft: emptyStructured().draft });
   };
   return (
     <div className="shrink-0 relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm" data-testid="structured-panel">
@@ -167,7 +177,7 @@ export function StructuredPanel({ s, set, horses }) {
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-[15px] font-semibold" data-testid="structured-type-title">{t.label}</span>
-            <button onClick={() => set({ ...s, type: null, entries: [], q: "" })} className="text-[13px]" style={{ color: BLUE }} data-testid="structured-change-type">Change</button>
+            <button onClick={changeType} className="text-[13px]" style={{ color: BLUE }} data-testid="structured-change-type">Change</button>
           </div>
           <EntryList t={t} s={s} set={set} onEdit={edit} />
           <HorsePicker horses={horses} draft={d} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} />

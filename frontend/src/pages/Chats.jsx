@@ -105,7 +105,7 @@ export default function Chats() {
   return (
     <>
     <div className="max-w-[560px] mx-auto pb-safe" data-testid="chats-page">
-      <div className="px-4 pt-[max(env(safe-area-inset-top),14px)] flex items-center justify-between gap-3" data-testid="brand-bar">
+      <div className="px-4 pt-3.5 flex items-center justify-between gap-3" data-testid="brand-bar">
         <div className="flex items-center min-w-0">
           <h1 className="text-[30px] leading-none font-extrabold tracking-tight text-[#111b21]" data-testid="chats-heading">{showArchived ? "Archived" : "Chats"}</h1>
           <span className="mx-2.5 h-8 w-px bg-[#d9dce0] shrink-0" />

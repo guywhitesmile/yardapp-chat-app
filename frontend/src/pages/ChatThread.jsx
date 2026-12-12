@@ -7,7 +7,7 @@ import { api, errMsg, useFetch, outbox, newId, openAttachment } from "@/lib/api"
 import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
 import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked } from "@/components/StructuredInput";
-import { MessageMenu } from "@/components/chat/MessageMenu";
+import { MessageMenu, noteLongPressEnd } from "@/components/chat/MessageMenu";
 import { DeleteSheet, ForwardSheet, InfoSheet, Sheet } from "@/components/chat/ChatSheets";
 import { haptic } from "@/lib/haptic";
 import { Album, Lightbox, PhotoSendPreview } from "@/components/chat/Media";
@@ -61,7 +61,7 @@ function StructuredTable({ s }) {
   const dates = s.type === "peptizole" || s.type === "antepsin", temp = s.type === "temperatures";
   const cols = dates ? "grid-cols-[1fr_auto_auto]" : temp ? "grid-cols-[1fr_auto]" : "grid-cols-1";
   return (
-    <div className={`grid ${cols} gap-x-5 gap-y-1.5 text-[17px] leading-[22px] text-[#111b21] min-w-[min(270px,72vw)]`} data-testid="msg-structured">
+    <div className={`grid ${cols} gap-x-3 gap-y-1.5 text-[17px] leading-[22px] text-[#111b21] min-w-[min(250px,66vw)]`} data-testid="msg-structured">
       <p className="font-semibold">{s.label}</p>
       {dates && <><p className="text-[12px] text-[#667781] self-end text-right">Start date</p><p className="text-[12px] font-bold text-[#b42318] self-end text-right">Last date</p></>}
       {temp && <p />}
@@ -148,8 +148,8 @@ function useGestures(onReply, onMenu, disabled) {
         if (Math.abs(ddx) > 8 || Math.abs(ddy) > 8) { g.current.moved = true; clear(); }
         if (ddx > 0 && Math.abs(ddx) > Math.abs(ddy)) setDx(Math.min(ddx, 80));
       },
-      onTouchEnd: (e) => { clear(); if (g.current.long && e.cancelable) e.preventDefault(); if (dx > 60) { haptic(); onReply(); } setDx(0); },
-      onContextMenu: (e) => { e.preventDefault(); onMenu(); },
+      onTouchEnd: (e) => { clear(); if (g.current.long) { noteLongPressEnd(); if (e.cancelable) e.preventDefault(); } if (dx > 60) { haptic(); onReply(); } setDx(0); },
+      onContextMenu: (e) => { e.preventDefault(); if (!g.current.long) onMenu(); },
     },
   };
 }
@@ -178,7 +178,7 @@ function Header({ info, flag, onSearch }) {
   const nav = useNavigate();
   const names = [...new Set((info?.members || []).map((x) => x.name).filter(Boolean))].join(", ");
   return (
-    <header className="shrink-0 z-30 bg-[#f4f2ee] px-3 pb-2 pt-[max(env(safe-area-inset-top),8px)] flex items-center gap-2.5">
+    <header className="shrink-0 z-30 bg-[#f4f2ee] px-3 pb-2 pt-2 flex items-center gap-2.5">
       <button onClick={() => (window.history.length > 1 ? nav(-1) : nav("/"))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-11 shrink-0 rounded-full bg-white border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.08)] flex items-center justify-center"><ChevronLeft className="h-6 w-6" strokeWidth={2.2} /></button>
       {info?.photo ? <img src={info.photo} alt="" className="h-10 w-10 rounded-full object-cover shrink-0" /> : <div className="h-10 w-10 rounded-full bg-[#dfe5e7] shrink-0 flex items-center justify-center font-semibold text-[#54656f]">{(info?.name || "?")[0]}</div>}
       <div className="flex-1 min-w-0">
@@ -220,7 +220,7 @@ function PinnedBar({ pins, onJump, onHold }) {
   const p = pins[i % pins.length];
   const hold = () => { t.current.long = true; haptic(); onHold(p); };
   return (
-    <button onClick={() => { if (t.current.long) { t.current.long = false; return; } onJump(p.id); setI(i + 1); }} onContextMenu={(e) => { e.preventDefault(); hold(); }}
+    <button onClick={() => { if (t.current.long) { t.current.long = false; return; } onJump(p.id); setI(i + 1); }} onContextMenu={(e) => { e.preventDefault(); if (!t.current.long) onHold(p); }}
       onTouchStart={() => { t.current = { timer: setTimeout(hold, 450) }; }} onTouchMove={() => clearTimeout(t.current.timer)}
       onTouchEnd={(e) => { clearTimeout(t.current.timer); if (t.current.long && e.cancelable) e.preventDefault(); }}
       style={{ WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
@@ -302,6 +302,7 @@ export function ChatThreadInner() {
   useEffect(() => { if (atBottom) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length, kb?.height]); // eslint-disable-line
   useEffect(() => { if (sp.get("camera")) setTimeout(() => camRef.current?.click(), 300); }, [sp]);
   useEffect(() => { if (st.open && !horses.length) { api.get("/horses", { params: { status: "active" } }).then((r) => setHorses(r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {}); } }, [st.open]); // eslint-disable-line
+  useEffect(() => { const r = document.documentElement.style; r.setProperty("--ya-status", "#f4f2ee"); return () => r.removeProperty("--ya-status"); }, []);
   const latest = msgs.data || [];
   const base = [...older.filter((o) => !latest.some((m) => m.id === o.id)), ...latest];
   const all = [...base, ...pending.filter((p) => !base.some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true }))]
@@ -400,8 +401,8 @@ export function ChatThreadInner() {
   const canSend = sEntries.length > 0 || !!text.trim();
   const newBelow = !atBottom;
   return (
-    <div className="wa-thread fixed inset-x-0 top-0 max-w-[760px] mx-auto h-[100dvh] flex flex-col overflow-hidden wa-wallpaper" data-testid="chat-thread"
-      style={kb ? { top: kb.top, height: kb.height } : undefined}>
+    <div className="wa-thread fixed inset-x-0 top-[var(--sat)] max-w-[760px] mx-auto h-[calc(100dvh-var(--sat))] flex flex-col overflow-hidden wa-wallpaper" data-testid="chat-thread"
+      style={kb ? { top: `calc(${kb.top}px + var(--sat))`, height: `calc(${kb.height}px - var(--sat))` } : undefined}>
       <Header info={info.data} flag={flag} onSearch={() => setSearching(true)} />
       {searching && <SearchBar cid={id} onPick={jumpTo} onClose={() => setSearching(false)} />}
       <PinnedBar pins={info.data?.pinned} onJump={jumpTo} onHold={(p) => setSheet({ type: "pin", m: p })} />

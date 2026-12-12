@@ -1,4 +1,7 @@
 import { useRef, useState } from "react";
+
+let lastLongPress = 0;
+export const noteLongPressEnd = () => { lastLongPress = Date.now(); };
 import { Reply, Copy, Forward, Star, Pin, Pencil, Info, Trash2, Plus } from "lucide-react";
 
 export const QUICK = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
@@ -15,18 +18,17 @@ function Row({ icon: I, label, onClick, danger, testid }) {
 
 export function MessageMenu({ m, mine, canEdit, canPin = true, onAction, onClose, children }) {
   const [more, setMore] = useState(false);
-  const opened = useRef(Date.now());
   const act = (a, arg) => { onClose(); onAction(a, arg); };
-  const away = () => { if (Date.now() - opened.current > 350) onClose(); };  // ignore the finger lifting from the long-press
+  const away = () => { if (Date.now() - lastLongPress > 400) onClose(); };  // ignore only the finger lifting from the long-press
   const keep = (e) => e.stopPropagation();
   return (
     <div className="fixed inset-0 z-[60] bg-black/25 backdrop-blur-[6px] flex flex-col justify-center px-3 ya-fade cursor-pointer select-none" style={{ WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
       onClick={away} onContextMenu={(e) => e.preventDefault()} data-testid="message-menu">
       <div className={`flex flex-col ${mine ? "items-end" : "items-start"} gap-2 max-w-[760px] w-full mx-auto`}>
         {!m.deleted && (
-          <div onClick={keep} className="bg-white rounded-full shadow-lg px-2 py-1.5 flex items-center gap-1 cursor-default" data-testid="reaction-bar">
-            {QUICK.map((e) => <button key={e} onClick={() => act("react", e)} className="h-10 w-10 text-[26px] rounded-full active:scale-125 transition-transform" data-testid={`react-${e}`}>{e}</button>)}
-            <button onClick={() => setMore(!more)} className="h-9 w-9 rounded-full bg-[#f0f2f5] flex items-center justify-center" aria-label="More reactions" data-testid="react-more"><Plus className="h-5 w-5 text-[#54656f]" /></button>
+          <div className="bg-white rounded-full shadow-lg px-2 py-1.5 flex items-center gap-1 cursor-default" data-testid="reaction-bar">
+            {QUICK.map((e) => <button key={e} onClick={(ev) => { ev.stopPropagation(); act("react", e); }} className="h-10 w-10 text-[26px] rounded-full active:scale-125 transition-transform" data-testid={`react-${e}`}>{e}</button>)}
+            <button onClick={(ev) => { ev.stopPropagation(); setMore(!more); }} className="h-9 w-9 rounded-full bg-[#f0f2f5] flex items-center justify-center" aria-label="More reactions" data-testid="react-more"><Plus className="h-5 w-5 text-[#54656f]" /></button>
           </div>
         )}
         {more && (
