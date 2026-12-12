@@ -52,7 +52,29 @@ function Ticks({ m }) {
   return m.read_by > 0 ? <CheckCheck className="h-4 w-4" aria-label={`Read by ${m.read_by}`} /> : <Check className="h-4 w-4" aria-label="Sent" />;
 }
 
+const dmy = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
+
+function StructuredTable({ s }) {
+  const dates = s.type === "peptizole" || s.type === "antepsin", temp = s.type === "temperatures";
+  const cols = dates ? "grid-cols-[1fr_auto_auto]" : temp ? "grid-cols-[1fr_auto]" : "grid-cols-1";
+  return (
+    <div className={`grid ${cols} gap-x-5 gap-y-1.5 text-[16px] leading-[21px] text-[#111b21] min-w-[min(270px,72vw)]`} data-testid="msg-structured">
+      <p className="font-semibold">{s.label}</p>
+      {dates && <><p className="text-[12px] text-[#667781] self-end text-right">Start date</p><p className="text-[12px] font-bold text-[#b42318] self-end text-right">Last date</p></>}
+      {temp && <p />}
+      {s.entries.map((e) => (
+        <div key={e.id} className="contents" data-testid={`msg-structured-row-${e.horse_id}`}>
+          <div className="min-w-0"><p>{e.horse_name}</p>{e.values?.note && <p className="text-[13px] leading-4 text-[#667781]">{e.values.note}</p>}</div>
+          {dates && <><p className="text-right tabular-nums">{dmy(e.values.start_date)}</p><p className="text-right tabular-nums font-bold text-[#b42318]">{dmy(e.values.last_date)}</p></>}
+          {temp && <p className="text-right tabular-nums">{e.values.temperature_c}°</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function Body({ m }) {
+  if (m.kind === "structured" && m.structured?.entries?.length) return <StructuredTable s={m.structured} />;
   if (m.kind === "structured" && m.text) {
     const [head, ...rows] = m.text.split("\n");
     return <div className="text-[16px] leading-[21px] text-[#111b21]" data-testid="msg-structured"><p className="font-semibold">{head}</p>{rows.map((r, i) => <p key={i}>{r}</p>)}</div>;

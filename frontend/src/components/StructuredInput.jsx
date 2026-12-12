@@ -151,7 +151,7 @@ export function StructuredPanel({ s, set, horses }) {
           {t.fields === "dates" && (
             <div className="grid grid-cols-2 gap-2 mt-2">
               <label className="text-[12px] text-[#667781]">Start date<input type="date" value={d.start} onChange={(e) => setD({ start: e.target.value, last: d.last && d.last < e.target.value ? "" : d.last })} className={fieldCls} data-testid="structured-start-date" /></label>
-              <label className="text-[12px] text-[#667781]">Last date<input type="date" value={d.last} min={d.start || undefined} onChange={(e) => setD({ last: e.target.value })} className={fieldCls} data-testid="structured-last-date" /></label>
+              <label className="text-[12px] font-bold text-[#b42318]">Last date (final day)<input type="date" value={d.last} min={d.start || undefined} onChange={(e) => setD({ last: e.target.value })} className={`${fieldCls} border-[#b42318] border-2 font-semibold text-[#111b21]`} data-testid="structured-last-date" /></label>
             </div>
           )}
           {t.fields === "temperature" && (
@@ -162,7 +162,7 @@ export function StructuredPanel({ s, set, horses }) {
               <span className="text-[15px] text-[#667781]">°C</span>
             </div>
           )}
-          <input value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder="Note (optional), e.g. left 2 scoops" autoCapitalize="sentences"
+          <input value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "dates" ? "Note (optional)" : "Note (optional), e.g. left 2 scoops"} autoCapitalize="sentences"
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className={`${fieldCls} mt-2`} data-testid="structured-note-input" />
           {(t.fields !== "none" || d.horse) && (
             <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>
