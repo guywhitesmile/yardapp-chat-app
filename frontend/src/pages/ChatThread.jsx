@@ -303,7 +303,11 @@ export function ChatThreadInner() {
   useEffect(() => { if (atBottom) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length, kb?.height]); // eslint-disable-line
   useEffect(() => { if (sp.get("camera")) setTimeout(() => camRef.current?.click(), 300); }, [sp]);
   useEffect(() => { if (st.open && !horses.length) { api.get("/horses", { params: { status: "active" } }).then((r) => setHorses(r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {}); } }, [st.open]); // eslint-disable-line
-  useEffect(() => { const r = document.documentElement.style; r.setProperty("--ya-status", "#f4f2ee"); return () => r.removeProperty("--ya-status"); }, []);
+  useEffect(() => {
+    const r = document.documentElement.style, b = document.body.style;
+    r.setProperty("--ya-status", "#f4f2ee"); b.backgroundColor = "#f4f2ee";  // nothing white can show around the thread, even when iOS shifts the page for the keyboard
+    return () => { r.removeProperty("--ya-status"); b.backgroundColor = ""; };
+  }, []);
   const dragY = useRef(0);
   const hideKeyboard = () => { const a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.blur(); };  // tap or drag down on the chat closes the keyboard, like WhatsApp
   const latest = msgs.data || [];
@@ -405,7 +409,7 @@ export function ChatThreadInner() {
   const newBelow = !atBottom;
   return (
     <div className="wa-thread fixed inset-x-0 top-[var(--sat)] max-w-[760px] mx-auto h-[calc(100dvh-var(--sat))] flex flex-col overflow-hidden wa-wallpaper" data-testid="chat-thread"
-      style={kb ? { top: `calc(${kb.top}px + var(--sat))`, height: `calc(${kb.height}px - var(--sat))` } : undefined}>
+      style={kb ? { top: kb.top, height: kb.height, borderTop: "var(--sat) solid #f4f2ee" } : undefined}>
       <Header info={info.data} flag={flag} onSearch={() => setSearching(true)} />
       {searching && <SearchBar cid={id} onPick={jumpTo} onClose={() => setSearching(false)} />}
       <PinnedBar pins={info.data?.pinned} onJump={jumpTo} onHold={(p) => setSheet({ type: "pin", m: p })} />
