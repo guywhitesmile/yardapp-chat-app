@@ -1,27 +1,27 @@
-const CACHE = "yardapp-shell-v2";
-const SHELL = ["/", "/manifest.json", "/icon-192.png", "/img/work.jpg", "/img/racing.jpg", "/img/clipping.jpg", "/img/chiro.jpg", "/img/gallops.jpg", "/img/travel.jpg"];
+const CACHE = "yardapp-shell-v3";
+const SHELL = ["/", "/manifest.json", "/icon-192.png", "/apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-    .then(() => self.clients.claim())
-    .then(() => self.clients.matchAll({ type: "window" }))
-    .then((cs) => cs.forEach((c) => c.navigate(c.url).catch(() => {}))));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
-// Shell only: API responses and attachments are never cached by the service worker.
+// App shell is served instantly from the phone (like a native app) and refreshed in the background.
+// API responses and attachments are never cached by the service worker.
+const refresh = (req, key) => fetch(req).then((res) => { if (res.ok) { const cl = res.clone(); caches.open(CACHE).then((c) => c.put(key || req, cl)); } return res; });
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.pathname.startsWith("/api/") || url.origin !== self.location.origin) return;
   if (e.request.mode === "navigate") {
-    e.respondWith(fetch(e.request).catch(() => caches.match("/")));
+    e.respondWith(caches.match("/").then((hit) => { const net = refresh(e.request, "/"); return hit || net; }).catch(() => fetch(e.request)));
     return;
   }
-  e.respondWith(fetch(e.request).then((res) => {
-    if (res.ok && (url.pathname.startsWith("/static/") || url.pathname.startsWith("/img/"))) { const cl = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, cl)); }
-    return res;
-  }).catch(() => caches.match(e.request)));
+  if (url.pathname.startsWith("/static/") || url.pathname.startsWith("/img/") || SHELL.includes(url.pathname)) {
+    e.respondWith(caches.match(e.request).then((hit) => hit || refresh(e.request)));
+    return;
+  }
+  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
 });
 self.addEventListener("push", (e) => {
   let d = { title: "YardApp", body: "You have a new YardApp update", url: "/" };

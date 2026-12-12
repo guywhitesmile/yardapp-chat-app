@@ -1,5 +1,5 @@
 import axios from "axios";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export const BACKEND = process.env.REACT_APP_BACKEND_URL;
 let tokenGetter = async () => null;
@@ -42,23 +42,31 @@ export const clearAppData = () => Object.keys(localStorage).filter((k) => k.star
 
 export const errMsg = (e) => e?.response?.data?.detail || (e?.message === "Network Error" ? "You're offline — not saved to server yet" : e?.message) || "Something went wrong";
 
+const cacheKey = (path) => `ya_cache:${viewingReplay() ? "r:" : ""}${viewingFictional() ? "f:" : ""}${path}`;
+export const readCache = (path) => { try { return JSON.parse(localStorage.getItem(cacheKey(path)) || "null"); } catch { return null; } };
+export const writeCache = (path, data) => { try { localStorage.setItem(cacheKey(path), JSON.stringify({ at: Date.now(), data })); } catch { /* storage full: skip */ } };
+
+// Shows the last copy saved on this phone instantly (like WhatsApp), then refreshes quietly from the server.
 export function useFetch(path, deps = []) {
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => (path ? readCache(path)?.data ?? null : null));
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [syncedAt, setSyncedAt] = useState(null);
+  const shown = useRef(path);
+  if (shown.current !== path) { shown.current = path; setData(path ? readCache(path)?.data ?? null : null); }
   const load = useCallback(async () => {
     if (!path) return;
     setLoading(true);
     try {
       const r = await api.get(path);
+      if (path.startsWith("/")) writeCache(path, r.data);
+      if (shown.current !== path) return;
       setData(r.data);
       setError(null);
       setSyncedAt(new Date());
-      if (path.startsWith("/tasks")) localStorage.setItem(`ya_cache:${path}`, JSON.stringify({ at: Date.now(), data: r.data }));
     } catch (e) {
-      const cached = localStorage.getItem(`ya_cache:${path}`);
-      if (cached && !e.response) { const c = JSON.parse(cached); setData(c.data); setSyncedAt(new Date(c.at)); }
+      const cached = readCache(path);
+      if (cached && !e.response) { setData(cached.data); setSyncedAt(new Date(cached.at)); }
       setError(errMsg(e));
     } finally { setLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps

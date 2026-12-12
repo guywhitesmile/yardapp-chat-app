@@ -240,9 +240,22 @@ function useKeyboardViewport() {
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return undefined;
-    const f = () => setKb(window.innerHeight - vv.height > 120 ? { height: vv.height, top: vv.offsetTop } : null);
+    let full = Math.max(vv.height, window.innerHeight, document.documentElement.clientHeight);
+    const f = () => {
+      full = Math.max(full, document.documentElement.clientHeight);
+      const open = full - vv.height > 120;  // keyboard (and its accessory bar) is covering the bottom of the screen
+      setKb(open ? { height: vv.height, top: vv.offsetTop } : null);
+    };
+    const later = () => [60, 300, 650].forEach((t) => setTimeout(f, t));
+    const html = document.documentElement, prev = html.style.overflow;
+    html.style.overflow = "hidden";
     vv.addEventListener("resize", f); vv.addEventListener("scroll", f);
-    return () => { vv.removeEventListener("resize", f); vv.removeEventListener("scroll", f); };
+    window.addEventListener("focusin", later); window.addEventListener("focusout", later);
+    return () => {
+      html.style.overflow = prev;
+      vv.removeEventListener("resize", f); vv.removeEventListener("scroll", f);
+      window.removeEventListener("focusin", later); window.removeEventListener("focusout", later);
+    };
   }, []);
   return kb;
 }

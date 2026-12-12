@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
-import { Show, SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
+import { SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { api, setTokenGetter, outbox, clearAppData, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate } from "@/lib/api";
@@ -73,14 +73,15 @@ function Pending({ me }) {
 }
 
 function Signed() {
-  const { getToken } = useAuth();
-  const [me, setMe] = useState(null);
+  const clerk = useClerk();
+  const [me, setMe] = useState(() => { try { return JSON.parse(localStorage.getItem("ya_me") || "null"); } catch { return null; } });
   const [err, setErr] = useState(null);
   const loc = useLocation();
   useEffect(() => {
-    setTokenGetter((opts) => getToken(opts));
+    // requests wait for sign-in to finish loading instead of failing, so the saved screen can show immediately
+    setTokenGetter(async (opts) => { for (let i = 0; i < 200 && !clerk.loaded; i++) await new Promise((r) => setTimeout(r, 50)); return clerk.session ? clerk.session.getToken(opts) : null; });
     let timer;
-    const loadMe = () => api.get("/me").then((r) => { setMe(r.data); setErr(null); }).catch((e) => {
+    const loadMe = () => api.get("/me").then((r) => { setMe(r.data); setErr(null); try { localStorage.setItem("ya_me", JSON.stringify(r.data)); } catch { /* full */ } }).catch((e) => {
       if (!e.response || e.response.status >= 500) timer = setTimeout(loadMe, 4000);
       setErr(e?.response?.data?.detail || "Can't reach YardApp — retrying. You're still signed in.");
     });
@@ -89,7 +90,7 @@ function Signed() {
     window.addEventListener("online", flush);
     flush();
     return () => { clearTimeout(timer); window.removeEventListener("online", flush); };
-  }, [getToken]);
+  }, [clerk]);
   useEffect(() => {
     const nid = new URLSearchParams(loc.search).get("nid");
     if (nid && me) api.post(`/notifications/${nid}/opened`).catch(() => {});
@@ -131,15 +132,21 @@ function Signed() {
   );
 }
 
+function Gate() {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) return localStorage.getItem("ya_me") ? <Signed /> : <Spinner label="Opening YardApp" />;
+  return isSignedIn ? <Signed /> : <Navigate to="/sign-in" replace />;
+}
+
 function App() {
-  const [auto, setAuto] = useState(null);
+  const [auto, setAuto] = useState(() => { const v = localStorage.getItem("ya_auto"); return v === null ? null : v === "1"; });
   useEffect(() => {
     if ("serviceWorker" in navigator) {
       const had = !!navigator.serviceWorker.controller;
       navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !sessionStorage.getItem("ya_sw_reloaded")) { sessionStorage.setItem("ya_sw_reloaded", "1"); window.location.reload(); } });
       navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});
     }
-    api.get("/preview-login").then((r) => setAuto(!!r.data.enabled)).catch(() => setAuto(false));
+    api.get("/preview-login").then((r) => { setAuto(!!r.data.enabled); localStorage.setItem("ya_auto", r.data.enabled ? "1" : "0"); }).catch(() => setAuto((a) => a ?? false));
   }, []);
   if (auto === null) return <div className="min-h-screen grid place-items-center"><Spinner /></div>;
   return (
@@ -149,10 +156,7 @@ function App() {
         <Routes>
           <Route path="/sign-in/*" element={auto ? <Navigate to="/" replace /> : <AuthPage><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
           <Route path="/sign-up/*" element={auto ? <Navigate to="/" replace /> : <AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
-          <Route path="*" element={auto ? <Signed /> : <>
-            <Show when="signed-in"><Signed /></Show>
-            <Show when="signed-out"><Navigate to="/sign-in" replace /></Show>
-          </>} />
+          <Route path="*" element={auto ? <Signed /> : <Gate />} />
         </Routes>
       </ClerkAuthProvider>
     </BrowserRouter>

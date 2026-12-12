@@ -8,7 +8,6 @@ import { api, useFetch, fmtTime, errMsg } from "@/lib/api";
 import { Spinner, ErrorNote, Btn, inputCls } from "@/components/Shell";
 import AskPanel from "@/components/AskPanel";
 
-const BRAND_LOGO = "https://customer-assets-4nw71qhi.emergentagent.net/job_yardapp-stage--0wdaf3x7/artifacts/ac4cbc229ca7855a_Henry-de-Bromhead-logo.png";
 
 const Avatar = ({ c }) => c.photo ? (
   <img src={c.photo} alt="" className="h-[52px] w-[52px] rounded-full object-cover shrink-0" />
@@ -105,10 +104,10 @@ export default function Chats() {
   const chips = [["all", "All"], ["unread", `Unread${unreadTotal ? " " + unreadTotal : ""}`], ["favorites", "Favorites"], ["groups", "Groups"]];
   return (
     <>
-    <header className="bg-[#20173F] text-white pt-[env(safe-area-inset-top)]" data-testid="brand-bar">
-      <div className="max-w-[680px] mx-auto flex items-center gap-3 px-5 py-[15px] min-h-[74px]">
-        <img src={BRAND_LOGO} alt="" className="h-10 w-auto" data-testid="brand-logo" />
-        <strong className="text-[19px] font-bold tracking-[-0.4px]" style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Arial, sans-serif" }}>Henry de Bromhead Racing</strong>
+    <header className="bg-white pt-[max(env(safe-area-inset-top),10px)]" data-testid="brand-bar">
+      <div className="max-w-[560px] mx-auto flex items-center gap-3 px-4 pt-2 pb-1">
+        <img src="/apple-touch-icon.png" alt="" className="h-10 w-10 rounded-[11px] shadow-[0_1px_3px_rgba(32,23,63,0.25)]" data-testid="brand-logo" />
+        <strong className="text-[17px] font-semibold tracking-[-0.3px] text-[#111b21]" style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Arial, sans-serif" }}>Henry de Bromhead Racing</strong>
       </div>
     </header>
     <div className="max-w-[560px] mx-auto pb-safe" data-testid="chats-page">
