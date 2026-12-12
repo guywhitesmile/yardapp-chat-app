@@ -1,4 +1,4 @@
-const CACHE = "yardapp-shell-v6";
+const CACHE = "yardapp-shell-v7";
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/apple-touch-icon.png", "/img/hdeb-logo.png"];
 
 self.addEventListener("install", (e) => {
@@ -9,10 +9,15 @@ self.addEventListener("activate", (e) => {
 });
 // App shell is served instantly from the phone (like a native app) and refreshed in the background.
 // API responses and attachments are never cached by the service worker.
-const refresh = (req, key) => fetch(req).then((res) => { if (res.ok) { const cl = res.clone(); caches.open(CACHE).then((c) => c.put(key || req, cl)); } return res; });
+const refresh = (req, key) => fetch(req).then((res) => { if (res.ok || res.type === "opaque") { const cl = res.clone(); caches.open(CACHE).then((c) => c.put(key || req, cl)); } return res; });
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== "GET" || url.pathname.startsWith("/api/") || url.origin !== self.location.origin) return;
+  if (e.request.method !== "GET") return;
+  if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") {
+    e.respondWith(caches.match(e.request).then((hit) => hit || refresh(e.request)));  // fonts kept on the phone so opening never waits on Google
+    return;
+  }
+  if (url.pathname.startsWith("/api/") || url.origin !== self.location.origin) return;
   if (e.request.mode === "navigate") {
     e.respondWith(caches.match("/").then((hit) => { const net = refresh(e.request, "/"); return hit || net; }).catch(() => fetch(e.request)));
     return;

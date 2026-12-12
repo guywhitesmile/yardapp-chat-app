@@ -20,7 +20,7 @@ const Avatar = ({ c }) => c.photo ? (
 function ChatRow({ c, onFlag }) {
   const unread = c.unread > 0;
   return (
-    <div className="flex items-center gap-3 pl-4 group ya-fade">
+    <div className="flex items-center gap-3 pl-4 group">
       <Link to={`/chat/${c.id}`} className="flex items-center gap-3 flex-1 min-w-0" data-testid={`chat-row-${c.name.replace(/\W+/g, "-").toLowerCase()}`}>
         <Avatar c={c} />
         <div className="flex-1 min-w-0 py-3 pr-4 border-b border-[#eeeff1]">

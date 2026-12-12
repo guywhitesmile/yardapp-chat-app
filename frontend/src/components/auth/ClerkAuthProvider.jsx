@@ -6,9 +6,12 @@ const appearance = { variables: { colorPrimary: "#1f8a44", fontFamily: "Plus Jak
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 
+const CFG_KEY = "ya_clerk_cfg";
+const savedCfg = () => { try { return JSON.parse(localStorage.getItem(CFG_KEY) || "null"); } catch { return null; } };
+
 export default function ClerkAuthProvider({ children }) {
   const navigate = useNavigate();
-  const [config, setConfig] = useState(null);
+  const [config, setConfig] = useState(savedCfg);  // last config saved on this phone: the app opens instantly, refreshed below
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
@@ -16,7 +19,11 @@ export default function ClerkAuthProvider({ children }) {
     const load = async (attempt = 0) => {
       try {
         const cfg = await (await fetch(`${BACKEND_URL}/api/clerk/config`)).json();
-        if (cfg.enabled) return cancelled || setConfig(cfg);
+        if (cfg.enabled) {
+          if (cancelled) return;
+          try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch { /* full */ }
+          return setConfig((old) => (old && old.publishable_key === cfg.publishable_key && old.proxy_url === cfg.proxy_url ? old : cfg));
+        }
       } catch {}
       if (cancelled) return;
       if (attempt >= 20) return setUnavailable(true);
@@ -26,7 +33,7 @@ export default function ClerkAuthProvider({ children }) {
     return () => { cancelled = true; };
   }, []);
 
-  if (unavailable) return <p style={{ padding: 24 }}>Sign-in is unavailable right now. Refresh the page to try again.</p>;
+  if (unavailable && !config) return <p style={{ padding: 24 }}>Sign-in is unavailable right now. Refresh the page to try again.</p>;
   if (!config) return null;
   return (
     <ClerkProvider

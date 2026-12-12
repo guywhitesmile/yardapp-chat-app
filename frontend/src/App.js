@@ -142,8 +142,7 @@ function App() {
   const [auto, setAuto] = useState(() => { const v = localStorage.getItem("ya_auto"); return v === null ? null : v === "1"; });
   useEffect(() => {
     if ("serviceWorker" in navigator) {
-      const had = !!navigator.serviceWorker.controller;
-      navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !sessionStorage.getItem("ya_sw_reloaded")) { sessionStorage.setItem("ya_sw_reloaded", "1"); window.location.reload(); } });
+      // a new version installs quietly and shows the next time the app opens (no visible reload)
       navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});
     }
     api.get("/preview-login").then((r) => { setAuto(!!r.data.enabled); localStorage.setItem("ya_auto", r.data.enabled ? "1" : "0"); }).catch(() => setAuto((a) => a ?? false));

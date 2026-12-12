@@ -12,7 +12,7 @@ export const STATE_LABEL = {
 
 export const shortDate = (d) => (d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { weekday: "short", day: "numeric", month: "short" }) : "");
 
-export const Page = ({ children, testid }) => <div className="max-w-[560px] mx-auto px-5 pb-32 pt-4 ya-fade" data-testid={testid}>{children}</div>;
+export const Page = ({ children, testid }) => <div className="max-w-[560px] mx-auto px-5 pb-32 pt-4" data-testid={testid}>{children}</div>;
 
 export const Big = ({ children, small }) => <h1 className={`${small ? "text-[30px]" : "text-[34px]"} font-extrabold tracking-[-0.03em] leading-tight mt-1`}>{children}</h1>;
 

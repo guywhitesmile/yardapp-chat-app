@@ -431,3 +431,6 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - PLATFORM LIMITS (web/PWA on iPhone), both needing a native App Store wrapper such as Capacitor:
     - The iOS keyboard accessory bar (up/down/tick) cannot be hidden.
     - Long-press haptics are impossible: since iOS 26.5, haptics fire only on a direct tap on a switch, and a long press is not a tap.
+- **2026-12-12 instant open:**
+  - Causes found: (1) ClerkAuthProvider rendered nothing until /api/clerk/config returned (now cached in ya_clerk_cfg and refreshed in the background); (2) Google Fonts were render-blocking from the network (the SW now caches fonts.googleapis/gstatic); (3) the SW controllerchange forced a reload (removed); (4) the ya-fade entrance animation on chat rows and pages (removed).
+  - The index.html boot screen is now a pixel replica of the Chats page (header, search, chips, archived row, cached chat rows from ya_cache:/channels, bottom nav), drawn before any JS loads. Keep it in sync when the Chats header changes.
