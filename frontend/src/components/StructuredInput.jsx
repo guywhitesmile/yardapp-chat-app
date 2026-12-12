@@ -28,7 +28,7 @@ export const entryLine = (t, e) => (e.note ? `${baseLine(t, e)} — ${e.note}` :
 
 export function StructuredBar({ onOpen, open }) {
   return (
-    <button onClick={onOpen} className="w-full flex items-center gap-1.5 px-4 py-1.5 text-[14px] font-medium bg-white/85 backdrop-blur border-b border-black/5 active:bg-[#eef4fe]"
+    <button onClick={onOpen} className="w-full flex items-center gap-1.5 px-4 py-1.5 text-[14px] font-medium bg-white border-b border-black/5 active:bg-[#eef4fe]"
       style={{ color: BLUE }} data-testid="structured-bar" aria-expanded={open}>
       <Plus className="h-4 w-4" strokeWidth={2.5} />Add instruction or horse data
     </button>

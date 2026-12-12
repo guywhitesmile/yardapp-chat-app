@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Plus, Camera, Mic, SendHorizontal, Square, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { api, errMsg, useFetch, outbox, newId, openAttachment, fmtDT } from "@/lib/api";
+import { api, errMsg, useFetch, outbox, newId, openAttachment } from "@/lib/api";
 import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
 import { useRecorder } from "@/components/AskPanel";
@@ -12,7 +12,7 @@ import { useMe, can } from "@/App";
 
 const NAME_COLOURS = ["#1f7aec", "#2e8b57", "#c2185b", "#e65100", "#6a1b9a", "#00838f", "#b7472a", "#558b2f"];
 const colourFor = (s = "") => NAME_COLOURS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % NAME_COLOURS.length];
-const timeOf = (iso) => fmtDT(iso).split(", ").pop();
+const timeOf = (iso) => new Date(iso).toLocaleTimeString("en-GB", { timeZone: "Europe/Dublin", hour: "2-digit", minute: "2-digit" });
 const dayKey = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
 const dayLabel = (iso) => {
   const k = dayKey(iso), t = new Date();
@@ -58,7 +58,7 @@ function StructuredTable({ s }) {
   const dates = s.type === "peptizole" || s.type === "antepsin", temp = s.type === "temperatures";
   const cols = dates ? "grid-cols-[1fr_auto_auto]" : temp ? "grid-cols-[1fr_auto]" : "grid-cols-1";
   return (
-    <div className={`grid ${cols} gap-x-5 gap-y-1.5 text-[16px] leading-[21px] text-[#111b21] min-w-[min(270px,72vw)]`} data-testid="msg-structured">
+    <div className={`grid ${cols} gap-x-5 gap-y-1.5 text-[17px] leading-[22px] text-[#111b21] min-w-[min(270px,72vw)]`} data-testid="msg-structured">
       <p className="font-semibold">{s.label}</p>
       {dates && <><p className="text-[12px] text-[#667781] self-end text-right">Start date</p><p className="text-[12px] font-bold text-[#b42318] self-end text-right">Last date</p></>}
       {temp && <p />}
@@ -77,9 +77,9 @@ function Body({ m }) {
   if (m.kind === "structured" && m.structured?.entries?.length) return <StructuredTable s={m.structured} />;
   if (m.kind === "structured" && m.text) {
     const [head, ...rows] = m.text.split("\n");
-    return <div className="text-[16px] leading-[21px] text-[#111b21]" data-testid="msg-structured"><p className="font-semibold">{head}</p>{rows.map((r, i) => <p key={i}>{r}</p>)}</div>;
+    return <div className="text-[17px] leading-[22px] text-[#111b21]" data-testid="msg-structured"><p className="font-semibold">{head}</p>{rows.map((r, i) => <p key={i}>{r}</p>)}</div>;
   }
-  return m.text ? <p className="text-[16px] leading-[21px] text-[#111b21] whitespace-pre-wrap break-words">{m.text}</p> : null;
+  return m.text ? <p className="text-[17px] leading-[22px] text-[#111b21] whitespace-pre-wrap break-words">{m.text}</p> : null;
 }
 
 function Actions({ m, mine, me, reload, onReply, open, setOpen }) {
@@ -123,7 +123,7 @@ function Bubble({ m, mine, first, last, group, reload, onReply, staff, me }) {
         {(m.attachments || []).map((a) => <Attachment key={a.id} a={a} />)}
         {m.kind === "voice" && <Transcript m={m} mine={mine} reload={reload} />}
         {me.features?.tasks && m.acks?.length > 0 && <p className="text-[11px] text-[#2e8b57]">Acknowledged by {m.acks.map((a) => a.name.split(" ")[0]).join(", ")}</p>}
-        <div className="float-right ml-3 -mb-1 mt-1 flex items-center gap-1 text-[11px] leading-4 text-[#667781]" data-testid="msg-time">
+        <div className="float-right ml-3 -mb-1 mt-1 flex items-center gap-1 text-[12px] leading-4 text-[#667781]" data-testid="msg-time">
           <span>{timeOf(m.created_at)}</span>{mine && <Ticks m={m} />}
         </div>
         <div className="clear-both" />
@@ -137,16 +137,16 @@ function Bubble({ m, mine, first, last, group, reload, onReply, staff, me }) {
 
 function Header({ info, flag }) {
   const nav = useNavigate();
-  const names = (info?.members || []).map((x) => x.name).filter(Boolean).join(", ");
+  const names = [...new Set((info?.members || []).map((x) => x.name).filter(Boolean))].join(", ");
   return (
-    <header className="sticky top-0 z-30 bg-[#f6f5f3]/90 backdrop-blur-xl px-3 pb-2 pt-[max(env(safe-area-inset-top),8px)] flex items-center gap-2.5">
-      <button onClick={() => (window.history.length > 1 ? nav(-1) : nav("/"))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-11 shrink-0 rounded-full bg-white/80 border border-black/10 shadow-sm flex items-center justify-center"><ChevronLeft className="h-6 w-6" /></button>
+    <header className="sticky top-0 z-30 bg-[#f4f2ee] px-3 pb-2 pt-[max(env(safe-area-inset-top),8px)] flex items-center gap-2.5">
+      <button onClick={() => (window.history.length > 1 ? nav(-1) : nav("/"))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-11 shrink-0 rounded-full bg-white border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.08)] flex items-center justify-center"><ChevronLeft className="h-6 w-6" strokeWidth={2.2} /></button>
       {info?.photo ? <img src={info.photo} alt="" className="h-10 w-10 rounded-full object-cover shrink-0" /> : <div className="h-10 w-10 rounded-full bg-[#dfe5e7] shrink-0 flex items-center justify-center font-semibold text-[#54656f]">{(info?.name || "?")[0]}</div>}
       <div className="flex-1 min-w-0">
-        <h1 className="text-[17px] font-semibold leading-5 truncate" data-testid="page-title">{info?.name || "…"}</h1>
-        <p className="text-[13px] text-[#667781] truncate" data-testid="thread-members">{info ? (info.type === "group" ? names : "tap here for contact info") : ""}</p>
+        <h1 className="text-[17px] font-semibold leading-[22px] text-black truncate" data-testid="page-title">{info?.name || "…"}</h1>
+        <p className="text-[13px] leading-4 text-[#667781] truncate" data-testid="thread-members">{info ? (info.type === "group" ? names : "tap here for contact info") : ""}</p>
       </div>
-      <DropdownMenu><DropdownMenuTrigger className="h-11 px-4 rounded-full bg-white/80 border border-black/10 shadow-sm flex items-center" aria-label="Chat options" data-testid="thread-options"><MoreHorizontal className="h-5 w-5" /></DropdownMenuTrigger>
+      <DropdownMenu><DropdownMenuTrigger className="h-11 px-4 rounded-full bg-white border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.08)] flex items-center" aria-label="Chat options" data-testid="thread-options"><MoreHorizontal className="h-5 w-5" /></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={() => flag({ pinned: true })}><Pin className="h-4 w-4 mr-2" />Pin</DropdownMenuItem>
           <DropdownMenuItem onClick={() => flag({ favorite: true })}><Star className="h-4 w-4 mr-2" />Favourite</DropdownMenuItem>
@@ -216,7 +216,7 @@ export default function ChatThread() {
   const all = [...(msgs.data || []), ...pending.filter((p) => !(msgs.data || []).some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true }))];
   const canSend = sEntries.length > 0 || !!text.trim();
   return (
-    <div className="max-w-[760px] mx-auto h-[100dvh] flex flex-col wa-wallpaper" data-testid="chat-thread">
+    <div className="wa-thread max-w-[760px] mx-auto h-[100dvh] flex flex-col wa-wallpaper" data-testid="chat-thread">
       <Header info={info.data} flag={flag} />
       {isGroup && <StructuredBar open={st.open} onOpen={() => setSt(st.open ? emptyStructured() : { ...emptyStructured(), open: true })} />}
       {st.open && <StructuredPanel s={st} set={setSt} horses={horses} />}
@@ -235,29 +235,29 @@ export default function ChatThread() {
         })}
         <div ref={endRef} className="h-1" />
       </div>
-      <div className="bg-[#f6f5f3] px-2 pt-1.5 pb-[max(env(safe-area-inset-bottom),8px)]">
+      <div className="bg-[#f6f6f6] px-2 pt-2 pb-[max(env(safe-area-inset-bottom),8px)]">
         {reply && <div className="mx-1 mb-1.5 rounded-[10px] bg-white border-l-4 px-2.5 py-1.5 flex justify-between text-[13px]" style={{ borderColor: colourFor(reply.author_name) }} data-testid="composer-reply">
           <span className="min-w-0"><span className="font-semibold block" style={{ color: colourFor(reply.author_name) }}>~ {reply.author_name}</span><span className="text-[#54656f] line-clamp-1">{(reply.text || "").slice(0, 80)}</span></span>
           <button onClick={() => setReply(null)} aria-label="Cancel reply">✕</button></div>}
-        <div className="flex items-end gap-1.5">
+        <div className="flex items-end gap-2">
           <input ref={fileRef} type="file" hidden onChange={(e) => upload(e.target.files[0])} accept="image/*,video/*,application/pdf,.csv,.xlsx,.docx,.txt" data-testid="composer-file-input" />
           <input ref={camRef} type="file" hidden accept="image/*" capture="environment" onChange={(e) => upload(e.target.files[0])} data-testid="composer-camera-input" />
-          <button aria-label="Attach file" onClick={() => fileRef.current.click()} className="h-11 w-10 flex items-center justify-center text-[#111b21]" data-testid="composer-attach-btn"><Plus className="h-7 w-7" strokeWidth={1.6} /></button>
+          <button aria-label="Attach file" onClick={() => fileRef.current.click()} className="h-9 w-9 shrink-0 flex items-center justify-center text-[#111b21]" data-testid="composer-attach-btn"><Plus className="h-7 w-7" strokeWidth={1.5} /></button>
           {sEntries.length > 0 ? (
-            <div className="flex-1 min-h-[44px] rounded-full bg-white border border-black/10 px-4 flex items-center text-[15px] text-[#54656f]" data-testid="composer-structured-summary">
+            <div className="flex-1 min-h-[36px] rounded-full bg-white border border-black/[0.12] px-3.5 flex items-center text-[15px] text-[#54656f]" data-testid="composer-structured-summary">
               <Paperclip className="h-4 w-4 mr-2 shrink-0" />{sEntries.length} horse{sEntries.length > 1 ? "s" : ""} ready to send</div>
           ) : (
             <textarea rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message" data-testid="composer-input"
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
-              className="flex-1 resize-none rounded-[22px] bg-white border border-black/10 px-4 py-[11px] text-[16px] leading-5 focus:outline-none max-h-32" />
+              className="flex-1 resize-none rounded-[18px] bg-white border border-black/[0.12] px-3.5 py-[6px] min-h-[36px] text-[17px] leading-[22px] focus:outline-none max-h-32" />
           )}
-          {!canSend && <button aria-label="Take photo" onClick={() => camRef.current.click()} className="h-11 w-10 flex items-center justify-center text-[#111b21]" data-testid="composer-camera-btn"><Camera className="h-6 w-6" strokeWidth={1.6} /></button>}
+          {!canSend && <button aria-label="Take photo" onClick={() => camRef.current.click()} className="h-9 w-9 shrink-0 flex items-center justify-center text-[#111b21]" data-testid="composer-camera-btn"><Camera className="h-[26px] w-[26px]" strokeWidth={1.5} /></button>}
           {canSend ? (
-            <button aria-label="Send" onClick={send} disabled={busy} className="h-11 w-11 rounded-full bg-[#5fb760] text-white flex items-center justify-center shrink-0" data-testid="composer-send-btn"><SendHorizontal className="h-5 w-5" /></button>
+            <button aria-label="Send" onClick={send} disabled={busy} className="h-9 w-9 rounded-full bg-[#5fb760] text-white flex items-center justify-center shrink-0" data-testid="composer-send-btn"><SendHorizontal className="h-[18px] w-[18px]" /></button>
           ) : (
             <button aria-label={voice.recording ? "Stop recording" : "Record voice"} onClick={voice.recording ? voice.stop : voice.start} disabled={busy}
-              className={`h-11 w-11 rounded-full flex items-center justify-center shrink-0 text-white ${voice.recording ? "bg-[#dc2626] animate-pulse" : "bg-[#5fb760]"}`} data-testid="composer-voice-btn">
-              {voice.recording ? <Square className="h-4 w-4" /> : <Mic className="h-5 w-5" />}
+              className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 text-white ${voice.recording ? "bg-[#dc2626] animate-pulse" : "bg-[#5fb760]"}`} data-testid="composer-voice-btn">
+              {voice.recording ? <Square className="h-4 w-4" /> : <Mic className="h-[19px] w-[19px]" />}
             </button>
           )}
         </div>

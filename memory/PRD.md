@@ -365,6 +365,13 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - icons are `apple-touch-icon.png` (180), `icon-192.png` and `icon-512.png`: the original logo at 72% width on #20173F (not AI-redrawn);
   - `index.html`: apple title "HdeB Racing", status bar black-translucent;
   - safe-area top padding on PageHeader and the chat thread header.
+- **2026-12-12 WhatsApp fidelity pass (user's iPhone screenshots):**
+  - chat header is solid #f4f2ee with no blur (removes the top haze), with white pill buttons;
+  - the chat thread uses the iPhone system font (`.wa-thread`), with 17px message text;
+  - composer is WhatsApp-sized (36px pill input, 36px mic and send);
+  - times always show HH:MM (iOS had shown "02 Dec at 15:20");
+  - duplicate member names are removed from the subtitle;
+  - structured bar is solid white.
   - Oats: one tap per horse, unless a note was typed first; then the horse waits for "+ Add horse to list".
 - **Next:**
   - optional colours image endpoint.
