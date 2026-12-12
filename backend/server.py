@@ -13,7 +13,7 @@ import os
 
 from core import db, client, log
 from clerk_auth import clerk_router
-import notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs, replay, security
+import notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
@@ -114,7 +114,7 @@ async def health():
 
 
 app.include_router(clerk_router)
-for m in (notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs, replay, security):
+for m in (notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes):
     app.include_router(m.router)
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
@@ -137,6 +137,9 @@ async def startup():
         if env in ("replay", "fictional"):
             await replay.resume_runs()
         await jobs.run_workers(env, app.state.stop)
+    with suppress(Exception):
+        CURRENT_ENV.set("main")
+        await hri_routes.startup()
     for env in (ENVS if env_switch_allowed() else ["main"]):
         app.state.bg.append(asyncio.create_task(per_env(env)))
     app.state.index_task = app.state.bg[0]
@@ -162,6 +165,7 @@ async def startup():
 @app.on_event("shutdown")
 async def shutdown():
     app.state.stop.set()
+    hri_routes.shutdown()
     for t in (*app.state.bg, app.state.worker):
         t.cancel()
     client.close()

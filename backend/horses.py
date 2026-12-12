@@ -22,6 +22,8 @@ async def get_scoped(member, hid):
 def strip_owner(member, h):
     if not has_perm(member, "accounts.view"):
         h.pop("owner_accounts", None)
+        if isinstance(h.get("hri"), dict):
+            h["hri"] = {k: v for k, v in h["hri"].items() if k not in ("owner_name", "colours_description", "image_hash")}
     return h
 
 

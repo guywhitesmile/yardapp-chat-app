@@ -1,0 +1,149 @@
+"""Structured chat messages: horse data entered once in the chat, posted as a compact list, and saved as records
+directly (never sent through AI interpretation, so no duplicate records)."""
+from datetime import date
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, field_validator
+
+from core import db, uid, now_iso, find_all, active_member, allowed_horse_ids, clean, log, local_date, record_event
+
+router = APIRouter(prefix="/api")
+
+TYPES = {
+    "peptizole": {"label": "Peptizole", "fields": "dates"},
+    "antepsin": {"label": "Antepsin", "fields": "dates"},
+    "oats_left": {"label": "Left their oats behind", "fields": "none"},
+    "temperatures": {"label": "Temperatures", "fields": "temperature"},
+}
+
+
+class EntryIn(BaseModel):
+    horse_id: str
+    start_date: Optional[str] = None
+    last_date: Optional[str] = None
+    temperature: Optional[float] = None
+
+    @field_validator("start_date", "last_date")
+    @classmethod
+    def _d(cls, v):
+        if v:
+            date.fromisoformat(v)
+        return v
+
+
+class StructuredIn(BaseModel):
+    client_id: str
+    type: str
+    entries: list[EntryIn]
+
+
+def _dm(d: str) -> str:
+    return f"{d[8:10]}/{d[5:7]}"
+
+
+def _line(t: str, name: str, e: dict) -> str:
+    f = TYPES[t]["fields"]
+    if f == "dates":
+        return f"{name} — {_dm(e['start_date'])} to {_dm(e['last_date'])}"
+    if f == "temperature":
+        return f"{name} — {e['temperature']:g}°"
+    return name
+
+
+async def _validate(member, body: StructuredIn) -> list[dict]:
+    if body.type not in TYPES:
+        raise HTTPException(400, "Unknown input type")
+    if not body.entries or len(body.entries) > 60:
+        raise HTTPException(422, "Add between 1 and 60 horses")
+    f = TYPES[body.type]["fields"]
+    ids = [e.horse_id for e in body.entries]
+    horses = {h["id"]: h for h in await find_all("horses", {"id": {"$in": ids}}, proj={"_id": 0, "id": 1, "name": 1, "status": 1})}
+    allowed = await allowed_horse_ids(member)
+    out = []
+    for e in body.entries:
+        h = horses.get(e.horse_id)
+        if not h or (allowed is not None and h["id"] not in allowed):
+            raise HTTPException(422, "Select each horse from the list")  # a typed name never becomes a new horse
+        if f == "dates":
+            if not e.start_date or not e.last_date:
+                raise HTTPException(422, f"{h['name']}: start and last dates are required")
+            if e.last_date < e.start_date:
+                raise HTTPException(422, f"{h['name']}: last date is before start date")
+        if f == "temperature" and (e.temperature is None or not 30 <= e.temperature <= 45):
+            raise HTTPException(422, f"{h['name']}: enter a temperature in °C (30–45)")
+        vals = {"start_date": e.start_date, "last_date": e.last_date} if f == "dates" else {"temperature_c": round(e.temperature, 1)} if f == "temperature" else {}
+        out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals,
+                    **({"start_date": e.start_date, "last_date": e.last_date} if f == "dates" else {"temperature": round(e.temperature, 1)} if f == "temperature" else {})})
+    return out
+
+
+async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
+    """Write the entry straight into the existing records the intelligence layer already reads."""
+    label = TYPES[t]["label"]
+    at = source["at"]
+    src = {**source, "item_idx": i}
+    if t == "temperatures":
+        from treatments import add_measurement
+        r = await add_measurement(member, {"horse_id": entry["horse_id"], "type": "temperature", "value": str(entry["temperature"]), "unit": "C",
+                                           "occurred_at": at, "occurred_precision": "time", "occurred_date": local_date(at),
+                                           "client_id": f"structured|{source['message_id']}|{i}"}, src)
+        return {"collection": "measurements", "id": r["id"]}
+    if t == "oats_left":
+        import ledger
+        doc = {"id": uid(), "kind": "observations", "subtype": "observation", "horse_id": entry["horse_id"], "horse_ids": [entry["horse_id"]],
+               "text": "Left their oats behind", "notes": "Reported in chat", "category": "feeding", "status": "open", "occurred_at": at,
+               "created_at": now_iso(), "occurred_precision": "reported", "occurred_date": local_date(at), "created_by": member["user_id"],
+               "version": 1, "source": src}
+        await db.observations.insert_one(doc)
+        await record_event(member["user_id"], "observations.created", [entry["horse_id"]], at, "Left their oats behind",
+                           ref={"collection": "observations", "id": doc["id"]}, source=src, status="observed")
+        await ledger.sync(member["user_id"], "observations", doc, src)
+        return {"collection": "observations", "id": doc["id"]}
+    # medication: a reported instruction/treatment period (draft), never an administration
+    from treatments import create_instruction
+    from accounts import potential_charges
+    ins = await create_instruction(member, {"horse_id": entry["horse_id"], "product": label, "start_date": entry["start_date"], "end_date": entry["last_date"],
+                                            "reason": "Reported treatment period (structured chat message); not a record of administration"}, src)
+    desc = f"{label} course {_dm(entry['start_date'])}–{_dm(entry['last_date'])} (reported in chat, not confirmed as given)"
+    ch = await potential_charges(member["user_id"], [entry["horse_id"]], "MED", desc, entry["start_date"],
+                                 {**{k: source[k] for k in ("message_id", "channel_id")}, "op_id": ins.get("op_id"), "structured": True}, f"structured|{source['message_id']}|{i}")
+    return {"collection": "treatment_instructions", "id": ins["id"], "potential_charge_ids": [c["id"] for c in ch]}
+
+
+@router.post("/channels/{cid}/structured")
+async def post_structured(cid: str, body: StructuredIn, member: dict = Depends(active_member)):
+    from chat import post_message, MsgIn, membership
+    await membership(member, cid)
+    entries = await _validate(member, body)
+    label = TYPES[body.type]["label"]
+    text = "\n".join([label] + [_line(body.type, e["horse_name"], e) for e in entries])
+    msg = await post_message(member, cid, MsgIn(text=text, client_id=body.client_id, kind="structured", analyse=False))
+    if msg.get("duplicate"):
+        return msg
+    source = {"message_id": msg["id"], "channel_id": cid, "author_id": member["user_id"], "at": msg["created_at"], "text": text, "structured": True}
+    rows = []
+    for i, e in enumerate(entries):
+        row = {"id": uid(), "message_id": msg["id"], "channel_id": cid, "sender_id": member["user_id"], "sender_name": member.get("name"),
+               "reported_at": msg["created_at"], "type": body.type, "type_label": label, "horse_id": e["horse_id"], "horse_name": e["horse_name"],
+               "values": e["values"], "record": None, "status": "saved"}
+        try:
+            row["record"] = await _record(member, body.type, e, i, source)
+        except HTTPException as ex:
+            row["status"], row["error"] = "record_failed", str(ex.detail)
+            log.error("structured entry %s not recorded: %s", row["id"], ex.detail)
+        await db.structured_entries.insert_one(row)
+        rows.append(clean(row))
+    st = {"type": body.type, "label": label, "entries": [{k: r[k] for k in ("id", "horse_id", "horse_name", "values", "status")} for r in rows]}
+    await db.messages.update_one({"id": msg["id"]}, {"$set": {"structured": st}})
+    return {**msg, "structured": st}
+
+
+@router.get("/messages/{mid}/structured")
+async def get_structured(mid: str, member: dict = Depends(active_member)):
+    from chat import membership
+    m = await db.messages.find_one({"id": mid}, {"_id": 0, "channel_id": 1})
+    if not m:
+        raise HTTPException(404, "Not found")
+    await membership(member, m["channel_id"])
+    return await find_all("structured_entries", {"message_id": mid})

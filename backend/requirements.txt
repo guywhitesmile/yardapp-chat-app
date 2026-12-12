@@ -36,6 +36,7 @@ google-auth-httplib2==0.4.4
 google-genai==3.6.1
 google-generativeai==0.8.6
 googleapis-common-protos==1.75.0
+greenlet==3.5.6
 grpcio==1.86.0
 grpcio-status==1.71.2
 h11==0.16.0
@@ -79,6 +80,7 @@ pathspec==1.1.1
 pillow==13.0.0
 pillow_heif==1.9.0
 platformdirs==4.14.9
+playwright==1.65.3
 pluggy==1.7.0
 propcache==0.5.4
 proto-plus==1.28.2
