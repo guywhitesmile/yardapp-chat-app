@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, X, Search, Pencil } from "lucide-react";
+import { Plus, X, Search, Pencil, CalendarDays } from "lucide-react";
+import { format, parseISO } from "date-fns";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Calendar } from "@/components/ui/calendar";
 
 export const STYPES = [
   { key: "peptizole", label: "Peptizole", fields: "dates" },
@@ -28,7 +31,7 @@ export const entryLine = (t, e) => (e.note ? `${baseLine(t, e)} — ${e.note}` :
 
 export function StructuredBar({ onOpen, open }) {
   return (
-    <button onClick={onOpen} className="w-full flex items-center gap-1.5 px-4 py-1.5 text-[14px] font-medium bg-white border-b border-black/5 active:bg-[#eef4fe]"
+    <button onClick={onOpen} className="shrink-0 w-full flex items-center gap-1.5 px-4 py-1.5 text-[14px] font-medium bg-white border-b border-black/5 active:bg-[#eef4fe]"
       style={{ color: BLUE }} data-testid="structured-bar" aria-expanded={open}>
       <Plus className="h-4 w-4" strokeWidth={2.5} />Add instruction or horse data
     </button>
@@ -113,8 +116,29 @@ function EntryList({ t, s, set, onEdit }) {
 
 const fieldCls = "h-9 rounded-lg border border-[#d1d7db] px-2 text-[15px] bg-white focus:outline-none focus:border-[#1a73e8] w-full";
 
+function DateField({ label, value, onChange, min, strong, testid }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="min-w-0">
+      <span className={`block text-[12px] ${strong ? "font-bold text-[#b42318]" : "text-[#667781]"}`}>{label}</span>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button type="button" className={`${fieldCls} flex items-center justify-between text-left ${strong ? "border-[#b42318] border-2 font-semibold" : ""} ${value ? "text-[#111b21]" : "text-[#8696a0]"}`} data-testid={testid}>
+            <span className="truncate">{value ? format(parseISO(value), "dd/MM/yyyy") : "Pick date"}</span><CalendarDays className="h-4 w-4 shrink-0 text-[#667781]" />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="w-auto p-0 z-[80]" align="start" data-testid={`${testid}-calendar`}>
+          <Calendar mode="single" weekStartsOn={1} selected={value ? parseISO(value) : undefined} defaultMonth={value ? parseISO(value) : min ? parseISO(min) : undefined}
+            disabled={min ? { before: parseISO(min) } : undefined}
+            onSelect={(dt) => { if (dt) onChange(format(dt, "yyyy-MM-dd")); setOpen(false); }} />
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
 export function StructuredPanel({ s, set, horses }) {
-  const horseRef = useRef(), tempRef = useRef();
+  const horseRef = useRef(), tempRef = useRef(), noteRef = useRef();
   const t = tdef(s);
   const d = s.draft;
   const skip = useMemo(() => new Set(s.entries.map((e) => e.horse_id)), [s.entries]);
@@ -129,9 +153,8 @@ export function StructuredPanel({ s, set, horses }) {
   const pick = (h, hq) => {
     if (!h) return setD({ hq });
     const next = { ...s, draft: { ...d, horse: h, hq: "" } };
-    if (t.fields === "none" && !d.note.trim()) return add(next);  // one tap per horse; use the pencil to add a note
     set(next);
-    if (t.fields === "temperature") setTimeout(() => tempRef.current?.focus(), 30);
+    setTimeout(() => (t.fields === "temperature" ? tempRef : noteRef).current?.focus(), 30);
   };
   const edit = (i) => {
     const e = s.entries[i];
@@ -139,7 +162,7 @@ export function StructuredPanel({ s, set, horses }) {
       draft: { horse: { id: e.horse_id, name: e.horse_name }, hq: "", start: e.start_date || "", last: e.last_date || "", temp: e.temperature ?? "", note: e.note || "" } });
   };
   return (
-    <div className="relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm" data-testid="structured-panel">
+    <div className="shrink-0 relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm" data-testid="structured-panel">
       {!t ? <TypeSearch s={s} set={set} /> : (
         <div>
           <div className="flex items-center justify-between mb-1.5">
@@ -149,9 +172,9 @@ export function StructuredPanel({ s, set, horses }) {
           <EntryList t={t} s={s} set={set} onEdit={edit} />
           <HorsePicker horses={horses} draft={d} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} />
           {t.fields === "dates" && (
-            <div className="grid grid-cols-2 gap-2 mt-2">
-              <label className="text-[12px] text-[#667781]">Start date<input type="date" value={d.start} onChange={(e) => setD({ start: e.target.value, last: d.last && d.last < e.target.value ? "" : d.last })} className={fieldCls} data-testid="structured-start-date" /></label>
-              <label className="text-[12px] font-bold text-[#b42318]">Last date (final day)<input type="date" value={d.last} min={d.start || undefined} onChange={(e) => setD({ last: e.target.value })} className={`${fieldCls} border-[#b42318] border-2 font-semibold text-[#111b21]`} data-testid="structured-last-date" /></label>
+            <div className="grid grid-cols-2 gap-3 mt-2">
+              <DateField label="Start date" value={d.start} onChange={(v) => setD({ start: v, last: d.last && d.last < v ? "" : d.last })} testid="structured-start-date" />
+              <DateField label="Last date" strong value={d.last} min={d.start || undefined} onChange={(v) => setD({ last: v })} testid="structured-last-date" />
             </div>
           )}
           {t.fields === "temperature" && (
@@ -162,11 +185,9 @@ export function StructuredPanel({ s, set, horses }) {
               <span className="text-[15px] text-[#667781]">°C</span>
             </div>
           )}
-          <input value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "dates" ? "Note (optional)" : "Note (optional), e.g. left 2 scoops"} autoCapitalize="sentences"
+          <input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "dates" ? "Note (optional)" : "Note (optional), e.g. left 2 scoops"} autoCapitalize="sentences"
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className={`${fieldCls} mt-2`} data-testid="structured-note-input" />
-          {(t.fields !== "none" || d.horse) && (
-            <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>
-          )}
+          <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>
         </div>
       )}
     </div>

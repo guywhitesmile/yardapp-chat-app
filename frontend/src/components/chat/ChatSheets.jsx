@@ -5,8 +5,8 @@ import { toast } from "sonner";
 
 export function Sheet({ title, onClose, children, testid }) {
   return (
-    <div className="fixed inset-0 z-[70] bg-black/30 flex items-end sm:items-center justify-center ya-fade" onClick={onClose} data-testid={testid}>
-      <div className="bg-white w-full sm:max-w-[420px] rounded-t-[18px] sm:rounded-[18px] max-h-[80dvh] overflow-y-auto pb-[max(env(safe-area-inset-bottom),12px)]" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[70] bg-black/30 flex items-end sm:items-center justify-center ya-fade cursor-pointer" onClick={onClose} data-testid={testid}>
+      <div className="cursor-default bg-white w-full sm:max-w-[420px] rounded-t-[18px] sm:rounded-[18px] max-h-[80dvh] overflow-y-auto pb-[max(env(safe-area-inset-bottom),12px)]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between px-4 py-3 border-b border-black/[0.07]">
           <span className="text-[17px] font-semibold">{title}</span>
           <button onClick={onClose} aria-label="Close" data-testid={`${testid}-close`}><X className="h-5 w-5 text-[#54656f]" /></button>

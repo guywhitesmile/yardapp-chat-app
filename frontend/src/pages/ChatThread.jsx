@@ -8,7 +8,8 @@ import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
 import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked } from "@/components/StructuredInput";
 import { MessageMenu } from "@/components/chat/MessageMenu";
-import { DeleteSheet, ForwardSheet, InfoSheet } from "@/components/chat/ChatSheets";
+import { DeleteSheet, ForwardSheet, InfoSheet, Sheet } from "@/components/chat/ChatSheets";
+import { haptic } from "@/lib/haptic";
 import { Album, Lightbox, PhotoSendPreview } from "@/components/chat/Media";
 import { VoicePlayer, useHoldRecorder } from "@/components/chat/Voice";
 import { useMe, can } from "@/App";
@@ -141,13 +142,13 @@ function useGestures(onReply, onMenu, disabled) {
   return {
     dx,
     handlers: {
-      onTouchStart: (e) => { const t = e.touches[0]; g.current = { x: t.clientX, y: t.clientY, moved: false, timer: setTimeout(() => { g.current.long = true; navigator.vibrate?.(10); onMenu(); }, 450) }; },
+      onTouchStart: (e) => { const t = e.touches[0]; g.current = { x: t.clientX, y: t.clientY, moved: false, timer: setTimeout(() => { g.current.long = true; window.getSelection?.()?.removeAllRanges(); haptic(); onMenu(); }, 450) }; },
       onTouchMove: (e) => {
         const t = e.touches[0], ddx = t.clientX - g.current.x, ddy = t.clientY - g.current.y;
         if (Math.abs(ddx) > 8 || Math.abs(ddy) > 8) { g.current.moved = true; clear(); }
         if (ddx > 0 && Math.abs(ddx) > Math.abs(ddy)) setDx(Math.min(ddx, 80));
       },
-      onTouchEnd: () => { clear(); if (dx > 60) { navigator.vibrate?.(10); onReply(); } setDx(0); },
+      onTouchEnd: (e) => { clear(); if (g.current.long && e.cancelable) e.preventDefault(); if (dx > 60) { haptic(); onReply(); } setDx(0); },
       onContextMenu: (e) => { e.preventDefault(); onMenu(); },
     },
   };
@@ -160,7 +161,7 @@ function Bubble({ m, mine, first, last, group, reload, staff, me, names, onMenu,
     <div id={`msg-${m.id}`} className={`relative flex items-end gap-1.5 ${mine ? "justify-end pr-3 pl-12" : "justify-start pl-2 pr-10"} ${first ? "mt-2" : "mt-[3px]"} ${reactions.length ? "mb-3" : ""} ${flash ? "bg-[#25d366]/15 transition-colors" : ""}`} data-testid={`message-${m.id}`}>
       {dx > 10 && <span className="absolute left-3 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-white/80 flex items-center justify-center" style={{ opacity: dx / 70 }}><ChevronLeft className="h-4 w-4 rotate-180" /></span>}
       {group && !mine && (last ? <div className="h-8 w-8 rounded-full shrink-0 flex items-center justify-center text-[13px] font-semibold text-white" style={{ background: colourFor(m.author_name) }} data-testid="msg-avatar">{(m.author_name || "?")[0]}</div> : <div className="w-8 shrink-0" />)}
-      <div {...handlers} style={{ transform: dx ? `translateX(${dx}px)` : undefined, WebkitUserSelect: "none" }}
+      <div {...handlers} style={{ transform: dx ? `translateX(${dx}px)` : undefined, WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
         className={`group relative max-w-[88%] min-w-[84px] rounded-[18px] px-[11px] pt-[6px] pb-[7px] wa-bubble select-none sm:select-text ${mine ? "bg-[#d9fdd3]" : "bg-white"} ${last ? (mine ? "rounded-br-[4px]" : "rounded-bl-[4px]") : ""} ${m.pending ? "opacity-70" : ""}`}>
         {last && <Tail mine={mine} />}
         {!m.pending && <button onClick={() => onMenu(m)} className="absolute top-1 right-1 h-6 w-6 rounded-full bg-inherit text-[#8696a0] hidden sm:flex items-center justify-center opacity-0 group-hover:opacity-100" aria-label="Message options" data-testid={`msg-menu-${m.id}`}><ChevronDown className="h-4 w-4" /></button>}
@@ -177,7 +178,7 @@ function Header({ info, flag, onSearch }) {
   const nav = useNavigate();
   const names = [...new Set((info?.members || []).map((x) => x.name).filter(Boolean))].join(", ");
   return (
-    <header className="sticky top-0 z-30 bg-[#f4f2ee] px-3 pb-2 pt-[max(env(safe-area-inset-top),8px)] flex items-center gap-2.5">
+    <header className="shrink-0 z-30 bg-[#f4f2ee] px-3 pb-2 pt-[max(env(safe-area-inset-top),8px)] flex items-center gap-2.5">
       <button onClick={() => (window.history.length > 1 ? nav(-1) : nav("/"))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-11 shrink-0 rounded-full bg-white border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.08)] flex items-center justify-center"><ChevronLeft className="h-6 w-6" strokeWidth={2.2} /></button>
       {info?.photo ? <img src={info.photo} alt="" className="h-10 w-10 rounded-full object-cover shrink-0" /> : <div className="h-10 w-10 rounded-full bg-[#dfe5e7] shrink-0 flex items-center justify-center font-semibold text-[#54656f]">{(info?.name || "?")[0]}</div>}
       <div className="flex-1 min-w-0">
@@ -200,7 +201,7 @@ function SearchBar({ cid, onPick, onClose }) {
   const [res, setRes] = useState([]);
   useEffect(() => { const t = setTimeout(() => { if (q.trim().length > 1) api.get(`/channels/${cid}/search`, { params: { q } }).then((r) => setRes(r.data)).catch(() => {}); else setRes([]); }, 250); return () => clearTimeout(t); }, [q, cid]);
   return (
-    <div className="bg-[#f4f2ee] px-3 pb-2 relative z-20" data-testid="chat-search">
+    <div className="shrink-0 bg-[#f4f2ee] px-3 pb-2 relative z-20" data-testid="chat-search">
       <div className="flex items-center gap-2"><div className="flex-1 h-9 rounded-[10px] bg-white flex items-center gap-2 px-3"><Search className="h-4 w-4 text-[#667781]" />
         <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="flex-1 bg-transparent text-[16px] focus:outline-none" data-testid="chat-search-input" /></div>
         <button onClick={onClose} className="text-[16px] text-[#027eb5]" data-testid="chat-search-cancel">Cancel</button></div>
@@ -212,12 +213,18 @@ function SearchBar({ cid, onPick, onClose }) {
   );
 }
 
-function PinnedBar({ pins, onJump }) {
+function PinnedBar({ pins, onJump, onHold }) {
   const [i, setI] = useState(0);
+  const t = useRef({});
   if (!pins?.length) return null;
   const p = pins[i % pins.length];
+  const hold = () => { t.current.long = true; haptic(); onHold(p); };
   return (
-    <button onClick={() => { onJump(p.id); setI(i + 1); }} className="w-full flex items-center gap-2 px-4 py-1.5 bg-white border-b border-black/5 text-left" data-testid="pinned-bar">
+    <button onClick={() => { if (t.current.long) { t.current.long = false; return; } onJump(p.id); setI(i + 1); }} onContextMenu={(e) => { e.preventDefault(); hold(); }}
+      onTouchStart={() => { t.current = { timer: setTimeout(hold, 450) }; }} onTouchMove={() => clearTimeout(t.current.timer)}
+      onTouchEnd={(e) => { clearTimeout(t.current.timer); if (t.current.long && e.cancelable) e.preventDefault(); }}
+      style={{ WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
+      className="shrink-0 w-full flex items-center gap-2 px-4 py-1.5 bg-white border-b border-black/5 text-left select-none" data-testid="pinned-bar">
       <Pin className="h-4 w-4 text-[#667781] shrink-0 rotate-45" /><span className="min-w-0 flex-1"><span className="block text-[12px] text-[#027eb5]">Pinned{pins.length > 1 ? ` ${(i % pins.length) + 1}/${pins.length}` : ""}</span>
         <span className="block text-[14px] truncate">{p.text || `[${p.kind}]`}</span></span>
     </button>
@@ -244,6 +251,7 @@ function useKeyboardViewport() {
     const f = () => {
       full = Math.max(full, document.documentElement.clientHeight);
       const open = full - vv.height > 120;  // keyboard (and its accessory bar) is covering the bottom of the screen
+      if (!open && (window.scrollY || vv.offsetTop)) window.scrollTo(0, 0);  // iOS leaves the page pushed up after the keyboard closes
       setKb(open ? { height: vv.height, top: vv.offsetTop } : null);
     };
     const later = () => [60, 300, 650].forEach((t) => setTimeout(f, t));
@@ -392,14 +400,14 @@ export function ChatThreadInner() {
   const canSend = sEntries.length > 0 || !!text.trim();
   const newBelow = !atBottom;
   return (
-    <div className="wa-thread relative max-w-[760px] mx-auto h-[100dvh] flex flex-col wa-wallpaper" data-testid="chat-thread"
-      style={kb ? { position: "fixed", top: kb.top, left: 0, right: 0, height: kb.height } : undefined}>
+    <div className="wa-thread fixed inset-x-0 top-0 max-w-[760px] mx-auto h-[100dvh] flex flex-col overflow-hidden wa-wallpaper" data-testid="chat-thread"
+      style={kb ? { top: kb.top, height: kb.height } : undefined}>
       <Header info={info.data} flag={flag} onSearch={() => setSearching(true)} />
       {searching && <SearchBar cid={id} onPick={jumpTo} onClose={() => setSearching(false)} />}
-      <PinnedBar pins={info.data?.pinned} onJump={jumpTo} />
+      <PinnedBar pins={info.data?.pinned} onJump={jumpTo} onHold={(p) => setSheet({ type: "pin", m: p })} />
       {isGroup && <StructuredBar open={st.open} onOpen={() => setSt(st.open ? emptyStructured() : { ...emptyStructured(), open: true })} />}
       {st.open && <StructuredPanel s={st} set={setSt} horses={horses} />}
-      <div ref={listRef} onScroll={onScroll} className="flex-1 py-2 overflow-y-auto relative" data-testid="thread-messages">
+      <div ref={listRef} onScroll={onScroll} className="flex-1 min-h-0 py-2 overflow-y-auto relative" data-testid="thread-messages">
         {msgs.loading && !msgs.data ? <Spinner /> : all.map((m, i) => {
           const prev = all[i - 1], next = all[i + 1];
           const newDay = !prev || dayKey(prev.created_at) !== dayKey(m.created_at);
@@ -419,7 +427,7 @@ export function ChatThreadInner() {
       </div>
       {newBelow && <button onClick={() => { setAtBottom(true); endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }}
         className="absolute right-3 bottom-[84px] z-20 h-10 w-10 rounded-full bg-white wa-bubble flex items-center justify-center" style={kb ? { bottom: 64 } : undefined} aria-label="Jump to latest" data-testid="jump-latest"><ChevronDown className="h-6 w-6 text-[#54656f]" /></button>}
-      <div className={`bg-[#f6f6f6] px-2 pt-2 ${kb ? "pb-1.5" : "pb-[max(env(safe-area-inset-bottom),8px)]"}`} data-testid="composer-bar">
+      <div className={`shrink-0 bg-[#f6f6f6] px-2 pt-2 ${kb ? "pb-1.5" : "pb-[max(env(safe-area-inset-bottom),8px)]"}`} data-testid="composer-bar">
         {mentionQ !== undefined && members.length > 0 && <MentionPicker members={members} q={mentionQ.toLowerCase()} onPick={pickMention} />}
         {(reply || editing) && <div className="mx-1 mb-1.5 rounded-[10px] bg-white border-l-4 px-2.5 py-1.5 flex justify-between gap-2 text-[13px]" style={{ borderColor: editing ? "#25d366" : colourFor(reply.author_name) }} data-testid={editing ? "composer-editing" : "composer-reply"}>
           <span className="min-w-0">{editing ? <span className="font-semibold block text-[#1f8a5a] flex items-center gap-1"><Pencil className="h-3.5 w-3.5" />Editing message</span>
@@ -466,6 +474,14 @@ export function ChatThreadInner() {
       {sheet?.type === "delete" && <DeleteSheet m={sheet.m} canEveryone={canDeleteAll(sheet.m)} onDone={reloadAll} onClose={() => setSheet(null)} />}
       {sheet?.type === "forward" && <ForwardSheet m={sheet.m} currentId={id} onClose={() => { setSheet(null); msgs.reload(); }} />}
       {sheet?.type === "info" && <InfoSheet m={sheet.m} onClose={() => setSheet(null)} />}
+      {sheet?.type === "pin" && (
+        <Sheet title="Pinned message" onClose={() => setSheet(null)} testid="pinned-sheet">
+          <p className="px-4 pt-3 text-[15px] text-[#54656f] line-clamp-2">{sheet.m.text || `[${sheet.m.kind}]`}</p>
+          <button onClick={() => { const mid = sheet.m.id; setSheet(null); jumpTo(mid); }} className="w-full text-left px-4 py-3.5 text-[17px] border-b border-black/[0.07]" data-testid="pinned-sheet-goto">Go to message</button>
+          <button onClick={async () => { const mid = sheet.m.id; setSheet(null); try { await api.post(`/messages/${mid}/pin`); info.reload(); toast.success("Unpinned"); } catch (e) { toast.error(errMsg(e)); } }}
+            className="w-full text-left px-4 py-3.5 text-[17px] text-[#e5484d]" data-testid="pinned-sheet-unpin">Unpin</button>
+        </Sheet>
+      )}
       {photos.length > 0 && <PhotoSendPreview files={photos} setFiles={setPhotos} onSend={sendPhotos} busy={busy} />}
       {viewer && <Lightbox images={viewer.imgs} index={viewer.idx} caption={viewer.cap} onClose={() => setViewer(null)} />}
     </div>
