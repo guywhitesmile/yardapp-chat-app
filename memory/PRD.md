@@ -422,3 +422,8 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - Menu: tapping away closes it, with only the long-press release ignored.
   - Structured edit: the pencil keeps the current draft and the entry's original position; Change asks for confirmation.
   - **RULE (global safe area):** --sat = env(safe-area-inset-top); #root has padding-top --sat; body::before is an opaque strip (z-45, colour var(--ya-status)). Sticky headers use top-[var(--sat)]; fixed full-screen pages use top var(--sat). New pages must NOT add their own env() top padding. Chat overlays are portalled to body.
+- **2026-12-12 haze fix v2:** the iOS 26+ status-bar blur is WebKit's "scroll pocket". It only disappears when a REAL fixed element (no pseudo-elements) is at top:0: at least 90% of the width, more than 10px tall and opaque (see github.com/rexdotsh/ios-pwa-top-blur).
+  - With status-bar-style=default the inset is 0 on device, so the old strip was 0px tall.
+  - Fix: `<div id="ya-top-edge">` in index.html, and --sat = env(safe-area-inset-top) + 12px.
+  - The checker confirms a candidate on all pages. Do NOT use black-translucent.
+  - Haptic now fires on finger lift: iOS needs a user activation, so a click at the moment the menu appears is not possible in a web app.

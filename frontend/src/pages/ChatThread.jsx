@@ -143,13 +143,13 @@ function useGestures(onReply, onMenu, disabled) {
   return {
     dx,
     handlers: {
-      onTouchStart: (e) => { const t = e.touches[0]; g.current = { x: t.clientX, y: t.clientY, moved: false, timer: setTimeout(() => { g.current.long = true; window.getSelection?.()?.removeAllRanges(); haptic(); onMenu(); }, 450) }; },
+      onTouchStart: (e) => { const t = e.touches[0]; g.current = { x: t.clientX, y: t.clientY, moved: false, timer: setTimeout(() => { g.current.long = true; window.getSelection?.()?.removeAllRanges(); onMenu(); }, 450) }; },
       onTouchMove: (e) => {
         const t = e.touches[0], ddx = t.clientX - g.current.x, ddy = t.clientY - g.current.y;
         if (Math.abs(ddx) > 8 || Math.abs(ddy) > 8) { g.current.moved = true; clear(); }
         if (ddx > 0 && Math.abs(ddx) > Math.abs(ddy)) setDx(Math.min(ddx, 80));
       },
-      onTouchEnd: (e) => { clear(); if (g.current.long) { noteLongPressEnd(); if (e.cancelable) e.preventDefault(); } if (dx > 60) { haptic(); onReply(); } setDx(0); },
+      onTouchEnd: (e) => { clear(); if (g.current.long) { noteLongPressEnd(); haptic(); if (e.cancelable) e.preventDefault(); } if (dx > 60) { haptic(); onReply(); } setDx(0); },
       onContextMenu: (e) => { e.preventDefault(); if (!g.current.long) onMenu(); },
     },
   };
@@ -179,7 +179,7 @@ function Header({ info, flag, onSearch }) {
   const nav = useNavigate();
   const names = [...new Set((info?.members || []).map((x) => x.name).filter(Boolean))].join(", ");
   return (
-    <header className="shrink-0 z-30 bg-[#f4f2ee] px-3 pb-2 pt-2 flex items-center gap-2.5">
+    <header className="shrink-0 z-30 bg-[#f4f2ee] px-3 pb-2 pt-0 flex items-center gap-2.5">
       <button onClick={() => (window.history.length > 1 ? nav(-1) : nav("/"))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-11 shrink-0 rounded-full bg-white border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.08)] flex items-center justify-center"><ChevronLeft className="h-6 w-6" strokeWidth={2.2} /></button>
       {info?.photo ? <img src={info.photo} alt="" className="h-10 w-10 rounded-full object-cover shrink-0" /> : <div className="h-10 w-10 rounded-full bg-[#dfe5e7] shrink-0 flex items-center justify-center font-semibold text-[#54656f]">{(info?.name || "?")[0]}</div>}
       <div className="flex-1 min-w-0">
@@ -219,11 +219,11 @@ function PinnedBar({ pins, onJump, onHold }) {
   const t = useRef({});
   if (!pins?.length) return null;
   const p = pins[i % pins.length];
-  const hold = () => { t.current.long = true; haptic(); onHold(p); };
+  const hold = () => { t.current.long = true; onHold(p); };
   return (
     <button onClick={() => { if (t.current.long) { t.current.long = false; return; } onJump(p.id); setI(i + 1); }} onContextMenu={(e) => { e.preventDefault(); if (!t.current.long) onHold(p); }}
       onTouchStart={() => { t.current = { timer: setTimeout(hold, 450) }; }} onTouchMove={() => clearTimeout(t.current.timer)}
-      onTouchEnd={(e) => { clearTimeout(t.current.timer); if (t.current.long && e.cancelable) e.preventDefault(); }}
+      onTouchEnd={(e) => { clearTimeout(t.current.timer); if (t.current.long) { haptic(); if (e.cancelable) e.preventDefault(); } }}
       style={{ WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
       className="shrink-0 w-full flex items-center gap-2 px-4 py-1.5 bg-white border-b border-black/5 text-left select-none" data-testid="pinned-bar">
       <Pin className="h-4 w-4 text-[#667781] shrink-0 rotate-45" /><span className="min-w-0 flex-1"><span className="block text-[12px] text-[#027eb5]">Pinned{pins.length > 1 ? ` ${(i % pins.length) + 1}/${pins.length}` : ""}</span>
