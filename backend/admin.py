@@ -133,6 +133,8 @@ async def audit_log(entity: str = "", admin: dict = Depends(require_perm("system
 async def demo_reset(body: dict, admin: dict = Depends(require_perm("system.admin"))):
     if body.get("confirm") != "RESET DEMO DATA":
         raise HTTPException(400, "Type RESET DEMO DATA to confirm")
+    if await db.horses.find_one({"hri_id": {"$exists": True}}, {"_id": 1}):
+        raise HTTPException(409, "Real HRI horses are in this database, so the demo reset is disabled")
     from seed import seed
     await seed(reset=True)
     await audit(admin["user_id"], "demo.reset", "system", "-")

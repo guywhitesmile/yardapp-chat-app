@@ -7,7 +7,7 @@ import { api, errMsg, useFetch, outbox, newId, openAttachment, fmtDT } from "@/l
 import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
 import { useRecorder } from "@/components/AskPanel";
-import { StructuredBar, StructuredPanel, emptyStructured, allEntries } from "@/components/StructuredInput";
+import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked } from "@/components/StructuredInput";
 import { useMe, can } from "@/App";
 
 const NAME_COLOURS = ["#1f7aec", "#2e8b57", "#c2185b", "#e65100", "#6a1b9a", "#00838f", "#b7472a", "#558b2f"];
@@ -83,7 +83,7 @@ const Tail = ({ mine }) => (
 function Bubble({ m, mine, first, last, group, reload, onReply, staff, me }) {
   const [open, setOpen] = useState(false);
   const reactions = Object.entries(m.reactions || {}).filter(([, u]) => u.length);
-  const tap = (e) => { if (!m.pending && !e.target.closest("button,a,audio,video,img,textarea,input")) setOpen(true); };
+  const tap = (e) => { if (!m.pending && e.currentTarget.contains(e.target) && !e.target.closest("button,a,audio,video,img,textarea,input,[role=menuitem]")) setOpen(true); };
   return (
     <div className={`flex items-end gap-1.5 ${mine ? "justify-end pr-3 pl-12" : "justify-start pl-2 pr-10"} ${first ? "mt-2" : "mt-[3px]"} ${reactions.length ? "mb-3" : ""} ya-fade`} data-testid={`message-${m.id}`}>
       {group && !mine && (last ? <div className="h-8 w-8 rounded-full shrink-0 flex items-center justify-center text-[13px] font-semibold text-white" style={{ background: colourFor(m.author_name) }} data-testid="msg-avatar">{(m.author_name || "?")[0]}</div> : <div className="w-8 shrink-0" />)}
@@ -118,7 +118,7 @@ function Header({ info, flag }) {
   const names = (info?.members || []).map((x) => x.name).filter(Boolean).join(", ");
   return (
     <header className="sticky top-0 z-30 bg-[#f6f5f3]/90 backdrop-blur-xl px-3 py-2 flex items-center gap-2.5">
-      <button onClick={() => nav(-1)} aria-label="Back" data-testid="page-back-btn" className="h-11 w-11 shrink-0 rounded-full bg-white/80 border border-black/10 shadow-sm flex items-center justify-center"><ChevronLeft className="h-6 w-6" /></button>
+      <button onClick={() => (window.history.length > 1 ? nav(-1) : nav("/"))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-11 shrink-0 rounded-full bg-white/80 border border-black/10 shadow-sm flex items-center justify-center"><ChevronLeft className="h-6 w-6" /></button>
       {info?.photo ? <img src={info.photo} alt="" className="h-10 w-10 rounded-full object-cover shrink-0" /> : <div className="h-10 w-10 rounded-full bg-[#dfe5e7] shrink-0 flex items-center justify-center font-semibold text-[#54656f]">{(info?.name || "?")[0]}</div>}
       <div className="flex-1 min-w-0">
         <h1 className="text-[17px] font-semibold leading-5 truncate" data-testid="page-title">{info?.name || "…"}</h1>
@@ -156,6 +156,7 @@ export default function ChatThread() {
   const sEntries = st.open && st.type ? allEntries(st) : [];
   const send = async () => {
     if (sEntries.length) {
+      if (draftBlocked(st)) { toast.warning(`Finish ${st.draft.horse.name}'s details, or remove that horse, before sending`); return; }
       setBusy(true);
       try {
         const r = await api.post(`/channels/${id}/structured`, { client_id: newId(), type: st.type, entries: sEntries.map(({ horse_name, ...e }) => e) });

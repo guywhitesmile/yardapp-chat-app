@@ -21,6 +21,7 @@ export function draftValid(s) {
 const toEntry = (d) => ({ horse_id: d.horse.id, horse_name: d.horse.name, start_date: d.start || undefined, last_date: d.last || undefined,
   temperature: d.temp ? parseFloat(String(d.temp).replace(",", ".")) : undefined });
 export const allEntries = (s) => [...s.entries, ...(draftValid(s) ? [toEntry(s.draft)] : [])];
+export const draftBlocked = (s) => !!s.draft.horse && !draftValid(s);
 const dm = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
 export const entryLine = (t, e) => t.fields === "dates" ? `${e.horse_name} — ${dm(e.start_date)} to ${dm(e.last_date)}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
 
@@ -137,7 +138,7 @@ export function StructuredPanel({ s, set, horses }) {
       draft: { horse: { id: e.horse_id, name: e.horse_name }, hq: "", start: e.start_date || "", last: e.last_date || "", temp: e.temperature ?? "" } });
   };
   return (
-    <div className="bg-white border-b border-black/5 px-3 py-2 shadow-sm ya-fade" data-testid="structured-panel">
+    <div className="relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm" data-testid="structured-panel">
       {!t ? <TypeSearch s={s} set={set} /> : (
         <div>
           <div className="flex items-center justify-between mb-1.5">

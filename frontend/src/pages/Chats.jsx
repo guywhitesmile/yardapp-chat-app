@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { MoreHorizontal, Camera, Plus, Search, Archive, ShieldCheck, Pin, Star, Users, X } from "lucide-react";
+import { Plus, Search, Archive, ShieldCheck, Pin, Star, Users, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { api, useFetch, fmtTime, errMsg } from "@/lib/api";
-import { Logo, Spinner, ErrorNote, Btn, inputCls } from "@/components/Shell";
+import { Spinner, ErrorNote, Btn, inputCls } from "@/components/Shell";
 import AskPanel from "@/components/AskPanel";
+
+const BRAND_LOGO = "https://customer-assets-4nw71qhi.emergentagent.net/job_yardapp-stage--0wdaf3x7/artifacts/ac4cbc229ca7855a_Henry-de-Bromhead-logo.png";
 
 const Avatar = ({ c }) => c.photo ? (
   <img src={c.photo} alt="" className="h-[52px] w-[52px] rounded-full object-cover shrink-0" />
@@ -102,25 +104,18 @@ export default function Chats() {
   };
   const chips = [["all", "All"], ["unread", `Unread${unreadTotal ? " " + unreadTotal : ""}`], ["favorites", "Favorites"], ["groups", "Groups"]];
   return (
-    <div className="max-w-[560px] mx-auto pb-safe" data-testid="chats-page">
-      <div className="px-4 pt-[max(env(safe-area-inset-top),14px)] flex items-center justify-between">
-        <DropdownMenu>
-          <DropdownMenuTrigger aria-label="More" data-testid="chats-more-btn" className="h-11 w-11 rounded-full border border-[#e5e7eb] flex items-center justify-center hover:bg-[#f7f7f8]"><MoreHorizontal className="h-5 w-5" /></DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuItem onClick={() => setNewOpen(true)}>New group / message</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => setShowArchived(true)}>Archived chats</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => api.post("/notifications/read-all").then(reload)} data-testid="chats-mark-read-item">Mark notifications read</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => nav("/you")}>Modules & settings</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Logo small />
-        <div className="flex gap-2">
-          <button aria-label="Camera — photo of list or whiteboard" data-testid="chats-camera-btn" onClick={() => { const w = chans.find((c) => c.name === "Work"); if (w) nav(`/chat/${w.id}?camera=1`); }}
-            className="h-11 w-11 rounded-full border border-[#e5e7eb] flex items-center justify-center hover:bg-[#f7f7f8]"><Camera className="h-5 w-5" /></button>
-          <button aria-label="New chat" data-testid="chats-new-btn" onClick={() => setNewOpen(true)} className="h-11 w-11 rounded-full bg-[#1f8a44] text-white flex items-center justify-center hover:bg-[#187238]"><Plus className="h-6 w-6" /></button>
-        </div>
+    <>
+    <header className="bg-[#20173F] text-white pt-[env(safe-area-inset-top)]" data-testid="brand-bar">
+      <div className="max-w-[680px] mx-auto flex items-center gap-3 px-5 py-[15px] min-h-[74px]">
+        <img src={BRAND_LOGO} alt="" className="h-10 w-auto" data-testid="brand-logo" />
+        <strong className="text-[19px] font-bold tracking-[-0.4px]" style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Arial, sans-serif" }}>Henry de Bromhead Racing</strong>
       </div>
-      <h1 className="px-4 mt-4 text-4xl sm:text-5xl font-extrabold tracking-tight" data-testid="chats-heading">{showArchived ? "Archived" : "Chats"}</h1>
+    </header>
+    <div className="max-w-[560px] mx-auto pb-safe" data-testid="chats-page">
+      <div className="px-4 mt-4 flex items-center justify-between">
+        <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight" data-testid="chats-heading">{showArchived ? "Archived" : "Chats"}</h1>
+        <button aria-label="New chat" data-testid="chats-new-btn" onClick={() => setNewOpen(true)} className="h-11 w-11 rounded-full bg-[#1f8a44] text-white flex items-center justify-center hover:bg-[#187238]"><Plus className="h-6 w-6" /></button>
+      </div>
       <div className="px-4 mt-4">
         <div className="relative">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[#6b7280]" />
@@ -151,5 +146,6 @@ export default function Chats() {
       )}
       <NewChat open={newOpen} onClose={() => setNewOpen(false)} />
     </div>
+    </>
   );
 }

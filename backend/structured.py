@@ -61,6 +61,8 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
     horses = {h["id"]: h for h in await find_all("horses", {"id": {"$in": ids}}, proj={"_id": 0, "id": 1, "name": 1, "status": 1})}
     allowed = await allowed_horse_ids(member)
     out = []
+    if len(set(ids)) != len(ids):
+        raise HTTPException(422, "A horse is in the list twice; remove the repeat")
     for e in body.entries:
         h = horses.get(e.horse_id)
         if not h or (allowed is not None and h["id"] not in allowed):

@@ -318,3 +318,44 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - AI interpretation varies between runs;
   - actual 03:15 scheduled backup still not observed.
 
+## 2026-12-12: Structured messaging prototype, WhatsApp-style threads, HRI horse sync, brand bar
+- **User request:**
+  - "WhatsApp for racing yards": a structured horse-data bar in group chats, with 4 types only (Peptizole, Antepsin, Left their oats behind, Temperatures);
+  - compact list bubbles; structured data saved at source with no AI re-interpretation;
+  - every chat thread to look almost identical to WhatsApp;
+  - pull every horse in care (not only racing-active horses) from HRI using the user's read-only HRI package;
+  - a Henry de Bromhead brand bar across the top of the home screen, with the ••• and camera circles removed and + inline with "Chats".
+- **Backend `structured.py`:** POST `/api/channels/{cid}/structured`, GET `/api/messages/{mid}/structured`.
+  - Messages are posted with `kind=structured` and `analyse=False`, so no AI jobs and no duplicates.
+  - Every entry is stored in `structured_entries` (horse id and name, type, values, reported_at, sender, channel, message id, record ref).
+  - Records:
+    - temperatures → `measurements` (numeric, °C);
+    - oats → `observations`;
+    - Peptizole/Antepsin → a DRAFT `treatment_instructions` (exact start/end dates; never an administration) plus a `potential` MED charge candidate for Accounts.
+  - Horses must exist in the register (a typed name never creates a horse); repeated horses, bad dates and temperatures outside 30–45 are rejected.
+- **Frontend:**
+  - `components/StructuredInput.jsx`: bar, type search, horse autocomplete, date and decimal fields, list with edit and remove; the existing Send button is reused.
+  - `pages/ChatThread.jsx`: rewritten in WhatsApp style (wallpaper, bubbles with tails, ~Name colours, reply quotes, avatars, day pills, blue ticks, bubble menu).
+  - `pages/Chats.jsx`: brand bar (#20173F, logo, 19px bold) above the Chats heading.
+- **HRI (read-only):**
+  - `hri_client.py`, `hri_matching.py`, `hri_sync.py` and `hri_dry_run.py` are exactly as supplied.
+  - `hri_routes.py`:
+    - endpoints: `/api/admin/hri`, `/api/admin/hri/settings`, `/api/admin/hri/sync`, `/api/cron/hri-sync`;
+    - runs in the main environment only and publishes every horse in care into `horses` (`hri_id`, `hri.*`); exact unique-name linking to existing records;
+    - HRI-linked horses no longer in care are marked departed (never deleted), and old snapshots are kept;
+    - failures notify admins in-app.
+  - Cron `hri-morning-sync` runs at 05:15 Europe/Dublin.
+  - Playwright 1.65.3 is installed; `CREDENTIALS_ENC_KEY` is added.
+  - Live automation is OFF (hri_authorised and auto_sync_enabled are false). The admin UI toggles are not built yet; the API exists.
+- **Tests:** iteration_11 (backend 16/17 and UI flows pass). Fixed afterwards: dropdown hidden under bubbles, message menu re-opening, repeated-horse rejection, an invalid draft dropped silently on Send, back-button fallback. Test messages cleaned with `scripts/cleanup_structured_tests.py`.
+- **2026-12-12 HRI go-live in preview (user-approved):**
+  - Dry run: 161 horses (148 Racing Active, 10 Racing Inactive, 3 Permanently Retired), 191 owners, 10 unmatched, 80 colour images.
+  - First manual sync succeeded: 161 added; none linked to test horses (`test_horse` flag).
+  - The 4 test horses are archived, reversibly (`archived_reason`).
+  - `hri_authorised` is on; `auto_sync_enabled` is off until the user ticks it in Admin → hri.
+  - Demo reset is blocked while HRI horses exist.
+- **Next:**
+  - the user enables daily auto-sync when ready;
+  - optional colours image endpoint.
+- **Note:** syncing real HRI horses brings real yard data into the preview; the user explicitly requested this.
+

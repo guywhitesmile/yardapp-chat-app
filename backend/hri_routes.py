@@ -48,11 +48,11 @@ async def publish_to_yardapp(horses: list, images: dict, run_id: str) -> dict:
     version = str(uuid.uuid4())
     await db.hri_horses.insert_many([dict(h, version=version) for h in horses])
     # YardApp horse register: every horse in care (all statuses), matched by HRI id, else a unique exact name match
-    existing = await find_all("horses", {}, proj={"_id": 0, "id": 1, "name": 1, "hri_id": 1}, limit=20000)
+    existing = await find_all("horses", {}, proj={"_id": 0, "id": 1, "name": 1, "hri_id": 1, "test_horse": 1}, limit=20000)
     by_hri = {x["hri_id"]: x for x in existing if x.get("hri_id")}
     by_name = {}
     for x in existing:
-        if not x.get("hri_id"):
+        if not x.get("hri_id") and not x.get("test_horse"):  # made-up test horses are never linked to real HRI horses
             by_name.setdefault(norm(x.get("name")), []).append(x)
     at, added, linked = now_iso(), 0, 0
     for h in horses:

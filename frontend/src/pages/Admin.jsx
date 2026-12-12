@@ -55,14 +55,34 @@ function Audit() {
   return (<Section title="Audit log (latest 300)"><div className="text-xs space-y-0.5 max-h-96 overflow-auto">{(data || []).map((a) => <p key={a.id}>{fmtDT(a.at)} · {a.actor.slice(0, 14)} · {a.action} · {a.entity} {a.entity_id.slice(0, 8)}</p>)}</div></Section>);
 }
 
+function Hri() {
+  const { data, reload } = useFetch("/admin/hri");
+  if (!data) return <Spinner />;
+  const s = data.settings || {};
+  const set = async (k, v) => { try { await api.post("/admin/hri/settings", { [k]: v }); reload(); } catch (e) { toast.error(errMsg(e)); } };
+  const sync = async () => { try { await api.post("/admin/hri/sync"); toast.success("HRI sync started (read-only)"); setTimeout(reload, 4000); } catch (e) { toast.error(errMsg(e)); } };
+  const Toggle = ({ k, label }) => (
+    <label className="flex items-center justify-between gap-3 py-1"><span>{label}</span>
+      <input type="checkbox" checked={!!s[k]} onChange={(e) => set(k, e.target.checked)} className="h-5 w-5 accent-[#0D4B1F]" data-testid={`hri-toggle-${k}`} /></label>
+  );
+  return (<Section title="HRI horses in care (read-only)" right={<Btn variant="ghost" onClick={reload}>Refresh</Btn>}><Card className="text-sm space-y-2" data-testid="hri-card">
+    <p>Login details: {data.credentials ? "saved securely" : "not set"} · Connection: {s.hri_connection || "never connected"} · Last success: {s.last_success_at ? fmtDT(s.last_success_at) : "never"}</p>
+    {s.last_status === "failed" && <p className="text-[#991b1b]" data-testid="hri-last-error">Last sync failed: {s.last_error}</p>}
+    <Toggle k="hri_authorised" label="HRI access authorised" />
+    <Toggle k="auto_sync_enabled" label="Daily automatic sync at 05:15 (Dublin)" />
+    <Btn onClick={sync} disabled={data.running || !s.hri_authorised} data-testid="hri-sync-now">{data.running ? "Sync running…" : "Sync with HRI now"}</Btn>
+    <div className="text-xs text-[#696774] space-y-0.5">{data.runs.map((r) => <p key={r.id}>{fmtDT(r.started_at)} · {r.trigger} · {r.status}{r.summary ? ` · ${r.summary.total} horses (${r.summary.active} racing active, ${r.summary.added_to_register} added, ${r.summary.marked_departed} departed)` : r.message ? ` · ${r.message}` : ""}</p>)}</div>
+  </Card></Section>);
+}
+
 export default function Admin() {
   const [tab, setTab] = useState("users");
   const [confirm, setConfirm] = useState("");
   return (
     <div className="max-w-[900px] mx-auto pb-safe" data-testid="admin-page">
       <PageHeader title="Administration" subtitle="Technical admin rights do not include owner rates or confidential incidents." />
-      <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{["users", "health", "config", "audit", "demo"].map((k) => <Btn key={k} variant={tab === k ? "primary" : "ghost"} onClick={() => setTab(k)} data-testid={`admin-tab-${k}`}>{k}</Btn>)}</div>
-      {tab === "users" && <Users />}{tab === "health" && <><Health /><Processing /></>}{tab === "config" && <Config />}{tab === "audit" && <Audit />}
+      <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{["users", "hri", "health", "config", "audit", "demo"].map((k) => <Btn key={k} variant={tab === k ? "primary" : "ghost"} onClick={() => setTab(k)} data-testid={`admin-tab-${k}`}>{k}</Btn>)}</div>
+      {tab === "users" && <Users />}{tab === "hri" && <Hri />}{tab === "health" && <><Health /><Processing /></>}{tab === "config" && <Config />}{tab === "audit" && <Audit />}
       {tab === "demo" && <Section title="Reset synthetic demo dataset"><Card className="space-y-2"><p className="text-sm">Deletes all operational demo records and recreates the fictional dataset. Your own account is kept.</p>
         <input className={inputCls} placeholder="Type RESET DEMO DATA" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="demo-reset-confirm" />
         <Btn variant="danger" disabled={confirm !== "RESET DEMO DATA"} onClick={async () => { try { await api.post("/admin/demo-reset", { confirm }); toast.success("Demo data reset"); } catch (e) { toast.error(errMsg(e)); } }} data-testid="demo-reset-btn">Reset</Btn></Card></Section>}
