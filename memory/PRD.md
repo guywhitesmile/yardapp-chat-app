@@ -360,6 +360,11 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - structured bubbles render from `message.structured` as aligned columns: a heading row (Peptizole/Antepsin with "Start date" and "Last date" headers); temperatures right-aligned; notes in small grey text under the horse;
   - the last date is bold dark red in both the bubble and the input panel ("Last date (final day)");
   - the dates note placeholder is just "Note (optional)";
+- **2026-12-12 iPhone home-screen app (PWA):**
+  - `manifest.json` name and short_name are "HdeB Racing", with theme and background #20173F;
+  - icons are `apple-touch-icon.png` (180), `icon-192.png` and `icon-512.png`: the original logo at 72% width on #20173F (not AI-redrawn);
+  - `index.html`: apple title "HdeB Racing", status bar black-translucent;
+  - safe-area top padding on PageHeader and the chat thread header.
   - Oats: one tap per horse, unless a note was typed first; then the horse waits for "+ Add horse to list".
 - **Next:**
   - optional colours image endpoint.

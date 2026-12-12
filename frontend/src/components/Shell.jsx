@@ -47,7 +47,7 @@ export function BottomNav({ features = {} }) {
 export function PageHeader({ title, back = true, right, subtitle }) {
   const nav = useNavigate();
   return (
-    <header className="no-print sticky top-0 z-30 bg-white/90 backdrop-blur-xl border-b border-[#f1f1f1] px-4 py-3 flex items-center gap-2">
+    <header className="no-print sticky top-0 z-30 bg-white/90 backdrop-blur-xl border-b border-[#f1f1f1] px-4 pb-3 pt-[max(env(safe-area-inset-top),12px)] flex items-center gap-2">
       {back && (
         <button onClick={() => nav(-1)} aria-label="Back" data-testid="page-back-btn" className="h-9 w-9 -ml-1 rounded-full flex items-center justify-center hover:bg-[#f1f3f4]">
           <ChevronLeft className="h-6 w-6" />

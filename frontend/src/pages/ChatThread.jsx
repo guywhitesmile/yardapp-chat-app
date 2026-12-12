@@ -139,7 +139,7 @@ function Header({ info, flag }) {
   const nav = useNavigate();
   const names = (info?.members || []).map((x) => x.name).filter(Boolean).join(", ");
   return (
-    <header className="sticky top-0 z-30 bg-[#f6f5f3]/90 backdrop-blur-xl px-3 py-2 flex items-center gap-2.5">
+    <header className="sticky top-0 z-30 bg-[#f6f5f3]/90 backdrop-blur-xl px-3 pb-2 pt-[max(env(safe-area-inset-top),8px)] flex items-center gap-2.5">
       <button onClick={() => (window.history.length > 1 ? nav(-1) : nav("/"))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-11 shrink-0 rounded-full bg-white/80 border border-black/10 shadow-sm flex items-center justify-center"><ChevronLeft className="h-6 w-6" /></button>
       {info?.photo ? <img src={info.photo} alt="" className="h-10 w-10 rounded-full object-cover shrink-0" /> : <div className="h-10 w-10 rounded-full bg-[#dfe5e7] shrink-0 flex items-center justify-center font-semibold text-[#54656f]">{(info?.name || "?")[0]}</div>}
       <div className="flex-1 min-w-0">
