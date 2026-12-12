@@ -372,6 +372,7 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - times always show HH:MM (iOS had shown "02 Dec at 15:20");
   - duplicate member names are removed from the subtitle;
   - structured bar is solid white.
+- **2026-12-12 iOS 26 top blur fix:** status-bar-style changed to `default` (black-translucent triggers the iOS 26 scroll-edge frosted blur, and Apple has deprecated it); PageHeader is solid white with no backdrop blur. Users must delete and re-add the home-screen icon for the change to apply.
   - Oats: one tap per horse, unless a note was typed first; then the horse waits for "+ Add horse to list".
 - **Next:**
   - optional colours image endpoint.
