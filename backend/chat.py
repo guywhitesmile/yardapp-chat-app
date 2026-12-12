@@ -201,7 +201,8 @@ async def post_message(member, cid, body: MsgIn, transcript: str | None = None):
     users = await find_all("users", {}, proj={"_id": 0, "user_id": 1, "name": 1})
     mentions = [u["user_id"] for u in users if u.get("name") and f"@{u['name'].split()[0].lower()}" in (body.text or "").lower()]
     # only files uploaded to THIS group can be attached (a file id from another group is ignored, never re-linked)
-    body.attachment_ids = [a["id"] for a in await find_all("attachments", {"id": {"$in": body.attachment_ids or []}, "channel_id": cid}, proj={"_id": 0, "id": 1})]
+    allowed = {a["id"] for a in await find_all("attachments", {"id": {"$in": body.attachment_ids or []}, "channel_id": cid}, proj={"_id": 0, "id": 1})}
+    body.attachment_ids = [a for a in dict.fromkeys(body.attachment_ids or []) if a in allowed]  # keeps the order the user picked
     msg = {"id": uid(), "channel_id": cid, "author_id": member["user_id"], "text": body.text, "kind": body.kind, "client_id": body.client_id,
            "reply_to": body.reply_to, "attachment_ids": body.attachment_ids, "mentions": mentions, "reactions": {}, "acks": [],
            "transcript": transcript, "transcript_edited": False, "created_at": now_iso(), "server_received_at": now_iso(), "yard_id": "knockeen"}

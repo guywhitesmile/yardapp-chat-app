@@ -1,0 +1,38 @@
+{
+  "summary": "Tested the WhatsApp-style message actions end to end. Backend: a new pytest file, tests/test_message_actions.py, has 22 tests and all 22 pass. It runs against the autotest DB copy and covers delete for me, delete for everyone (text, plus a structured temperatures message whose measurement and structured_entries are withdrawn, kept with withdrawn=true and hidden from GET /horses/{id}), a 403 for a non-author non-admin (staff_a), the 400s for deleted messages, edit (ok, empty, structured, photo, other user's message), star (per user), pin (max 3, newest first, deleted ones removed), forward (text, structured and photo; attachments copied; analyse false; no jobs; 400 for 0 or 6 targets), info, search (case-insensitive, excludes hidden and deleted), single reaction (replace and toggle), and link preview (example.com ok; 127.0.0.1, localhost and 169.254.169.254 refused). Frontend at 390x844 on the main DB: every flow in the request passes. That covers the long-press menu (reaction bar and actions), the ❤️ reaction, Star, Pin with the pinned bar jump and highlight, Reply with the quote, and tapping the quote to jump. It also covers Edit (prefilled, saved, 'Edited'), Delete for everyone ('This message was deleted') and Forward ('Forwarded' bubble). Info shows Read by / Not read yet; the @ mention picker inserts '@Aoife '. Search jumps to the result and highlights it, and jump-latest works. Photos: send preview (2 thumbnails, remove, add more, caption), 2-image album, and lightbox (2 of 2, save, close). The structured temperatures send and UI delete for everyone showed the toast '1 horse record withdrawn', and the DB measurement has withdrawn=true. Plain text send, the voice button, and on desktop the hover chevron, the '+' emoji picker and reaction replacement also work. One real bug: album and attachment order is not kept.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/channels/{cid}/messages (chat.post_message)", "issue": "attachment_ids get re-ordered. The line body.attachment_ids = [a['id'] for a in find_all('attachments', {'id': {'$in': ...}})] returns them in DB order, not the order the user picked. Reproduced: picked img1, img2; the message stored [img2, img1], so the album and lightbox order differ from the send preview. The fix is to filter the original list while keeping its order: allowed = {..ids..}; [a for a in body.attachment_ids if a in allowed]. forward() uses find_all $in for atts too, so it has the same order issue."},
+      {"endpoint": "PATCH /api/messages/{mid} -> link_preview", "issue": "If an edit removes the URL, the old link_preview stays, because link_preview() returns early without clearing it. It should unset link_preview when the new text has no URL."},
+      {"endpoint": "POST /api/messages/{mid}/forward", "issue": "membership() is checked inside the loop. If the 2nd target fails (404), the forward to the 1st target is already created, so a partial forward happens and an error is returned. All targets should be validated before any write."},
+      {"endpoint": "messages_ext._public_host / link_preview", "issue": "DNS-rebinding TOCTOU: the hostname is resolved once for the private-IP check, and httpx then resolves it again. Low risk, but the request could be pinned to the vetted IP."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Album (Media.jsx) / post order", "issue": "Album thumbnails show in the reverse of the picked order (caused by the backend re-ordering above).", "selector": "[data-testid=msg-album]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_message_actions.py", "/app/test_reports/pytest/message_actions.xml"],
+  "action_items": [
+    "Keep the client's attachment_ids order in post_message (and in forward), so the album order matches the send preview",
+    "Clear link_preview when an edited message no longer contains a URL",
+    "Forward: validate every target channel before creating any message",
+    "Clean up the main-DB test data listed in seed_data_creation, e.g. python3 /app/scripts/cleanup_structured_tests.py <ids>, plus the 2 attachments"
+  ],
+  "critical_code_review_comments": [
+    "chat.post_message attachment filter loses order (see above)",
+    "ChatThread.jsx is 460 lines and holds many sub-components (Bubble, Header, SearchBar, PinnedBar, MentionPicker); consider splitting it before it passes 700",
+    "UI plain-text and reply sends use analyse default true, so AI extraction runs; this is expected product behaviour but costs AI on every test send",
+    "GET /channels last_message ignores hidden_for, so a message deleted 'for me' can still show as the chat-list preview"
+  ],
+  "updated_files": ["/app/backend/tests/test_message_actions.py"],
+  "success_rate": {"backend": "100% (22/22)", "frontend": "100% of requested flows; 1 low-priority ordering bug"},
+  "seed_data_creation": "MAIN DB (Work channel d1c23e60-...), needs cleanup. Messages created via the API with analyse false: 03b07269-c9ee-441f-a549-5c4245ffafd6 (menu target: ❤️ then 👏 reaction, starred, PINNED), c9c9857c-14e1-45b8-b673-cac359f02324 (edited in the UI), e0ec0b2d-e636-4c75-b29a-438972f82d69 (deleted for everyone in the UI), b9b35d8e-4070-4d61-9c3c-256eed18e29f (search target). Messages created via the UI: 671604e2-0b15-42ec-9a90-4551e1570f40 (reply, analyse default), f65bbc5b-8e5e-4c6f-b6d9-0ba1dbdc8313 (forward of 03b07269), 610337ef-7c54-4740-8149-dc16a31d7bee (photo album, analyse false because the attachments were duplicates), fa27ccd4-b6e2-449a-a77a-27bbc04ebafe (structured temperatures, horse Adamas a657e7de-..., 37.6, then deleted for everyone, so its records are withdrawn), 5554bcb6-7e1f-4089-9054-d55d43d5ee5d (plain text, analyse default). Attachments: 9a0f2b7d-8dff-4aff-a845-253696b29a8d, 873c3910-b5b5-4875-96d4-d716c3a50b29. The autotest DB is cleaned by conftest.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_message_actions.py -n 0 (autotest DB via X-Yard-Env; staff_a is the non-admin). To open the message menu headless, dispatch a contextmenu MouseEvent on '[data-testid=message-<id>] .wa-bubble'. To avoid AI in the UI photo test, pre-upload the same bytes via /api/attachments first; the duplicate gives analyse false. Hold-to-record voice and swipe-to-reply were not tested (touch only); the iOS visualViewport keyboard padding was not tested."
+}

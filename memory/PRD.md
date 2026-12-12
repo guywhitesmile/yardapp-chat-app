@@ -378,3 +378,28 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - optional colours image endpoint.
 - **Note:** syncing real HRI horses brings real yard data into the preview; the user explicitly requested this.
 
+## 2026-12-12: WhatsApp parity (message actions, chat flow, photos and voice)
+- **User choices:**
+  - groups built: message menu and actions; chat flow; photos and voice notes (profiles and push notifications not yet chosen);
+  - delete for everyone withdraws the horse records;
+  - who can delete for everyone: the sender within 2 days, plus admins.
+- **Backend `messages_ext.py`:**
+  - endpoints:
+    - `/messages/{mid}/delete` (me → `hidden_for`; everyone → deleted, content blanked, original kept in `message_deletions`);
+    - `PATCH /messages/{mid}` (own text, 15 minutes, re-analyses after withdrawing old records);
+    - `/messages/{mid}/star` (per-user `starred_by`), `/messages/{mid}/pin` (`channel.pinned_message_ids`, max 3);
+    - `/messages/{mid}/forward` (1–5 chats; all targets validated first; attachments re-shared; analyse false);
+    - `/messages/{mid}/info`, `/channels/{cid}/search`;
+  - link previews: title, description and domain only; private, loopback and link-local IPs refused.
+  - `withdraw_records` sets `withdrawn=true` on records with that `source.message_id` (`evidence.message_id` for operations); `core.find_all` hides withdrawn records from WITHDRAWABLE collections everywhere.
+  - Reactions: one per person, any emoji.
+  - `messages()`: `unread_divider`, `starred`, `hidden_for` filter, `reply_preview.id`; the attachment order the user picked is kept.
+- **Frontend:**
+  - `components/chat/MessageMenu.jsx`: long-press, right-click or chevron opens it; reaction bar plus emoji picker plus actions.
+  - `ChatSheets.jsx`: delete, forward and info sheets.
+  - `Media.jsx`: album, lightbox, multi-photo send preview with caption.
+  - `Voice.jsx`: waveform player with speeds; hold-to-record with slide to cancel and slide up to lock.
+  - `ChatThread.jsx`: swipe to reply, @mention picker and highlighting, pinned bar, in-chat search with jump and highlight, unread divider, jump-to-latest, older-page loading, edit mode, deleted/edited/forwarded/starred labels, the keyboard gap fix (visualViewport).
+- **Tests:** iteration_12: backend 22/22 (`tests/test_message_actions.py`) and all UI flows pass. Minor findings fixed afterwards: attachment order, stale link preview after an edit, partial forward. Test data cleaned up.
+- **Not built yet:** profile photos and group info, typing/online indicators, iPhone push notifications, calls and Status.
+

@@ -8,6 +8,9 @@ async def m():
         out[c]=(await d[c].delete_many({f:{"$in":ids}})).deleted_count
     ops=[k for c in ("operations",) async for k in d[c].find({"evidence.message_id":{"$in":ids}},{"_id":0,"id":1})]
     out["operations"]=(await d.operations.delete_many({"id":{"$in":[o["id"] for o in ops]}})).deleted_count
+    out["attachments"]=(await d.attachments.delete_many({"message_id":{"$in":ids}})).deleted_count
+    out["message_deletions"]=(await d.message_deletions.delete_many({"message_id":{"$in":ids}})).deleted_count
+    await d.channels.update_many({}, {"$pull":{"pinned_message_ids":{"$in":ids}}})
     out["messages"]=(await d.messages.delete_many({"id":{"$in":ids}})).deleted_count
     print(out)
 asyncio.run(m())

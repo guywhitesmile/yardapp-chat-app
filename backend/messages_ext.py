@@ -142,10 +142,13 @@ async def forward(mid: str, body: ForwardIn, member: dict = Depends(active_membe
         raise HTTPException(400, "Deleted messages cannot be forwarded")
     if not 1 <= len(body.channel_ids) <= 5:
         raise HTTPException(400, "Forward to between 1 and 5 chats")
-    atts = await find_all("attachments", {"id": {"$in": m.get("attachment_ids") or []}})
-    out = []
-    for cid in dict.fromkeys(body.channel_ids):
+    atts = {a["id"]: a for a in await find_all("attachments", {"id": {"$in": m.get("attachment_ids") or []}})}
+    atts = [atts[i] for i in m.get("attachment_ids") or [] if i in atts]
+    targets = list(dict.fromkeys(body.channel_ids))
+    for cid in targets:  # every target is checked before anything is written
         await membership(member, cid)
+    out = []
+    for cid in targets:
         ids = []
         for a in atts:  # the same stored file, re-shared into the target chat
             na = {**a, "id": uid(), "channel_id": cid, "message_id": None, "forwarded_from": a["id"], "created_at": now_iso()}
@@ -216,6 +219,7 @@ async def link_preview(mid: str, text: str):
     """Title/description of the first link (no images are fetched or hotlinked). Private and internal addresses are refused."""
     m = URL_RE.search(text or "")
     if not m:
+        await db.messages.update_one({"id": mid}, {"$unset": {"link_preview": ""}})
         return
     url = m.group(0).rstrip(").,!?")
     try:
