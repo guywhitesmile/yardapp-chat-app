@@ -12,7 +12,7 @@ function ReplayBanner() {
   const [d, setD] = useState(replayDate() || "");
   const change = (v) => { setD(v); setReplayDate(v); };
   return (
-    <div className="sticky top-0 z-50 bg-[#B45309] text-white text-xs px-4 py-2 flex flex-wrap items-center justify-between gap-2" data-testid="replay-view-banner">
+    <div className="sticky top-[var(--sat)] z-50 bg-[#B45309] text-white text-xs px-4 py-2 flex flex-wrap items-center justify-between gap-2" data-testid="replay-view-banner">
       <span data-testid="replay-view-label">{viewingFictional() ? "FICTIONAL TEST DATA (read-only): independently prepared, declared fully fictional. Not real yard data." : "Viewing historical replay data (read-only). Nothing here is live."}</span>
       <label className="flex items-center gap-1">Historical date for Ask
         <input type="date" value={d} onChange={(e) => change(e.target.value)} className="text-[#111] rounded px-1 py-0.5" data-testid="replay-date-input" />
@@ -100,7 +100,7 @@ function Signed() {
   if (me.role === "pending") return <Pending me={me} />;
   return (
     <MeCtx.Provider value={me}>
-      <div className="min-h-screen bg-white">
+      <div className="min-h-[calc(100dvh-var(--sat))] bg-white">
         {viewingReplay() && <ReplayBanner />}
         <Routes>
           <Route path="/" element={<Chats />} />
@@ -152,7 +152,7 @@ function App() {
   return (
     <BrowserRouter>
       <ClerkAuthProvider>
-        <Toaster position="top-center" richColors />
+        <Toaster position="top-center" richColors offset={{ top: "calc(var(--sat) + 16px)" }} mobileOffset={{ top: "calc(var(--sat) + 12px)" }} />
         <Routes>
           <Route path="/sign-in/*" element={auto ? <Navigate to="/" replace /> : <AuthPage><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
           <Route path="/sign-up/*" element={auto ? <Navigate to="/" replace /> : <AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />

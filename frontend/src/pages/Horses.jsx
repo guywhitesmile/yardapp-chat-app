@@ -39,7 +39,7 @@ export default function Horses() {
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, alias or stable name" className="w-full h-12 rounded-full bg-[#f1f3f4] pl-12 pr-4" data-testid="horse-search-input" aria-label="Search horses" />
       </div>
       <div className="flex gap-2 px-4 mt-3 overflow-x-auto ya-scroll">
-        {["", "A", "B", "C", "D"].map((b) => <button key={b} onClick={() => setBarn(b)} data-testid={`horse-barn-${b || "all"}`} className={`h-9 px-4 rounded-full text-sm ${barn === b ? "bg-[#d9f2e1] text-[#0e5226]" : "border"}`}>{b ? `Barn ${b}` : "All barns"}</button>)}
+        {["", "A", "B", "C", "D"].map((b) => <button key={b} onClick={() => setBarn(b)} data-testid={`horse-barn-${b || "all"}`} className={`h-9 px-4 shrink-0 whitespace-nowrap rounded-full text-sm ${barn === b ? "bg-[#d9f2e1] text-[#0e5226]" : "border"}`}>{b ? `Barn ${b}` : "All barns"}</button>)}
         <select value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 rounded-full border px-3 text-sm" data-testid="horse-status-filter"><option value="active">Active</option><option value="departed">Departed</option><option value="archived">Archived</option><option value="all">All</option></select>
       </div>
       <p className="px-4 mt-2 text-xs text-[#6b7280]">{data ? `${data.length} horses in your scope` : ""}</p>

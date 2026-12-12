@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Plus, Camera, Mic, SendHorizontal, Trash2, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip, Search, X, Ban, Forward, Pencil, Lock } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -469,6 +470,7 @@ export function ChatThreadInner() {
           )}
         </div>
       </div>
+      {createPortal(<div className="wa-thread">
       {menu && <MessageMenu m={menu} mine={menu.author_id === me.user_id} canEdit={canEdit(menu)} onAction={onAction} onClose={() => setMenu(null)}>
         <div className={`rounded-[18px] px-[11px] pt-[6px] pb-[7px] wa-bubble ${menu.author_id === me.user_id ? "bg-[#d9fdd3]" : "bg-white"}`}><Body m={menu} names={names} /></div>
       </MessageMenu>}
@@ -485,6 +487,7 @@ export function ChatThreadInner() {
       )}
       {photos.length > 0 && <PhotoSendPreview files={photos} setFiles={setPhotos} onSend={sendPhotos} busy={busy} />}
       {viewer && <Lightbox images={viewer.imgs} index={viewer.idx} caption={viewer.cap} onClose={() => setViewer(null)} />}
+      </div>, document.body)}
     </div>
   );
 }

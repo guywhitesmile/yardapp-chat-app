@@ -413,3 +413,12 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - **2026-12-12 home header v3:** the separate logo bar is removed. The header is now "Chats | logo | YardApp / Henry de Bromhead Racing" plus a green + (from the user's mock-up).
   - The logo is `/img/hdeb-logo.png`: transparent, with the white horse lines turned #20173F and the teal swoosh kept.
   - The app icon logo is enlarged to 86%; SW cache v4; the index.html first-paint skeleton matches the header.
+- **2026-12-12 iPhone chat fixes (iterations 14-15 passed):**
+  - Oats: picking a horse no longer auto-adds it; focus goes to the note.
+  - Dates: one-tap calendar pickers, half width with a 12px gap.
+  - Layout: the chat thread is a fixed full-height layout, the page scroll resets after the keyboard closes, and every bar is shrink-0, so the structured bar never disappears and there is no bottom gap.
+  - Pinned bar: sits below the header; long-press opens an Unpin / Go to message sheet.
+  - Long-press: no text selection, and a haptic via the iOS 18 switch trick.
+  - Menu: tapping away closes it, with only the long-press release ignored.
+  - Structured edit: the pencil keeps the current draft and the entry's original position; Change asks for confirmation.
+  - **RULE (global safe area):** --sat = env(safe-area-inset-top); #root has padding-top --sat; body::before is an opaque strip (z-45, colour var(--ya-status)). Sticky headers use top-[var(--sat)]; fixed full-screen pages use top var(--sat). New pages must NOT add their own env() top padding. Chat overlays are portalled to body.
