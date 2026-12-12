@@ -104,16 +104,18 @@ export default function Chats() {
   const chips = [["all", "All"], ["unread", `Unread${unreadTotal ? " " + unreadTotal : ""}`], ["favorites", "Favorites"], ["groups", "Groups"]];
   return (
     <>
-    <header className="bg-white pt-[max(env(safe-area-inset-top),10px)]" data-testid="brand-bar">
-      <div className="max-w-[560px] mx-auto flex items-center gap-3 px-4 pt-2 pb-1">
-        <img src="/apple-touch-icon.png" alt="" className="h-10 w-10 rounded-[11px] shadow-[0_1px_3px_rgba(32,23,63,0.25)]" data-testid="brand-logo" />
-        <strong className="text-[17px] font-semibold tracking-[-0.3px] text-[#111b21]" style={{ fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Arial, sans-serif" }}>Henry de Bromhead Racing</strong>
-      </div>
-    </header>
     <div className="max-w-[560px] mx-auto pb-safe" data-testid="chats-page">
-      <div className="px-4 mt-4 flex items-center justify-between">
-        <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight" data-testid="chats-heading">{showArchived ? "Archived" : "Chats"}</h1>
-        <button aria-label="New chat" data-testid="chats-new-btn" onClick={() => setNewOpen(true)} className="h-11 w-11 rounded-full bg-[#1f8a44] text-white flex items-center justify-center hover:bg-[#187238]"><Plus className="h-6 w-6" /></button>
+      <div className="px-4 pt-[max(env(safe-area-inset-top),14px)] flex items-center justify-between gap-3" data-testid="brand-bar">
+        <div className="flex items-center min-w-0">
+          <h1 className="text-[30px] leading-none font-extrabold tracking-tight text-[#111b21]" data-testid="chats-heading">{showArchived ? "Archived" : "Chats"}</h1>
+          <span className="mx-2.5 h-8 w-px bg-[#d9dce0] shrink-0" />
+          <img src="/img/hdeb-logo.png" alt="" className="h-8 w-auto shrink-0" data-testid="brand-logo" />
+          <span className="ml-1.5 min-w-0 leading-tight">
+            <span className="block text-[18px] font-bold text-[#20173F] tracking-[-0.3px]">YardApp</span>
+            <span className="block text-[10.5px] text-[#20173F]/80 whitespace-nowrap">Henry de Bromhead Racing</span>
+          </span>
+        </div>
+        <button aria-label="New chat" data-testid="chats-new-btn" onClick={() => setNewOpen(true)} className="h-11 w-11 shrink-0 rounded-full bg-[#1f8a44] text-white flex items-center justify-center hover:bg-[#187238]"><Plus className="h-6 w-6" /></button>
       </div>
       <div className="px-4 mt-4">
         <div className="relative">

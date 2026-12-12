@@ -410,3 +410,6 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - the home header is now a rounded app icon plus "Henry de Bromhead Racing" in dark text on white; theme-color is #ffffff;
   - the keyboard hook compares against the full screen height and locks document scroll; ChatThread is keyed by chat id;
   - iteration_13: all frontend flows pass.
+- **2026-12-12 home header v3:** the separate logo bar is removed. The header is now "Chats | logo | YardApp / Henry de Bromhead Racing" plus a green + (from the user's mock-up).
+  - The logo is `/img/hdeb-logo.png`: transparent, with the white horse lines turned #20173F and the teal swoosh kept.
+  - The app icon logo is enlarged to 86%; SW cache v4; the index.html first-paint skeleton matches the header.
