@@ -8,7 +8,7 @@ export const STYPES = [
   { key: "temperatures", label: "Temperatures", fields: "temperature" },
 ];
 const BLUE = "#1a73e8";
-export const emptyStructured = () => ({ open: false, type: null, q: "", entries: [], draft: { horse: null, hq: "", start: "", last: "", temp: "" } });
+export const emptyStructured = () => ({ open: false, type: null, q: "", entries: [], draft: { horse: null, hq: "", start: "", last: "", temp: "", note: "" } });
 const tdef = (s) => STYPES.find((t) => t.key === s.type);
 
 export function draftValid(s) {
@@ -19,11 +19,12 @@ export function draftValid(s) {
   return true;
 }
 const toEntry = (d) => ({ horse_id: d.horse.id, horse_name: d.horse.name, start_date: d.start || undefined, last_date: d.last || undefined,
-  temperature: d.temp ? parseFloat(String(d.temp).replace(",", ".")) : undefined });
+  temperature: d.temp ? parseFloat(String(d.temp).replace(",", ".")) : undefined, note: (d.note || "").trim() || undefined });
 export const allEntries = (s) => [...s.entries, ...(draftValid(s) ? [toEntry(s.draft)] : [])];
 export const draftBlocked = (s) => !!s.draft.horse && !draftValid(s);
 const dm = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
-export const entryLine = (t, e) => t.fields === "dates" ? `${e.horse_name} — ${dm(e.start_date)} to ${dm(e.last_date)}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
+const baseLine = (t, e) => t.fields === "dates" ? `${e.horse_name} — ${dm(e.start_date)} to ${dm(e.last_date)}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
+export const entryLine = (t, e) => (e.note ? `${baseLine(t, e)} — ${e.note}` : baseLine(t, e));
 
 export function StructuredBar({ onOpen, open }) {
   return (
@@ -121,21 +122,21 @@ export function StructuredPanel({ s, set, horses }) {
   const refocus = () => setTimeout(() => horseRef.current?.focus(), 30);
   const add = (state = s) => {
     if (!draftValid(state)) return;
-    const nd = { horse: null, hq: "", start: state.draft.start, last: state.draft.last, temp: "" };  // dates carry over; change them per horse if needed
+    const nd = { horse: null, hq: "", start: state.draft.start, last: state.draft.last, temp: "", note: "" };  // dates carry over; change them per horse if needed
     set({ ...state, entries: [...state.entries, toEntry(state.draft)], draft: nd });
     refocus();
   };
   const pick = (h, hq) => {
     if (!h) return setD({ hq });
     const next = { ...s, draft: { ...d, horse: h, hq: "" } };
-    if (t.fields === "none") return add(next);  // one tap per horse
+    if (t.fields === "none" && !d.note.trim()) return add(next);  // one tap per horse; use the pencil to add a note
     set(next);
     if (t.fields === "temperature") setTimeout(() => tempRef.current?.focus(), 30);
   };
   const edit = (i) => {
     const e = s.entries[i];
     set({ ...s, entries: s.entries.filter((_, j) => j !== i),
-      draft: { horse: { id: e.horse_id, name: e.horse_name }, hq: "", start: e.start_date || "", last: e.last_date || "", temp: e.temperature ?? "" } });
+      draft: { horse: { id: e.horse_id, name: e.horse_name }, hq: "", start: e.start_date || "", last: e.last_date || "", temp: e.temperature ?? "", note: e.note || "" } });
   };
   return (
     <div className="relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm" data-testid="structured-panel">
@@ -161,8 +162,10 @@ export function StructuredPanel({ s, set, horses }) {
               <span className="text-[15px] text-[#667781]">°C</span>
             </div>
           )}
-          {t.fields !== "none" && (
-            <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add to list</button>
+          <input value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder="Note (optional), e.g. left 2 scoops" autoCapitalize="sentences"
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className={`${fieldCls} mt-2`} data-testid="structured-note-input" />
+          {(t.fields !== "none" || d.horse) && (
+            <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>
           )}
         </div>
       )}

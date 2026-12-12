@@ -354,8 +354,11 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - The 4 test horses are archived, reversibly (`archived_reason`).
   - `hri_authorised` is on; `auto_sync_enabled` is off until the user ticks it in Admin → hri.
   - Demo reset is blocked while HRI horses exist.
+- **2026-12-12 notes:**
+  - every structured entry takes an optional note (up to 200 characters), shown as "Horse — 37.8° — left 2 scoops" and saved to the record (`measurements.notes`, the observation text and notes, `treatment_instructions.notes`, `structured_entries.values.note`);
+  - the button now reads "+ Add horse to list";
+  - Oats: one tap per horse, unless a note was typed first; then the horse waits for "+ Add horse to list".
 - **Next:**
-  - the user enables daily auto-sync when ready;
   - optional colours image endpoint.
 - **Note:** syncing real HRI horses brings real yard data into the preview; the user explicitly requested this.
 

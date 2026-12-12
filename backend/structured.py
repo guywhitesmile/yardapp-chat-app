@@ -23,6 +23,15 @@ class EntryIn(BaseModel):
     start_date: Optional[str] = None
     last_date: Optional[str] = None
     temperature: Optional[float] = None
+    note: Optional[str] = None
+
+    @field_validator("note")
+    @classmethod
+    def _n(cls, v):
+        v = " ".join((v or "").split())
+        if len(v) > 200:
+            raise ValueError("note is longer than 200 characters")
+        return v or None
 
     @field_validator("start_date", "last_date")
     @classmethod
@@ -44,11 +53,8 @@ def _dm(d: str) -> str:
 
 def _line(t: str, name: str, e: dict) -> str:
     f = TYPES[t]["fields"]
-    if f == "dates":
-        return f"{name} — {_dm(e['start_date'])} to {_dm(e['last_date'])}"
-    if f == "temperature":
-        return f"{name} — {e['temperature']:g}°"
-    return name
+    s = f"{name} — {_dm(e['start_date'])} to {_dm(e['last_date'])}" if f == "dates" else f"{name} — {e['temperature']:g}°" if f == "temperature" else name
+    return f"{s} — {e['note']}" if e.get("note") else s
 
 
 async def _validate(member, body: StructuredIn) -> list[dict]:
@@ -75,7 +81,9 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
         if f == "temperature" and (e.temperature is None or not 30 <= e.temperature <= 45):
             raise HTTPException(422, f"{h['name']}: enter a temperature in °C (30–45)")
         vals = {"start_date": e.start_date, "last_date": e.last_date} if f == "dates" else {"temperature_c": round(e.temperature, 1)} if f == "temperature" else {}
-        out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals,
+        if e.note:
+            vals["note"] = e.note
+        out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals, "note": e.note,
                     **({"start_date": e.start_date, "last_date": e.last_date} if f == "dates" else {"temperature": round(e.temperature, 1)} if f == "temperature" else {})})
     return out
 
@@ -89,16 +97,16 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
         from treatments import add_measurement
         r = await add_measurement(member, {"horse_id": entry["horse_id"], "type": "temperature", "value": str(entry["temperature"]), "unit": "C",
                                            "occurred_at": at, "occurred_precision": "time", "occurred_date": local_date(at),
-                                           "client_id": f"structured|{source['message_id']}|{i}"}, src)
+                                           "client_id": f"structured|{source['message_id']}|{i}", "notes": entry.get("note")}, src)
         return {"collection": "measurements", "id": r["id"]}
     if t == "oats_left":
         import ledger
         doc = {"id": uid(), "kind": "observations", "subtype": "observation", "horse_id": entry["horse_id"], "horse_ids": [entry["horse_id"]],
-               "text": "Left their oats behind", "notes": "Reported in chat", "category": "feeding", "status": "open", "occurred_at": at,
+               "text": "Left their oats behind" + (f" — {entry['note']}" if entry.get("note") else ""), "notes": entry.get("note") or "Reported in chat", "category": "feeding", "status": "open", "occurred_at": at,
                "created_at": now_iso(), "occurred_precision": "reported", "occurred_date": local_date(at), "created_by": member["user_id"],
                "version": 1, "source": src}
         await db.observations.insert_one(doc)
-        await record_event(member["user_id"], "observations.created", [entry["horse_id"]], at, "Left their oats behind",
+        await record_event(member["user_id"], "observations.created", [entry["horse_id"]], at, doc["text"],
                            ref={"collection": "observations", "id": doc["id"]}, source=src, status="observed")
         await ledger.sync(member["user_id"], "observations", doc, src)
         return {"collection": "observations", "id": doc["id"]}
@@ -106,7 +114,8 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
     from treatments import create_instruction
     from accounts import potential_charges
     ins = await create_instruction(member, {"horse_id": entry["horse_id"], "product": label, "start_date": entry["start_date"], "end_date": entry["last_date"],
-                                            "reason": "Reported treatment period (structured chat message); not a record of administration"}, src)
+                                            "reason": "Reported treatment period (structured chat message); not a record of administration"
+                                                      + (f". Note: {entry['note']}" if entry.get("note") else ""), "notes": entry.get("note")}, src)
     desc = f"{label} course {_dm(entry['start_date'])}–{_dm(entry['last_date'])} (reported in chat, not confirmed as given)"
     ch = await potential_charges(member["user_id"], [entry["horse_id"]], "MED", desc, entry["start_date"],
                                  {**{k: source[k] for k in ("message_id", "channel_id")}, "op_id": ins.get("op_id"), "structured": True}, f"structured|{source['message_id']}|{i}")
