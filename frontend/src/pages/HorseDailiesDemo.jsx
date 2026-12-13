@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Pill, FlaskConical, Wheat, Thermometer, Search, Copy, Check, RotateCcw } from "lucide-react";
+import { Pill, FlaskConical, Wheat, Thermometer, Search, Copy, Check, RotateCcw, Image as ImageIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg, newId } from "@/lib/api";
 import { useMe } from "@/App";
 import { Page, Big } from "@/components/v3";
 import { STYPES, StructuredPanel, emptyStructured, allEntries, draftBlocked } from "@/components/StructuredInput";
 import { waText } from "@/lib/waFormat";
+import { tableImage } from "@/lib/waImage";
 
 const ICONS = { peptizole: Pill, antepsin: FlaskConical, oats_left: Wheat, temperatures: Thermometer };
 const TINT = { peptizole: "#EEF2FF", antepsin: "#ECFDF5", oats_left: "#FEF6E7", temperatures: "#FDECEC" };
@@ -31,7 +32,35 @@ function Tiles({ q, onPick }) {
   );
 }
 
-function Shared({ text, cid, onNew }) {
+function PictureShare({ done }) {
+  const [img, setImg] = useState(null);
+  useEffect(() => {
+    let url;
+    tableImage(done.type, done.rows, { by: done.by, at: done.at }).then((blob) => { if (blob) { url = URL.createObjectURL(blob); setImg({ blob, url }); } });
+    return () => { if (url) URL.revokeObjectURL(url); };
+  }, [done]);
+  const name = `${done.type}-${done.at.slice(0, 10)}.png`;
+  const share = async () => {
+    const file = new File([img.blob], name, { type: "image/png" });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== "AbortError") toast.error("Couldn't open sharing"); }
+      return;
+    }
+    const a = document.createElement("a"); a.href = img.url; a.download = name; a.click();  // desktop: save the picture to attach in WhatsApp
+    toast.success("Picture saved: attach it in WhatsApp");
+  };
+  return (
+    <>
+      <button onClick={share} disabled={!img} className="mt-3 w-full h-14 rounded-full border-2 border-[#25D366] text-[#128C4B] text-[17px] font-bold flex items-center justify-center gap-2 disabled:opacity-40 active:opacity-90" data-testid="hdd-share-picture">
+        <ImageIcon className="h-5 w-5" />Share as picture
+      </button>
+      {img && <img src={img.url} alt="Table picture to share" className="mt-4 w-full rounded-2xl border border-[#e5e7eb]" data-testid="hdd-picture-preview" />}
+    </>
+  );
+}
+
+function Shared({ done, onNew }) {
+  const { text, cid } = done;
   const [copied, setCopied] = useState(false);
   const [undone, setUndone] = useState(false);
   const undo = async () => {
@@ -57,6 +86,7 @@ function Shared({ text, cid, onNew }) {
         <svg viewBox="0 0 24 24" className="h-6 w-6" fill="currentColor"><path d="M17.5 14.4c-.3-.1-1.8-.9-2-1s-.5-.1-.7.1-.8 1-.9 1.2-.3.2-.6.1a8.2 8.2 0 0 1-2.4-1.5 9 9 0 0 1-1.7-2.1c-.2-.3 0-.5.1-.6l.4-.5.3-.5v-.5l-.9-2.2c-.2-.6-.5-.5-.7-.5h-.6a1.1 1.1 0 0 0-.8.4 3.4 3.4 0 0 0-1 2.5 6 6 0 0 0 1.2 3.1 13.4 13.4 0 0 0 5.2 4.6c1.9.8 2.7.9 3.6.7a3 3 0 0 0 2-1.4 2.4 2.4 0 0 0 .2-1.4c-.1-.2-.4-.3-.7-.4zM12 21.8a9.8 9.8 0 0 1-5-1.4l-.4-.2-3.7 1 1-3.6-.2-.4A9.8 9.8 0 1 1 12 21.8zm8.4-18.2A11.8 11.8 0 0 0 1.8 17.8L.1 24l6.4-1.7A11.8 11.8 0 0 0 23.8 12a11.7 11.7 0 0 0-3.4-8.4z" /></svg>
         Share on WhatsApp
       </a>
+      <PictureShare done={done} />
       <div className="grid grid-cols-2 gap-3 mt-3">
         <button onClick={copy} className="h-12 rounded-full border border-[#e5e7eb] text-[15px] font-semibold flex items-center justify-center gap-2" data-testid="hdd-copy">
           {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}{copied ? "Copied" : "Copy text"}
@@ -89,13 +119,13 @@ export default function HorseDailiesDemo() {
       if (failed) toast.warning(`${failed} horse(s) couldn't be saved to the records`);
       const saved = Object.fromEntries((r.data.entries || []).map((e) => [e.horse_id, e.values || {}]));
       const rows = entries.map((e) => (saved[e.horse_id]?.temperature_c != null ? { ...e, temperature: saved[e.horse_id].temperature_c } : e));  // share exactly what was saved
-      setDone({ text: waText(s.type, rows, { by: me?.name, at: r.data.reported_at || new Date().toISOString() }), cid: cid.current });
+      setDone({ text: waText(s.type, rows, { by: me?.name, at: r.data.reported_at || new Date().toISOString() }), cid: cid.current, type: s.type, rows, by: me?.name, at: r.data.reported_at || new Date().toISOString() });
     } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <Page testid="horse-dailies-demo">
       <div className="flex items-center gap-2"><Big small>Horse Dailies</Big><span className="mt-1 rounded-full bg-[#FEF3C7] text-[#92400E] text-[12px] font-bold px-2 py-0.5" data-testid="hdd-demo-badge">DEMO</span></div>
-      {done ? <Shared text={done.text} cid={done.cid} onNew={reset} /> : !s.type ? (
+      {done ? <Shared done={done} onNew={reset} /> : !s.type ? (
         <>
           <div className="relative mt-4">
             <Search className="h-5 w-5 text-[#6b7280] absolute left-4 top-1/2 -translate-y-1/2" />

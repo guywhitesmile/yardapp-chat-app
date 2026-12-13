@@ -436,3 +436,8 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - The index.html boot screen is now a pixel replica of the Chats page (header, search, chips, archived row, cached chat rows from ya_cache:/channels, bottom nav), drawn before any JS loads. Keep it in sync when the Chats header changes.
 - **2026-12-12 keyboard white line fix:** with the keyboard open, iOS shifts the visual viewport, so the fixed #ya-top-edge (layout top) scrolled away and the 12px gap showed white. The thread now sits at vv.offsetTop with a var(--sat) #f4f2ee border-top, and body is #f4f2ee while a thread is open.
   - Test technique: fake window.visualViewport via add_init_script, call __kb(h, top) and clip the screenshot at y=top. Use it for any keyboard layout change.
+- **2026-12-13 Horse Dailies (Demo)** (/horse-dailies-demo, nav tab "Horse Dailies (Demo)"):
+  - Page: search plus 4 tiles, then StructuredPanel, then Submit.
+  - Backend: POST /api/horse-dailies-demo saves into the horse records (shared structured._save), idempotent via demo_submissions; POST /api/horse-dailies-demo/{cid}/undo withdraws.
+  - Sharing: the share screen sends a wa.me link with a monospace ``` block (lib/waFormat.js); temperatures use the saved, backend-rounded value.
+- **2026-12-13 Share as picture:** lib/waImage.js tableImage() draws a 1080px canvas table (tinted header, logo, columns, notes, footer). It is shared via navigator.share({files}) (the iOS share sheet, then WhatsApp); desktop downloads it instead.
