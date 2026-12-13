@@ -1,5 +1,5 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { MessageCircle, ListChecks, NotebookPen, Search, CircleUserRound, ChevronLeft, Loader2 } from "lucide-react";
+import { MessageCircle, ListChecks, NotebookPen, Search, CircleUserRound, ChevronLeft, Loader2, ClipboardList } from "lucide-react";
 
 export const Logo = ({ small }) => (
   <div className="flex items-center gap-2.5" data-testid="yardapp-logo">
@@ -18,7 +18,8 @@ export const Logo = ({ small }) => (
 const TABS = [
   { to: "/", label: "Chats", icon: MessageCircle, match: (p) => p === "/" || p.startsWith("/chat") },
   { to: "/tasks", label: "Tasks", icon: ListChecks, feature: "tasks" },
-  { to: "/dailies", label: "Dailies", icon: NotebookPen },
+  { to: "/dailies", label: "Dailies", icon: NotebookPen, match: (p) => p.startsWith("/dailies") },
+  { to: "/horse-dailies-demo", label: "Horse Dailies", sub: "(Demo)", icon: ClipboardList, testid: "nav-horse-dailies-demo" },
   { to: "/horses", label: "Horses", icon: Search },
   { to: "/you", label: "You", icon: CircleUserRound },
 ];
@@ -32,10 +33,11 @@ export function BottomNav({ features = {} }) {
           const active = t.match ? t.match(pathname) : pathname.startsWith(t.to);
           const Icon = t.icon;
           return (
-            <Link key={t.to} to={t.to} data-testid={`nav-${t.label.toLowerCase()}`} aria-current={active ? "page" : undefined}
-              className={`flex-1 flex flex-col items-center gap-0.5 py-1.5 rounded-full transition-colors duration-200 ${active ? "bg-[#EEF4F1] text-[#0B3D2E]" : "text-[#9CA3AF] hover:bg-[#f7f7f8]"}`}>
+            <Link key={t.to} to={t.to} data-testid={t.testid || `nav-${t.label.toLowerCase()}`} aria-current={active ? "page" : undefined}
+              className={`flex-1 min-w-0 flex flex-col items-center gap-0.5 py-1.5 rounded-full transition-colors duration-200 ${active ? "bg-[#EEF4F1] text-[#0B3D2E]" : "text-[#9CA3AF] hover:bg-[#f7f7f8]"}`}>
               <Icon className="h-[22px] w-[22px]" strokeWidth={1.8} />
-              <span className="text-[11px] font-semibold">{t.label}</span>
+              {t.sub ? <span className="text-[10px] font-semibold leading-[11px] text-center whitespace-nowrap">{t.label}<span className="block text-[9px] font-medium">{t.sub}</span></span>
+                : <span className="text-[11px] font-semibold">{t.label}</span>}
             </Link>
           );
         })}

@@ -133,21 +133,42 @@ async def post_structured(cid: str, body: StructuredIn, member: dict = Depends(a
     if msg.get("duplicate"):
         return msg
     source = {"message_id": msg["id"], "channel_id": cid, "author_id": member["user_id"], "at": msg["created_at"], "text": text, "structured": True}
+    rows = await _save(member, body.type, entries, source, {"message_id": msg["id"], "channel_id": cid})
+    st = {"type": body.type, "label": label, "entries": [{k: r[k] for k in ("id", "horse_id", "horse_name", "values", "status")} for r in rows]}
+    await db.messages.update_one({"id": msg["id"]}, {"$set": {"structured": st}})
+    return {**msg, "structured": st}
+
+
+async def _save(member, t: str, entries: list[dict], source: dict, link: dict) -> list[dict]:
+    label = TYPES[t]["label"]
     rows = []
     for i, e in enumerate(entries):
-        row = {"id": uid(), "message_id": msg["id"], "channel_id": cid, "sender_id": member["user_id"], "sender_name": member.get("name"),
-               "reported_at": msg["created_at"], "type": body.type, "type_label": label, "horse_id": e["horse_id"], "horse_name": e["horse_name"],
+        row = {"id": uid(), **link, "sender_id": member["user_id"], "sender_name": member.get("name"),
+               "reported_at": source["at"], "type": t, "type_label": label, "horse_id": e["horse_id"], "horse_name": e["horse_name"],
                "values": e["values"], "record": None, "status": "saved"}
         try:
-            row["record"] = await _record(member, body.type, e, i, source)
+            row["record"] = await _record(member, t, e, i, source)
         except HTTPException as ex:
             row["status"], row["error"] = "record_failed", str(ex.detail)
             log.error("structured entry %s not recorded: %s", row["id"], ex.detail)
         await db.structured_entries.insert_one(row)
         rows.append(clean(row))
-    st = {"type": body.type, "label": label, "entries": [{k: r[k] for k in ("id", "horse_id", "horse_name", "values", "status")} for r in rows]}
-    await db.messages.update_one({"id": msg["id"]}, {"$set": {"structured": st}})
-    return {**msg, "structured": st}
+    return rows
+
+
+@router.post("/horse-dailies-demo")
+async def post_dailies_demo(body: StructuredIn, member: dict = Depends(active_member)):
+    """Horse Dailies (Demo) page: the same entries as a chat structured message, saved without a chat; the app then shares them to WhatsApp."""
+    if (prev := await find_all("structured_entries", {"demo_client_id": body.client_id})):
+        return {"duplicate": True, "entries": prev}
+    entries = await _validate(member, body)
+    at = now_iso()
+    sid = f"dailies-demo:{body.client_id}"
+    source = {"message_id": sid, "channel_id": None, "author_id": member["user_id"], "at": at, "structured": True, "via": "horse_dailies_demo",
+              "text": "\n".join([TYPES[body.type]["label"]] + [_line(body.type, e["horse_name"], e) for e in entries])}
+    rows = await _save(member, body.type, entries, source, {"message_id": None, "channel_id": None, "demo_client_id": body.client_id, "via": "horse_dailies_demo"})
+    return {"type": body.type, "label": TYPES[body.type]["label"], "reported_at": at,
+            "entries": [{k: r[k] for k in ("id", "horse_id", "horse_name", "values", "status")} for r in rows]}
 
 
 @router.get("/messages/{mid}/structured")

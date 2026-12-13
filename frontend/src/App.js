@@ -26,6 +26,7 @@ import Chats from "@/pages/Chats";
 import ChatThread from "@/pages/ChatThread";
 import Tasks from "@/pages/Tasks";
 import Dailies from "@/pages/Dailies";
+import HorseDailiesDemo from "@/pages/HorseDailiesDemo";
 import DailyCategory from "@/pages/DailyCategory";
 import AccountsDaily from "@/pages/AccountsDaily";
 import ChargeDetail from "@/pages/ChargeDetail";
@@ -107,6 +108,7 @@ function Signed() {
           <Route path="/chat/:id" element={<ChatThread />} />
           <Route path="/tasks" element={me.features?.tasks ? <Tasks /> : <Navigate to="/" replace />} />
           <Route path="/dailies" element={<Dailies />} />
+          <Route path="/horse-dailies-demo" element={<HorseDailiesDemo />} />
           <Route path="/dailies/c/:group" element={<DailyCategory />} />
           <Route path="/dailies/accounts" element={<AccountsDaily />} />
           <Route path="/dailies/charges/:id" element={<ChargeDetail />} />
