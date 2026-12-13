@@ -73,6 +73,7 @@ html { overscroll-behavior-y: none; }
 .wa-bubble { box-shadow: 0 1px 0.5px rgba(11, 20, 26, 0.13); }
 .wa-thread, .wa-thread * { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Helvetica, Arial, sans-serif !important; letter-spacing: -0.2px; }
 .wa-thread textarea { font-size: 17px !important; }
+.wa-mono { font-family: ui-monospace, Menlo, "SF Mono", Consolas, monospace !important; letter-spacing: 0; }
 
 @media print {
   .no-print { display: none !important; }

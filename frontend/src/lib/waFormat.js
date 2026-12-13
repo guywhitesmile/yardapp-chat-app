@@ -9,7 +9,7 @@ export function waText(type, entries, { by, at } = {}) {
   const dates = t.fields === "dates", temp = t.fields === "temperature";
   const W = Math.min(Math.max(5, ...entries.map((e) => e.horse_name.length)), dates ? 17 : 22);
   const head = dates ? `${pad("Horse", W)}  Start  Last` : temp ? `${pad("Horse", W)}  Temp` : "Horse";
-  const rows = [head, "-".repeat(dates ? W + 14 : temp ? W + 7 : Math.max(5, W))];
+  const rows = [head, "-".repeat(dates ? W + 14 : temp ? W + 7 : Math.max(5, ...entries.map((e) => e.horse_name.length)))];
   for (const e of entries) {
     const vals = dates ? `  ${dm(e.start_date)}  ${dm(e.last_date)}` : temp ? `  ${Number(e.temperature).toFixed(1)}°` : "";
     if (!vals) rows.push(e.horse_name);

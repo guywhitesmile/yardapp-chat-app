@@ -159,16 +159,33 @@ async def _save(member, t: str, entries: list[dict], source: dict, link: dict) -
 @router.post("/horse-dailies-demo")
 async def post_dailies_demo(body: StructuredIn, member: dict = Depends(active_member)):
     """Horse Dailies (Demo) page: the same entries as a chat structured message, saved without a chat; the app then shares them to WhatsApp."""
-    if (prev := await find_all("structured_entries", {"demo_client_id": body.client_id})):
-        return {"duplicate": True, "entries": prev}
+    from pymongo.errors import DuplicateKeyError
     entries = await _validate(member, body)
+    try:
+        await db.demo_submissions.insert_one({"_id": body.client_id, "user_id": member["user_id"], "created_at": now_iso(), "result": None})
+    except DuplicateKeyError:  # retry of the same submit: never record twice
+        prev = await db.demo_submissions.find_one({"_id": body.client_id})
+        return {**(prev.get("result") or {}), "duplicate": True}
     at = now_iso()
     sid = f"dailies-demo:{body.client_id}"
     source = {"message_id": sid, "channel_id": None, "author_id": member["user_id"], "at": at, "structured": True, "via": "horse_dailies_demo",
               "text": "\n".join([TYPES[body.type]["label"]] + [_line(body.type, e["horse_name"], e) for e in entries])}
-    rows = await _save(member, body.type, entries, source, {"message_id": None, "channel_id": None, "demo_client_id": body.client_id, "via": "horse_dailies_demo"})
-    return {"type": body.type, "label": TYPES[body.type]["label"], "reported_at": at,
-            "entries": [{k: r[k] for k in ("id", "horse_id", "horse_name", "values", "status")} for r in rows]}
+    rows = await _save(member, body.type, entries, source, {"message_id": sid, "channel_id": None, "demo_client_id": body.client_id, "via": "horse_dailies_demo"})
+    res = {"type": body.type, "label": TYPES[body.type]["label"], "reported_at": at,
+           "entries": [{k: r[k] for k in ("id", "horse_id", "horse_name", "values", "status")} for r in rows]}
+    await db.demo_submissions.update_one({"_id": body.client_id}, {"$set": {"result": res}})
+    return res
+
+
+@router.post("/horse-dailies-demo/{client_id}/undo")
+async def undo_dailies_demo(client_id: str, member: dict = Depends(active_member)):
+    from messages_ext import withdraw_records
+    sub = await db.demo_submissions.find_one({"_id": client_id})
+    if not sub:
+        raise HTTPException(404, "Not found")
+    if sub["user_id"] != member["user_id"] and member.get("role") != "admin":
+        raise HTTPException(403, "Only the person who submitted it, or an admin, can undo this")
+    return {"withdrawn": await withdraw_records(f"dailies-demo:{client_id}", member["user_id"], "Undone on Horse Dailies (Demo)")}
 
 
 @router.get("/messages/{mid}/structured")

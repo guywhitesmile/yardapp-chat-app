@@ -31,17 +31,24 @@ function Tiles({ q, onPick }) {
   );
 }
 
-function Shared({ text, onNew }) {
+function Shared({ text, cid, onNew }) {
   const [copied, setCopied] = useState(false);
+  const [undone, setUndone] = useState(false);
+  const undo = async () => {
+    if (!window.confirm("Undo this entry? It will be removed from the horse records.")) return;
+    try { await api.post(`/horse-dailies-demo/${cid}/undo`); setUndone(true); toast.success("Removed from the horse records"); } catch (e) { toast.error(errMsg(e)); }
+  };
   const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { toast.error("Couldn't copy"); } };
   const preview = text.replace(/```\n?/g, "").replace(/^\*(.+)\*$/m, "$1").replace(/^_(.+)_$/m, "$1").split("\n");
   return (
     <div data-testid="hdd-done">
-      <p className="mt-4 text-[15px] text-[#0B7A55] font-semibold flex items-center gap-1.5" data-testid="hdd-saved"><Check className="h-4 w-4" /> Saved to the horse records</p>
+      {undone ? <p className="mt-4 text-[15px] text-[#b42318] font-semibold" data-testid="hdd-undone">Undone: removed from the horse records</p>
+        : <p className="mt-4 text-[15px] text-[#0B7A55] font-semibold flex items-center gap-1.5" data-testid="hdd-saved"><Check className="h-4 w-4" /> Saved to the horse records
+          <button onClick={undo} className="ml-auto text-[14px] font-medium text-[#6b7280] underline underline-offset-2" data-testid="hdd-undo">Undo</button></p>}
       <div className="mt-3 rounded-[18px] bg-[#efeae2] p-3">
         <div className="ml-auto max-w-[95%] w-fit rounded-[10px] rounded-tr-sm bg-[#d9fdd3] px-2.5 py-2 shadow-sm" data-testid="hdd-preview">
           <b className="block text-[15px]">{preview[0]}</b>
-          <pre className="mt-1 text-[12.5px] leading-[18px] font-mono whitespace-pre overflow-x-auto text-[#111b21]">{preview.slice(1, -1).join("\n")}</pre>
+          <pre className="wa-mono mt-1 text-[12.5px] leading-[18px] whitespace-pre overflow-x-auto text-[#111b21]">{preview.slice(1, -1).join("\n")}</pre>
           <i className="block mt-1 text-[12px] text-[#667781]">{preview[preview.length - 1]}</i>
         </div>
       </div>
@@ -80,13 +87,15 @@ export default function HorseDailiesDemo() {
       const r = await api.post("/horse-dailies-demo", { client_id: cid.current, type: s.type, entries: entries.map(({ horse_name, ...e }) => e) });
       const failed = (r.data.entries || []).filter((e) => e.status !== "saved").length;
       if (failed) toast.warning(`${failed} horse(s) couldn't be saved to the records`);
-      setDone(waText(s.type, entries, { by: me?.name, at: r.data.reported_at || new Date().toISOString() }));
+      const saved = Object.fromEntries((r.data.entries || []).map((e) => [e.horse_id, e.values || {}]));
+      const rows = entries.map((e) => (saved[e.horse_id]?.temperature_c != null ? { ...e, temperature: saved[e.horse_id].temperature_c } : e));  // share exactly what was saved
+      setDone({ text: waText(s.type, rows, { by: me?.name, at: r.data.reported_at || new Date().toISOString() }), cid: cid.current });
     } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
   };
   return (
     <Page testid="horse-dailies-demo">
       <div className="flex items-center gap-2"><Big small>Horse Dailies</Big><span className="mt-1 rounded-full bg-[#FEF3C7] text-[#92400E] text-[12px] font-bold px-2 py-0.5" data-testid="hdd-demo-badge">DEMO</span></div>
-      {done ? <Shared text={done} onNew={reset} /> : !s.type ? (
+      {done ? <Shared text={done.text} cid={done.cid} onNew={reset} /> : !s.type ? (
         <>
           <div className="relative mt-4">
             <Search className="h-5 w-5 text-[#6b7280] absolute left-4 top-1/2 -translate-y-1/2" />
