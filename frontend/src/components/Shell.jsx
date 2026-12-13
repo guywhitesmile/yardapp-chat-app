@@ -28,16 +28,16 @@ export function BottomNav({ features = {} }) {
   const { pathname } = useLocation();
   return (
     <nav className="no-print fixed bottom-3 inset-x-0 z-40 flex justify-center px-3" aria-label="Main" data-testid="bottom-nav">
-      <div className="w-full max-w-[480px] rounded-full bg-white/95 backdrop-blur-xl border border-[#e5e7eb] shadow-[0_8px_30px_rgba(0,0,0,0.10)] px-2 py-1.5 flex justify-between">
+      <div className="w-full max-w-[480px] rounded-full bg-white/80 backdrop-blur-2xl backdrop-saturate-150 border border-black/[0.06] shadow-[0_6px_24px_rgba(0,0,0,0.12)] px-1.5 py-1.5 flex justify-between">
         {TABS.filter((t) => !t.feature || features[t.feature]).map((t) => {
           const active = t.match ? t.match(pathname) : pathname.startsWith(t.to);
           const Icon = t.icon;
           return (
             <Link key={t.to} to={t.to} data-testid={t.testid || `nav-${t.label.toLowerCase()}`} aria-current={active ? "page" : undefined}
-              className={`flex-1 min-w-0 flex flex-col items-center gap-0.5 py-1.5 rounded-full transition-colors duration-200 ${active ? "bg-[#EEF4F1] text-[#0B3D2E]" : "text-[#9CA3AF] hover:bg-[#f7f7f8]"}`}>
-              <Icon className="h-[22px] w-[22px]" strokeWidth={1.8} />
-              {t.sub ? <span className="text-[10px] font-semibold leading-[11px] text-center whitespace-nowrap">{t.label}<span className="block text-[9px] font-medium">{t.sub}</span></span>
-                : <span className="text-[11px] font-semibold">{t.label}</span>}
+              className={`flex-1 min-w-0 flex flex-col items-center gap-0.5 py-1.5 rounded-full transition-colors duration-200 ${active ? "bg-black/[0.07] text-[#1f8a44]" : "text-[#111111] hover:bg-black/[0.04]"}`}>
+              <Icon className="h-[25px] w-[25px]" strokeWidth={2.2} />
+              {t.sub ? <span className="text-[10.5px] font-medium leading-[11px] text-center whitespace-nowrap">{t.label}<span className="block text-[9.5px]">{t.sub}</span></span>
+                : <span className="text-[12px] font-medium">{t.label}</span>}
             </Link>
           );
         })}
