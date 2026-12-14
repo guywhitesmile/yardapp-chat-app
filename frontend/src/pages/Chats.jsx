@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus, Search, Archive, ShieldCheck, Pin, Star, Users, X } from "lucide-react";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Sheet } from "@/components/chat/ChatSheets";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { api, useFetch, fmtTime, errMsg } from "@/lib/api";
@@ -17,11 +17,17 @@ const Avatar = ({ c }) => c.photo ? (
   </div>
 );
 
-function ChatRow({ c, onFlag }) {
+function ChatRow({ c, onHold }) {
   const unread = c.unread > 0;
+  const t = useRef({});
+  const hold = () => { t.current.long = true; onHold(c); };
   return (
-    <div className="flex items-center gap-3 pl-4 group">
-      <Link to={`/chat/${c.id}`} className="flex items-center gap-3 flex-1 min-w-0" data-testid={`chat-row-${c.name.replace(/\W+/g, "-").toLowerCase()}`}>
+    <div className="flex items-center pl-4 select-none" style={{ WebkitTouchCallout: "none" }}
+      onTouchStart={() => { t.current = { timer: setTimeout(hold, 450) }; }} onTouchMove={() => clearTimeout(t.current.timer)}
+      onTouchEnd={(e) => { clearTimeout(t.current.timer); if (t.current.long && e.cancelable) e.preventDefault(); }}
+      onContextMenu={(e) => { e.preventDefault(); if (!t.current.long) onHold(c); }}>
+      <Link to={`/chat/${c.id}`} onClick={(e) => { if (t.current.long) { e.preventDefault(); t.current.long = false; } }} draggable={false}
+        className="flex items-center gap-3 flex-1 min-w-0" data-testid={`chat-row-${c.name.replace(/\W+/g, "-").toLowerCase()}`}>
         <Avatar c={c} />
         <div className="flex-1 min-w-0 py-3 pr-4 border-b border-[#eeeff1]">
           <div className="flex items-baseline justify-between gap-2">
@@ -36,15 +42,19 @@ function ChatRow({ c, onFlag }) {
           </div>
         </div>
       </Link>
-      <DropdownMenu>
-        <DropdownMenuTrigger className="mr-2 h-8 w-6 text-[#9ca3af] opacity-40 group-hover:opacity-100 focus:opacity-100" aria-label={`Options for ${c.name}`} data-testid={`chat-options-${c.id}`}>⋮</DropdownMenuTrigger>
-        <DropdownMenuContent>
-          <DropdownMenuItem onClick={() => onFlag(c, { pinned: !c.pinned })}>{c.pinned ? "Unpin" : "Pin"}</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => onFlag(c, { favorite: !c.favorite })}>{c.favorite ? "Remove favourite" : "Favourite"}</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => onFlag(c, { archived: !c.archived })}>{c.archived ? "Unarchive" : "Archive"}</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
     </div>
+  );
+}
+
+function RowSheet({ c, onFlag, onClose }) {
+  const item = "w-full text-left px-4 py-3.5 text-[17px] border-b border-black/[0.07] last:border-0";
+  const act = (f) => { onClose(); onFlag(c, f); };
+  return (
+    <Sheet title={c.name} onClose={onClose} testid="chat-row-sheet">
+      <button onClick={() => act({ pinned: !c.pinned })} className={item} data-testid="chat-row-pin">{c.pinned ? "Unpin chat" : "Pin chat"}</button>
+      <button onClick={() => act({ favorite: !c.favorite })} className={item} data-testid="chat-row-favorite">{c.favorite ? "Remove from favourites" : "Add to favourites"}</button>
+      <button onClick={() => act({ archived: !c.archived })} className={item} data-testid="chat-row-archive">{c.archived ? "Unarchive chat" : "Archive chat"}</button>
+    </Sheet>
   );
 }
 
@@ -86,6 +96,7 @@ function NewChat({ open, onClose }) {
 
 export default function Chats() {
   const { data, error, loading, reload, setData } = useFetch("/channels");
+  const [held, setHeld] = useState(null);
   const [filter, setFilter] = useState("all");
   const [showArchived, setShowArchived] = useState(false);
   const [q, setQ] = useState("");
@@ -140,7 +151,8 @@ export default function Chats() {
             {!showArchived && archived.length > 0 && <span className="text-sm text-[#6b7280]">{archived.length}</span>}
           </button>
           {!data && <ErrorNote error={error} />}
-          {loading && !data ? <Spinner /> : shown.map((c) => <ChatRow key={c.id} c={c} onFlag={onFlag} />)}
+          {loading && !data ? <Spinner /> : shown.map((c) => <ChatRow key={c.id} c={c} onHold={setHeld} />)}
+          {held && <RowSheet c={held} onFlag={onFlag} onClose={() => setHeld(null)} />}
           {!loading && !shown.length && <p className="p-8 text-center text-sm text-[#6b7280]">No chats here.</p>}
           <p className="px-4 pt-4 text-[11px] text-[#9ca3af] flex items-center gap-1"><Users className="h-3 w-3" /> Only groups you belong to are shown. <Star className="h-3 w-3 ml-1" /> Long-press options via keyboard menu.</p>
         </>
