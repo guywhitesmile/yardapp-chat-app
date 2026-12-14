@@ -44,7 +44,8 @@ export const errMsg = (e) => e?.response?.data?.detail || (e?.message === "Netwo
 
 const cacheKey = (path) => `ya_cache:${viewingReplay() ? "r:" : ""}${viewingFictional() ? "f:" : ""}${path}`;
 export const readCache = (path) => { try { return JSON.parse(localStorage.getItem(cacheKey(path)) || "null"); } catch { return null; } };
-export const writeCache = (path, data) => { try { localStorage.setItem(cacheKey(path), JSON.stringify({ at: Date.now(), data })); } catch { /* storage full: skip */ } };
+export const writeCache = (path, data) => { try { localStorage.setItem(cacheKey(path), JSON.stringify({ at: Date.now(), data })); window.dispatchEvent(new CustomEvent("ya:cache", { detail: path })); } catch { /* storage full: skip */ } };
+export const unreadTotal = () => (readCache("/channels")?.data || []).filter((c) => !c.archived).reduce((a, c) => a + (c.unread || 0), 0);
 
 // Shows the last copy saved on this phone instantly (like WhatsApp), then refreshes quietly from the server.
 export function useFetch(path, deps = []) {

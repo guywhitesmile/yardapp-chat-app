@@ -1,4 +1,6 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { unreadTotal } from "@/lib/api";
 import { MessageCircle, ListChecks, NotebookPen, Search, CircleUserRound, ChevronLeft, Loader2, ClipboardList } from "lucide-react";
 
 export const Logo = ({ small }) => (
@@ -24,8 +26,19 @@ const TABS = [
   { to: "/you", label: "You", icon: CircleUserRound },
 ];
 
+function useUnread() {
+  const [n, setN] = useState(unreadTotal);
+  useEffect(() => {
+    const f = (e) => { if (!e.detail || e.detail === "/channels") setN(unreadTotal()); };
+    window.addEventListener("ya:cache", f);
+    return () => window.removeEventListener("ya:cache", f);
+  }, []);
+  return n;
+}
+
 export function BottomNav({ features = {} }) {
   const { pathname } = useLocation();
+  const unread = useUnread();
   return (
     <nav className="no-print fixed bottom-3 inset-x-0 z-40 flex justify-center px-3" aria-label="Main" data-testid="bottom-nav">
       <div className="w-full max-w-[480px] rounded-full bg-white/80 backdrop-blur-2xl backdrop-saturate-150 border border-black/[0.06] shadow-[0_6px_24px_rgba(0,0,0,0.12)] px-1.5 py-1.5 flex justify-between">
@@ -35,7 +48,10 @@ export function BottomNav({ features = {} }) {
           return (
             <Link key={t.to} to={t.to} data-testid={t.testid || `nav-${t.label.toLowerCase()}`} aria-current={active ? "page" : undefined}
               className={`flex-1 min-w-0 flex flex-col items-center gap-0.5 py-1.5 rounded-full transition-colors duration-200 ${active ? "bg-black/[0.07] text-[#1f8a44]" : "text-[#111111] hover:bg-black/[0.04]"}`}>
-              <Icon className="h-[25px] w-[25px]" strokeWidth={2.2} />
+              <span className="relative">
+                <Icon className="h-[25px] w-[25px]" strokeWidth={2.2} />
+                {t.to === "/" && unread > 0 && <span className="absolute -top-1.5 left-[15px] h-[18px] min-w-[18px] px-1 rounded-full bg-[#e5484d] text-white text-[11px] font-bold leading-none flex items-center justify-center ring-2 ring-white tnum" data-testid="nav-unread-badge">{unread > 99 ? "99+" : unread}</span>}
+              </span>
               {t.sub ? <span className="text-[10.5px] font-medium leading-[11px] text-center whitespace-nowrap">{t.label}<span className="block text-[9.5px]">{t.sub}</span></span>
                 : <span className="text-[12px] font-medium">{t.label}</span>}
             </Link>

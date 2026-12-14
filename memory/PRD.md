@@ -451,3 +451,4 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - The Chats offline banner only shows when there's no saved copy.
 - **2026-12-14 unread badges:** red (#e5484d) count badge under the time (99+ cap), and the time turns red when unread. Mirrored in the index.html boot screen.
 - **2026-12-14 Chats rows:** the ⋮ button is removed, so the time and unread badge sit at the far right like WhatsApp. Pin/Favourite/Archive now open from a long-press (or right-click) bottom sheet, chat-row-sheet.
+- **2026-12-14 nav unread badge:** red total unread (non-archived) on the Chats tab icon. It is computed from the saved /channels cache (writeCache dispatches "ya:cache"), so it updates live on every page and is mirrored in the boot screen.

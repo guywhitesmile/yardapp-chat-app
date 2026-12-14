@@ -1,4 +1,4 @@
-const CACHE = "yardapp-shell-v12";
+const CACHE = "yardapp-shell-v13";
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/apple-touch-icon.png", "/img/hdeb-logo.png"];
 
 self.addEventListener("install", (e) => {
