@@ -139,7 +139,7 @@ export default function Chats() {
             <span className="text-[17px] font-semibold text-[#6b7280] flex-1 text-left">{showArchived ? "Back to chats" : "Archived"}</span>
             {!showArchived && archived.length > 0 && <span className="text-sm text-[#6b7280]">{archived.length}</span>}
           </button>
-          <ErrorNote error={error} />
+          {!data && <ErrorNote error={error} />}
           {loading && !data ? <Spinner /> : shown.map((c) => <ChatRow key={c.id} c={c} onFlag={onFlag} />)}
           {!loading && !shown.length && <p className="p-8 text-center text-sm text-[#6b7280]">No chats here.</p>}
           <p className="px-4 pt-4 text-[11px] text-[#9ca3af] flex items-center gap-1"><Users className="h-3 w-3" /> Only groups you belong to are shown. <Star className="h-3 w-3 ml-1" /> Long-press options via keyboard menu.</p>

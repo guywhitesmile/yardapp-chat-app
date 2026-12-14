@@ -4,7 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
-import { api, setTokenGetter, outbox, clearAppData, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate } from "@/lib/api";
+import { api, setTokenGetter, outbox, clearAppData, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache } from "@/lib/api";
 
 if (viewingReplay()) document.documentElement.classList.add("ya-ro"); // read-only view: write controls hidden (the server refuses writes anyway)
 
@@ -90,7 +90,11 @@ function Signed() {
     const flush = () => outbox.flush();
     window.addEventListener("online", flush);
     flush();
-    return () => { clearTimeout(timer); window.removeEventListener("online", flush); };
+    // keep the saved Chats list fresh on every page, so the next open already shows the latest messages
+    const syncChats = () => { if (document.visibilityState === "visible") api.get("/channels").then((r) => writeCache("/channels", r.data)).catch(() => {}); };
+    const poll = setInterval(syncChats, 20000);
+    document.addEventListener("visibilitychange", syncChats);
+    return () => { clearTimeout(timer); clearInterval(poll); window.removeEventListener("online", flush); document.removeEventListener("visibilitychange", syncChats); };
   }, [clerk]);
   useEffect(() => {
     const nid = new URLSearchParams(loc.search).get("nid");

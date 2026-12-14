@@ -72,6 +72,12 @@ export function useFetch(path, deps = []) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, ...deps]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // iPhone pauses the app in the background: refresh the moment it comes back, not on the next timer
+    const onShow = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, [load]);
   return { data, error, loading, reload: load, setData, syncedAt };
 }
 
@@ -96,6 +102,21 @@ export const outbox = {
   },
 };
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+
+// Keeps the saved Chats list in step with what you've seen in a thread, so the next app open shows the real last message.
+export function patchChannelCache(cid, last, { read } = {}) {
+  const c = readCache("/channels");
+  if (!c?.data || !last) return;
+  const data = c.data.map((ch) => {
+    if (ch.id !== cid) return ch;
+    const cur = ch.last_message?.created_at || "";
+    const lm = last.created_at >= cur ? { text: last.text || `[${last.kind || "text"}]`, author: last.author_name || last.author || ch.last_message?.author, created_at: last.created_at, kind: last.kind || "text" } : ch.last_message;
+    return { ...ch, last_message: lm, unread: read ? 0 : ch.unread };
+  });
+  const pinned = (x) => (x.pinned ? 0 : 1), at = (x) => x.last_message?.created_at || "";
+  data.sort((a, b) => pinned(a) - pinned(b) || (at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0));
+  writeCache("/channels", data);
+}
 
 export const fmtTime = (iso) => {
   if (!iso) return "";

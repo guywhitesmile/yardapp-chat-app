@@ -445,3 +445,7 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - SW: a new index.html is only swapped in after its /static assets are cached (refreshShell). This fixes the white screen on the first open after each deploy, caused by the render-blocking CSS download. The Clerk sign-in scripts are cached with stale-while-revalidate.
   - Chat send is optimistic: the message goes into the outbox and the bubble shows a clock instantly. On success it's replaced by the server message. Network failures stay queued (retried every 5s after 20s, deduped by client_id); server rejections are removed with a toast.
   - Verified: offline reopen paints in 0.2s, and with a 3s-delayed POST the bubble appears in 0.11s with one copy.
+- **2026-12-14 fresh Chats previews:**
+  - patchChannelCache() updates the saved /channels list from what you see or send in a thread.
+  - The Signed shell refreshes /channels every 20s and whenever the app comes back to the foreground (visibilitychange); useFetch also reloads on foreground.
+  - The Chats offline banner only shows when there's no saved copy.
