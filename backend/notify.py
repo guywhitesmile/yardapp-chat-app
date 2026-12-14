@@ -85,6 +85,37 @@ async def unread_total(user_id: str) -> int:
     return total
 
 
+KIND_PREVIEW = {"photo": "📷 Photo", "photos": "📷 Photos", "voice": "🎤 Voice message", "document": "📄 Document", "video": "🎥 Video"}
+
+
+async def message_push(msg: dict, author: dict, cid: str):
+    """WhatsApp-style notification to every other member, unless they muted the chat or have the app open right now."""
+    try:
+        ch = await db.channels.find_one({"id": cid}, {"_id": 0, "name": 1, "type": 1})
+        if not ch:
+            return
+        others = [m for m in await find_all("memberships", {"channel_id": cid, "user_id": {"$ne": author["user_id"]}}) if not m.get("muted")]
+        fresh = (now_dt() - timedelta(seconds=12)).isoformat()
+        on_screen = {p["user_id"] for p in await find_all("presence", {"user_id": {"$in": [m["user_id"] for m in others]}, "at": {"$gt": fresh}})}
+        text = (msg.get("text") or "").strip()
+        kind = msg.get("kind") or "text"
+        if kind == "structured":
+            text = " — ".join(text.splitlines()[:2])
+        elif kind in KIND_PREVIEW:
+            text = f"{KIND_PREVIEW[kind]}{(': ' + text) if text else ''}"
+        text = text[:180] or "New message"
+        who = author.get("name") or "Someone"
+        group = ch.get("type") == "group"
+        for m in others:
+            if m["user_id"] in on_screen:
+                continue  # the app is open: it shows its own banner and chime instead
+            mentioned = m["user_id"] in (msg.get("mentions") or [])
+            await notify(m["user_id"], ch["name"] if group else who, f"{who}: {text}" if group else text, f"/chat/{cid}", urgent=True,
+                         dedupe_key=f"msg:{msg['id']}:{m['user_id']}", kind="mention" if mentioned else "message")
+    except Exception as e:
+        log.error("message push for %s failed: %s", msg.get("id"), e)
+
+
 async def _push_send(payload):
     att = await db.notification_attempts.find_one({"id": payload["attempt_id"]}, {"_id": 0})
     if not att or att["status"] != "queued":
@@ -95,8 +126,9 @@ async def _push_send(payload):
         await _att(att["id"], "cancelled")
         return
     cfg = await notify_cfg()
-    body = n["body"] if (cfg["lockscreen_details"] or sub.get("show_details")) else "You have a new YardApp update"
-    data = json.dumps({"title": "YardApp", "body": body, "url": n["link"], "nid": n["id"], "badge": await unread_total(att["user_id"])})
+    body = n["body"] if (n.get("kind") in ("message", "mention") or cfg["lockscreen_details"] or sub.get("show_details")) else "You have a new YardApp update"
+    title = n["title"] if n.get("kind") in ("message", "mention") else "YardApp"
+    data = json.dumps({"title": title, "body": body, "url": n["link"], "nid": n["id"], "badge": await unread_total(att["user_id"]), "kind": n.get("kind")})
     from pywebpush import webpush, WebPushException
     try:
         await asyncio.to_thread(webpush, subscription_info=sub["subscription"], data=data,
@@ -208,7 +240,7 @@ async def push_test(member: dict = Depends(active_member)):
 
 @router.get("/notifications")
 async def inbox(member: dict = Depends(active_member)):
-    q = {"user_id": member["user_id"]}
+    q = {"user_id": member["user_id"], "kind": {"$ne": "message"}}  # chat messages live in Chats, not the alerts inbox
     from core import tasks_enabled
     if not tasks_enabled():
         q["task_id"] = None

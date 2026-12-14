@@ -111,7 +111,7 @@ export function patchChannelCache(cid, last, { read } = {}) {
   const data = c.data.map((ch) => {
     if (ch.id !== cid) return ch;
     const cur = ch.last_message?.created_at || "";
-    const lm = last.created_at >= cur ? { text: last.text || `[${last.kind || "text"}]`, author: last.author_name || last.author || ch.last_message?.author, created_at: last.created_at, kind: last.kind || "text" } : ch.last_message;
+    const lm = last.created_at >= cur ? { id: last.id, author_id: last.author_id, text: last.text || `[${last.kind || "text"}]`, author: last.author_name || last.author || ch.last_message?.author, created_at: last.created_at, kind: last.kind || "text" } : ch.last_message;
     return { ...ch, last_message: lm, unread: read ? 0 : ch.unread };
   });
   const pinned = (x) => (x.pinned ? 0 : 1), at = (x) => x.last_message?.created_at || "";

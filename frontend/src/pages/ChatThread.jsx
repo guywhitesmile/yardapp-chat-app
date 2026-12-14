@@ -311,6 +311,10 @@ export function ChatThreadInner() {
   }, [id]); // eslint-disable-line
   useEffect(() => { if (!divider) { const d = (msgs.data || []).find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data]); // eslint-disable-line
   useEffect(() => { if (atBottom) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length, kb?.height]); // eslint-disable-line
+  useEffect(() => {
+    // opening a chat clears its lock-screen notifications, like WhatsApp
+    navigator.serviceWorker?.ready.then((r) => r.getNotifications()).then((ns) => ns.filter((n) => (n.data?.url || "") === `/chat/${id}`).forEach((n) => n.close())).catch(() => {});
+  }, [id, msgs.data?.length]);
   useEffect(() => { const d = (msgs.data || []).filter((m) => !m.deleted); if (d.length) patchChannelCache(id, d[d.length - 1], { read: true }); }, [msgs.data, id]);
   useEffect(() => { if (sp.get("camera")) setTimeout(() => camRef.current?.click(), 300); }, [sp]);
   useEffect(() => { if (st.open && !horses.length) { api.get("/horses", { params: { status: "active" } }).then((r) => setHorses(r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {}); } }, [st.open]); // eslint-disable-line

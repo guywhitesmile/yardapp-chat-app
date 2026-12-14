@@ -5,6 +5,8 @@ import { SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
 import { api, setTokenGetter, outbox, clearAppData, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache } from "@/lib/api";
+import { InAppBanner } from "@/components/InAppBanner";
+import { unlockSound } from "@/lib/sounds";
 
 if (viewingReplay()) document.documentElement.classList.add("ya-ro"); // read-only view: write controls hidden (the server refuses writes anyway)
 
@@ -91,8 +93,12 @@ function Signed() {
     window.addEventListener("online", flush);
     flush();
     // keep the saved Chats list fresh on every page, so the next open already shows the latest messages
-    const syncChats = () => { if (document.visibilityState === "visible") api.get("/channels").then((r) => writeCache("/channels", r.data)).catch(() => {}); };
-    const poll = setInterval(syncChats, 20000);
+    const syncChats = () => {
+      if (document.visibilityState === "visible") api.get("/channels").then((r) => writeCache("/channels", r.data)).catch(() => {});
+      else api.post("/presence", { active: false }).catch(() => {});  // left the app: lock-screen notifications take over
+    };
+    const poll = setInterval(() => { if (document.visibilityState === "visible") syncChats(); }, 4000);
+    unlockSound();
     document.addEventListener("visibilitychange", syncChats);
     return () => { clearTimeout(timer); clearInterval(poll); window.removeEventListener("online", flush); document.removeEventListener("visibilitychange", syncChats); };
   }, [clerk]);
@@ -107,6 +113,7 @@ function Signed() {
     <MeCtx.Provider value={me}>
       <div className="min-h-[calc(100dvh-var(--sat))] bg-white">
         {viewingReplay() && <ReplayBanner />}
+        {!viewingReplay() && <InAppBanner me={me} />}
         <Routes>
           <Route path="/" element={<Chats />} />
           <Route path="/chat/:id" element={<ChatThread />} />

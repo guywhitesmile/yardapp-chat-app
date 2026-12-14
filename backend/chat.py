@@ -84,6 +84,8 @@ class MsgIn(BaseModel):
 
 @router.get("/channels")
 async def channels(member: dict = Depends(active_member)):
+    # the app polls this every few seconds while it is on screen: that is how we know not to also push a lock-screen notification
+    await db.presence.update_one({"user_id": member["user_id"]}, {"$set": {"user_id": member["user_id"], "at": now_iso()}}, upsert=True)
     ms = await find_all("memberships", {"user_id": member["user_id"]})
     chans = {c["id"]: c for c in await find_all("channels", {"id": {"$in": [m["channel_id"] for m in ms]}})}
     out = []
@@ -99,8 +101,8 @@ async def channels(member: dict = Depends(active_member)):
             others = [x["user_id"] for x in await find_all("memberships", {"channel_id": c["id"]}) if x["user_id"] != member["user_id"]]
             name = (await users_by_id(others)).get(others[0], {}).get("name", "Direct message") if others else "Notes to self"
         author = (await users_by_id([last["author_id"]])).get(last["author_id"], {}).get("name") if last else None
-        out.append({**c, "name": name, "pinned": m.get("pinned"), "archived": m.get("archived"), "favorite": m.get("favorite"),
-                    "unread": unread, "last_message": {"text": last.get("text") or f"[{last['kind']}]", "author": author,
+        out.append({**c, "name": name, "pinned": m.get("pinned"), "archived": m.get("archived"), "favorite": m.get("favorite"), "muted": m.get("muted"),
+                    "unread": unread, "last_message": {"text": last.get("text") or f"[{last['kind']}]", "author": author, "author_id": last["author_id"], "id": last["id"],
                                                        "created_at": last["created_at"], "kind": last["kind"]} if last else None})
     out = sorted(out, key=lambda c: c["last_message"]["created_at"] if c["last_message"] else "", reverse=True)
     out = sorted(out, key=lambda c: not c["pinned"])
@@ -143,10 +145,17 @@ async def channel_info(cid: str, member: dict = Depends(active_member)):
     return c
 
 
+@router.post("/presence")
+async def presence(body: dict, member: dict = Depends(active_member)):
+    """App left the screen: lock-screen notifications resume straight away."""
+    await db.presence.update_one({"user_id": member["user_id"]}, {"$set": {"user_id": member["user_id"], "at": now_iso() if body.get("active") else ""}}, upsert=True)
+    return {"ok": True}
+
+
 @router.post("/channels/{cid}/flags")
 async def flags(cid: str, body: dict, member: dict = Depends(active_member)):
     await membership(member, cid)
-    ch = {k: bool(v) for k, v in body.items() if k in ("pinned", "archived", "favorite")}
+    ch = {k: bool(v) for k, v in body.items() if k in ("pinned", "archived", "favorite", "muted")}
     await db.memberships.update_one({"channel_id": cid, "user_id": member["user_id"]}, {"$set": ch})
     return ch
 
@@ -215,10 +224,9 @@ async def post_message(member, cid, body: MsgIn, transcript: str | None = None):
         return {**clean(await db.messages.find_one({"client_id": body.client_id, "author_id": member["user_id"]}, {"_id": 0})), "duplicate": True}
     await db.attachments.update_many({"id": {"$in": body.attachment_ids}, "channel_id": cid}, {"$set": {"message_id": msg["id"]}})
     await db.memberships.update_one({"channel_id": cid, "user_id": member["user_id"]}, {"$set": {"last_read_at": now_iso()}})
-    from notify import notify
-    for u in mentions:
-        if u != member["user_id"]:
-            await notify(u, f"{member['name']} mentioned you", (body.text or "")[:80], f"/chat/{cid}", kind="mention")
+    from messages_ext import _spawn
+    from notify import message_push
+    _spawn(message_push(clean(msg), member, cid))  # WhatsApp-style: everyone else in the chat gets a notification
     if body.analyse and (body.text or transcript or body.attachment_ids):
         from jobs import enqueue
         await enqueue(clean(msg), member)

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Search, Archive, ShieldCheck, Pin, Star, Users, X } from "lucide-react";
+import { Plus, Search, Archive, ShieldCheck, Pin, Star, Users, X, BellOff } from "lucide-react";
 import { Sheet } from "@/components/chat/ChatSheets";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
@@ -32,7 +32,7 @@ function ChatRow({ c, onHold }) {
         <div className="flex-1 min-w-0 py-3 pr-4 border-b border-[#eeeff1]">
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-bold text-[17px] truncate flex items-center gap-1">{c.name}{c.pinned && <Pin className="h-3.5 w-3.5 text-[#9ca3af]" />}</span>
-            <span className={`text-[13px] tnum shrink-0 ${unread ? "text-[#e5484d] font-semibold" : "text-[#6b7280]"}`}>{fmtTime(c.last_message?.created_at)}</span>
+            <span className="flex items-center gap-1 shrink-0">{c.muted && <BellOff className="h-3.5 w-3.5 text-[#9ca3af]" data-testid={`muted-${c.id}`} />}<span className={`text-[13px] tnum ${unread ? "text-[#e5484d] font-semibold" : "text-[#6b7280]"}`}>{fmtTime(c.last_message?.created_at)}</span></span>
           </div>
           <div className="flex items-start justify-between gap-2 mt-0.5">
             <p className="text-[15px] text-[#4b5563] line-clamp-2 leading-snug">
@@ -53,6 +53,7 @@ function RowSheet({ c, onFlag, onClose }) {
     <Sheet title={c.name} onClose={onClose} testid="chat-row-sheet">
       <button onClick={() => act({ pinned: !c.pinned })} className={item} data-testid="chat-row-pin">{c.pinned ? "Unpin chat" : "Pin chat"}</button>
       <button onClick={() => act({ favorite: !c.favorite })} className={item} data-testid="chat-row-favorite">{c.favorite ? "Remove from favourites" : "Add to favourites"}</button>
+      <button onClick={() => act({ muted: !c.muted })} className={item} data-testid="chat-row-mute">{c.muted ? "Unmute notifications" : "Mute notifications"}</button>
       <button onClick={() => act({ archived: !c.archived })} className={item} data-testid="chat-row-archive">{c.archived ? "Unarchive chat" : "Archive chat"}</button>
     </Sheet>
   );
