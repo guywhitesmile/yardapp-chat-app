@@ -1,0 +1,45 @@
+{
+  "summary": "Tested WhatsApp-style message notifications. Backend (new file test_message_notifications.py, run in the _autotest DB): 14 passed and 2 xfailed. message_push works: title 'Racing', body 'TEST Sender: TEST hello', kind 'message', link /chat/<cid>. No push when the recipient was on screen in the last 12s (fresh presence), no push for a muted chat, the author is never notified, previews are right for photo, photo with caption, voice, document and structured (first two lines), a mentioned user gets kind 'mention', and calling it twice makes no duplicate. _push_send payload has the right title, body, url, kind and an integer badge. GET /api/notifications leaves out kind 'message'. POST /api/presence {active:false} sets at=''. GET /api/channels refreshes presence and returns muted, last_message.id and last_message.author_id. The flags muted round trip works. Sending stays fast (<5s, push runs in the background). Structured send works. CRITICAL finding: backend/.env has NOTIFICATIONS_OFF=on, so in the running preview notify() returns early and no message push is ever created. The 2 xfails confirm this: real sends create 0 notifications. Frontend at 390x844 (stubbed AudioContext, page.route on /api/channels): the in-app banner shows on Chats with title 'Racing' and body 'TEST: TEST banner', the chime plays (2 oscillator tones), it hides itself after about 4.5s, and tapping it opens /chat/<id>. In the open chat: no banner, only a pop (1 tone). No banner for my own message or a muted chat. A banner does show for another chat while I am in a thread. No banner after a reload with unchanged data. Mute via right-click on a row, then chat-row-sheet and chat-row-mute: the bell-off icon muted-<id> shows straight away and after refresh, and unmuting removes it. Regression: optimistic thread send and the Horse Dailies demo page work; no page errors. Not testable headless: real iOS/APNs push delivery, lock-screen banner, OS sound, closing notifications when a chat opens (getNotifications), the home-screen badge, swipe-up dismiss (touch).",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "notify.message_push / notify() (config)", "issue": "backend/.env has NOTIFICATIONS_OFF=on (memory/REPLAY_RUNBOOK.md says notifications are OFF). notify() returns None for every message, so the out-of-app notification feature does nothing in this preview. Sending a real message creates 0 notification docs and 0 push jobs. The user cannot get any lock-screen push until this flag is changed, or until message pushes are allowed while it is on (for example only in main env/non-replay).", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "presence (chat.py GET /api/channels, POST /api/presence)", "issue": "Presence is stored per user, not per device. With the app open on a desktop or tablet, the phone gets no lock-screen push for 12s. One device going hidden sets at='' even if another device is still open."},
+      {"endpoint": "GET /api/notifications", "issue": "Only kind 'message' is left out. Kind 'mention' chat pushes still show in the alerts inbox. Confirm this is intended."},
+      {"endpoint": "message_push", "issue": "urgent=True skips the configured quiet hours (21:30-06:00) for every chat message. This matches WhatsApp, but the quiet-hours setting no longer applies to chats. Make it a conscious product decision."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "InAppBanner", "issue": "When the app opens with a cached /channels snapshot older than the server (a message came while the app was closed or backgrounded), the first poll shows a banner and chime. Reproduced: test H1 = True. The user already got the lock-screen push, so this alerts twice. WhatsApp does not banner on reopen. Fix: start the seen-snapshot from the first network response after mount or after visibilitychange to visible, not from localStorage.", "selector": "[data-testid=inapp-banner]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Banner vs chat list", "issue": "The Chats list (useFetch with its own 15s reload) does not listen for the 'ya:cache' event that the 4s App poll fires. The banner announces a new message, but the row preview, time, unread badge and order can stay stale for up to 15s. Seen in the screenshot: the banner says 'TEST banner' while the Racing row still reads 'No messages yet'.", "affected_selectors": ["[data-testid=chat-row-racing]", "[data-testid^=unread-]"]}
+    ],
+    "design_issues": [
+      {"screen": "InAppBanner", "issues": ["bg-white/85 is translucent, so the brand header (YardApp logo and text) shows through behind the banner text. Use bg-white/95 or a stronger blur for legibility."]},
+      {"screen": "Chats footer hint", "issues": ["The hint 'Hold a chat for pin, favourite and archive' does not mention the new mute option."]},
+      {"screen": "sw.js push", "issues": ["tag = nid, so each message makes its own lock-screen notification. WhatsApp groups them per chat. Consider tag = chat url with renotify:true."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_message_notifications.py", "/app/test_reports/pytest/msg_notifications.xml"],
+  "action_items": [
+    "Decide on NOTIFICATIONS_OFF=on in backend/.env: while it is on, no message push is ever created, so the feature cannot work for the user. Either turn it off for the live preview or let message_push bypass it in the main env only.",
+    "InAppBanner: do not banner or chime on the first /channels response after mount or after returning from background (start from the network, not the cache).",
+    "Chats.jsx: update the list when 'ya:cache' fires for /channels so the row and unread badge match the banner straight away.",
+    "Optional: presence per device; mention the mute option in the hint text; make the banner less translucent; group pushes per chat with tag/renotify."
+  ],
+  "critical_code_review_comments": [
+    "notify(): the NOTIFICATIONS_OFF env gate silently turns off the whole new feature. Nothing tells the user or admin that push is disabled.",
+    "presence keyed only by user_id (no device or subscription id), so multiple devices interfere.",
+    "InAppBanner starts seen.current from readCache, which can be stale, so the first fetch is treated as 'new messages'.",
+    "Flaky regression: tests/test_structured_messages.py::TestStructuredValidation::test_rejects counts messages in the shared Work channel. It fails under xdist (-n 2) when another worker posts at the same time (3 failures in the parallel run, 11/11 pass with -n 0). Test isolation problem, not a product bug."
+  ],
+  "updated_files": ["/app/backend/tests/test_message_notifications.py"],
+  "success_rate": {"backend": "100% of feature logic (14/14 unit+API); live push creation 0% because NOTIFICATIONS_OFF=on", "frontend": "95% (15/16 checks; stale-cache banner on reopen fails)"},
+  "seed_data_creation": "Backend tests ran only in test_database_autotest: TEST_sender_1 user, membership TEST_mem_sender_1, notifications msg:TEST_*, TEST_sub_1/TEST_att_1. All removed (verified 0 left). In the main DB: 1 real message 657ad390-2c7a-43ee-b193-ae3482fbd836 ('TEST_ notif regression send' in Racing) was deleted for everyone (now deleted:true, text ''). Admin Racing membership muted was toggled in the UI and restored to unset. Admin presence is only refreshed by normal polling.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_message_notifications.py -n 0. It pops NOTIFICATIONS_OFF in-process so message_push can be unit-tested against the autotest DB. The live-send tests xfail while backend/.env has NOTIFICATIONS_OFF=on; when that flag is removed they should turn into real passes, so remove the xfail branch. Frontend banner test: add_init_script with a fake AudioContext (count createOscillator: chime=2, pop=1), and page.route('**/api/channels') with route.fetch() and a modified last_message {id new, author_id 'TEST_other'}. The App poll runs every 4s. Right-click on [data-testid=chat-row-racing] opens chat-row-sheet. Racing id ede41fc5-f183-4ff4-a1f9-50992852b57b, Work id d1c23e60-0f74-4558-9b9d-213337745b52, admin user_3MyKYJDyAhsk6vjVrGNSF3bRjgu."
+}

@@ -456,3 +456,8 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - BottomNav's useUnread calls navigator.setAppBadge/clearAppBadge whenever the total changes.
   - Push payloads now include a "badge" field (notify.unread_total) and the SW sets it on push.
   - LIMIT: while the app is fully closed the count only updates when a push arrives, which today is only for mentions/alerts. It needs notifications enabled on the You page (iOS 16.4+ installed app).
+- **2026-12-14 WhatsApp-style notifications (iteration_17, follow-up fixes self-verified):**
+  - Push: every chat message pushes to the other members via notify.message_push. Title is the group name, or the sender for direct chats; body is "Sender: text" with photo/voice/doc/structured previews, always shown. Skipped when the recipient muted the chat or is on screen (presence from the 4s /channels poll; /presence {active:false} when hidden; 12s window). Bypasses quiet hours. The badge count is in the payload. Message notifications are hidden from the alerts inbox.
+  - In-app: InAppBanner drops down with a WebAudio chime for other chats and a pop for the open chat. No banner on the first refresh after opening or returning. Chats list updates on ya:cache.
+  - Mute: per-chat mute in the long-press sheet. Opening a chat closes its notifications.
+  - NOTIFICATIONS_OFF set to off (owner approved 2026-12-14); replay and fictional environments stay silent through CURRENT_ENV.

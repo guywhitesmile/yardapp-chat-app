@@ -1,6 +1,6 @@
 # Historical WhatsApp replay — how to run (owner-approved test copy = this preview)
 
-Rules: notifications are OFF (NOTIFICATIONS_OFF=on), Yardman is MOCK only and no financial transactions are sent.
+Rules: notifications are now ON (owner approved 2026-12-14); replay/fictional runs stay silent via CURRENT_ENV, Yardman is MOCK only and no financial transactions are sent.
 Demo data was removed on 2026-12-04 (scripts/reset_operational.py). Horses are discovered from the chats themselves and marked needs_review.
 
 1. Put the 7 exports in /app/replay/exports/. Filenames should contain the group name, e.g. "WhatsApp Chat with Work.txt";

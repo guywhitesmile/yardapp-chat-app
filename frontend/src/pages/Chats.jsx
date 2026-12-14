@@ -4,7 +4,7 @@ import { Plus, Search, Archive, ShieldCheck, Pin, Star, Users, X, BellOff } from
 import { Sheet } from "@/components/chat/ChatSheets";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { api, useFetch, fmtTime, errMsg } from "@/lib/api";
+import { api, useFetch, fmtTime, errMsg, readCache } from "@/lib/api";
 import { Spinner, ErrorNote, Btn, inputCls } from "@/components/Shell";
 import AskPanel from "@/components/AskPanel";
 
@@ -98,6 +98,12 @@ function NewChat({ open, onClose }) {
 export default function Chats() {
   const { data, error, loading, reload, setData } = useFetch("/channels");
   const [held, setHeld] = useState(null);
+  useEffect(() => {
+    // the app refreshes the list every few seconds on any page: show it here straight away
+    const f = (e) => { if (e.detail === "/channels") { const c = readCache("/channels"); if (c?.data) setData(c.data); } };
+    window.addEventListener("ya:cache", f);
+    return () => window.removeEventListener("ya:cache", f);
+  }, [setData]);
   const [filter, setFilter] = useState("all");
   const [showArchived, setShowArchived] = useState(false);
   const [q, setQ] = useState("");
@@ -155,7 +161,7 @@ export default function Chats() {
           {loading && !data ? <Spinner /> : shown.map((c) => <ChatRow key={c.id} c={c} onHold={setHeld} />)}
           {held && <RowSheet c={held} onFlag={onFlag} onClose={() => setHeld(null)} />}
           {!loading && !shown.length && <p className="p-8 text-center text-sm text-[#6b7280]">No chats here.</p>}
-          <p className="px-4 pt-4 text-[11px] text-[#9ca3af] flex items-center gap-1"><Users className="h-3 w-3" /> Only groups you belong to are shown. <Star className="h-3 w-3 ml-1" /> Hold a chat for pin, favourite and archive.</p>
+          <p className="px-4 pt-4 text-[11px] text-[#9ca3af] flex items-center gap-1"><Users className="h-3 w-3" /> Only groups you belong to are shown. <Star className="h-3 w-3 ml-1" /> Hold a chat to pin, favourite, mute or archive.</p>
         </>
       )}
       <NewChat open={newOpen} onClose={() => setNewOpen(false)} />
