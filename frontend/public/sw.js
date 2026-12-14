@@ -1,8 +1,8 @@
-const CACHE = "yardapp-shell-v9";
+const CACHE = "yardapp-shell-v10";
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/apple-touch-icon.png", "/img/hdeb-logo.png"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.filter((p) => p !== "/"))).then(refreshShell).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
@@ -10,16 +10,32 @@ self.addEventListener("activate", (e) => {
 // App shell is served instantly from the phone (like a native app) and refreshed in the background.
 // API responses and attachments are never cached by the service worker.
 const refresh = (req, key) => fetch(req).then((res) => { if (res.ok || res.type === "opaque") { const cl = res.clone(); caches.open(CACHE).then((c) => c.put(key || req, cl)); } return res; });
+// A new version's page is only swapped in once its scripts and styles are already on the phone, so opening never waits on a download.
+let shellBusy = null;
+const refreshShell = () => shellBusy || (shellBusy = (async () => {
+  try {
+    const res = await fetch("/", { cache: "no-store" });
+    if (!res.ok) return;
+    const html = await res.clone().text();
+    const c = await caches.open(CACHE);
+    const assets = [...new Set(html.match(/\/static\/[^"'\s>]+/g) || [])];
+    const missing = (await Promise.all(assets.map(async (a) => ((await c.match(a)) ? null : a)))).filter(Boolean);
+    await c.addAll(missing);
+    await c.put("/", res);
+  } catch (_) { /* offline: keep the current version */ } finally { shellBusy = null; }
+})());
 self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET") return;
-  if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com") {
-    e.respondWith(caches.match(e.request).then((hit) => hit || refresh(e.request)));  // fonts kept on the phone so opening never waits on Google
+  const clerk = /clerk/.test(url.hostname) && url.pathname.includes("/npm/@clerk/");
+  if (url.hostname === "fonts.googleapis.com" || url.hostname === "fonts.gstatic.com" || clerk) {
+    // fonts and the sign-in script are kept on the phone so opening never waits on them (refreshed quietly)
+    e.respondWith(caches.match(e.request).then((hit) => { if (hit && !clerk) return hit; const net = refresh(e.request); if (hit) { net.catch(() => {}); return hit; } return net; }));
     return;
   }
   if (url.pathname.startsWith("/api/") || url.origin !== self.location.origin) return;
   if (e.request.mode === "navigate") {
-    e.respondWith(caches.match("/").then((hit) => { const net = refresh(e.request, "/"); return hit || net; }).catch(() => fetch(e.request)));
+    e.respondWith(caches.match("/").then((hit) => { if (hit) { e.waitUntil(refreshShell()); return hit; } return fetch(e.request); }).catch(() => fetch(e.request)));
     return;
   }
   if (url.pathname.startsWith("/static/") || url.pathname.startsWith("/img/") || SHELL.includes(url.pathname)) {

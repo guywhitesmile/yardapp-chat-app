@@ -52,7 +52,10 @@ function Transcript({ m, mine, reload }) {
 }
 
 function Ticks({ m }) {
-  if (m.pending) return <span className="flex items-center gap-0.5" data-testid="msg-pending"><Clock className="h-3 w-3" />not yet sent</span>;
+  if (m.pending) {
+    if (Date.now() - (m.sending_at || 0) < 20000) return <Clock className="h-3.5 w-3.5" aria-label="Sending" data-testid="msg-sending" />;  // shown instantly, like WhatsApp's clock
+    return <span className="flex items-center gap-0.5" data-testid="msg-pending"><Clock className="h-3 w-3" />not yet sent</span>;
+  }
   if (m.read_by >= m.member_count && m.member_count > 0) return <CheckCheck className="h-4 w-4 text-[#53bdeb]" aria-label="Read by all" />;
   return m.read_by > 0 ? <CheckCheck className="h-4 w-4" aria-label={`Read by ${m.read_by}`} /> : <Check className="h-4 w-4" aria-label="Sent" />;
 }
@@ -298,7 +301,14 @@ export function ChatThreadInner() {
   const members = (info.data?.members || []).filter((x) => x.user_id !== me.user_id && x.name);
   const names = new Set((info.data?.members || []).map((x) => (x.name || "").split(" ")[0].toLowerCase()));
   const pinnedIds = new Set((info.data?.pinned || []).map((p) => p.id));
-  useEffect(() => { const t = setInterval(() => { msgs.reload(); setPending(outbox.all().filter((o) => o.channel_id === id)); }, 5000); return () => clearInterval(t); }, [id]); // eslint-disable-line
+  useEffect(() => {
+    const t = setInterval(() => {
+      msgs.reload();
+      if (outbox.all().some((o) => Date.now() - (o.sending_at || 0) > 20000)) outbox.flush().then(() => setPending(outbox.all().filter((o) => o.channel_id === id)));
+      else setPending(outbox.all().filter((o) => o.channel_id === id));
+    }, 5000);
+    return () => clearInterval(t);
+  }, [id]); // eslint-disable-line
   useEffect(() => { if (!divider) { const d = (msgs.data || []).find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data]); // eslint-disable-line
   useEffect(() => { if (atBottom) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length, kb?.height]); // eslint-disable-line
   useEffect(() => { if (sp.get("camera")) setTimeout(() => camRef.current?.click(), 300); }, [sp]);
@@ -350,10 +360,19 @@ export function ChatThreadInner() {
       try { await api.patch(`/messages/${editing.id}`, { text }); setEditing(null); setText(""); msgs.reload(); } catch (e) { toast.error(errMsg(e)); }
       return;
     }
-    const item = { channel_id: id, text, client_id: newId(), reply_to: reply?.id, created_at: new Date().toISOString() };
+    const item = { channel_id: id, text, client_id: newId(), reply_to: reply?.id, created_at: new Date().toISOString(), sending_at: Date.now() };
+    const sync = () => setPending(outbox.all().filter((o) => o.channel_id === id));
+    outbox.add(item); sync();  // the bubble appears the instant Send is tapped; the server catches up behind it
     setText(""); setReply(null); setAtBottom(true);
-    try { await api.post(`/channels/${id}/messages`, item); msgs.reload(); }
-    catch (e) { if (!e.response) { outbox.add(item); setPending(outbox.all().filter((o) => o.channel_id === id)); toast.warning("Offline — message queued, not yet on server"); } else toast.error(errMsg(e)); }
+    try {
+      const r = await api.post(`/channels/${id}/messages`, item);
+      outbox.remove(item.client_id);
+      msgs.setData((d) => (d && !d.some((m) => m.id === r.data.id) ? [...d, r.data] : d));
+      sync(); msgs.reload();
+    } catch (e) {
+      if (e.response) { outbox.remove(item.client_id); toast.error(errMsg(e)); }  // rejected by the server; network failures stay queued and retry
+      sync();
+    }
   };
   const uploadOne = async (file) => {
     const fd = new FormData(); fd.append("file", file); fd.append("channel_id", id);

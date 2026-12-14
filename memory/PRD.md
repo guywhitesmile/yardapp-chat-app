@@ -441,3 +441,7 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - Backend: POST /api/horse-dailies-demo saves into the horse records (shared structured._save), idempotent via demo_submissions; POST /api/horse-dailies-demo/{cid}/undo withdraws.
   - Sharing: the share screen sends a wa.me link with a monospace ``` block (lib/waFormat.js); temperatures use the saved, backend-rounded value.
 - **2026-12-13 Share as picture:** lib/waImage.js tableImage() draws a 1080px canvas table (tinted header, logo, columns, notes, footer). It is shared via navigator.share({files}) (the iOS share sheet, then WhatsApp); desktop downloads it instead.
+- **2026-12-14 instant reopen v2 + instant send:**
+  - SW: a new index.html is only swapped in after its /static assets are cached (refreshShell). This fixes the white screen on the first open after each deploy, caused by the render-blocking CSS download. The Clerk sign-in scripts are cached with stale-while-revalidate.
+  - Chat send is optimistic: the message goes into the outbox and the bubble shows a clock instantly. On success it's replaced by the server message. Network failures stay queued (retried every 5s after 20s, deduped by client_id); server rejections are removed with a toast.
+  - Verified: offline reopen paints in 0.2s, and with a 3s-delayed POST the bubble appears in 0.11s with one copy.
