@@ -1,11 +1,21 @@
-const CACHE = "yardapp-shell-v15";
-const SHELL = ["/", "/manifest.json", "/icon-192.png", "/apple-touch-icon.png", "/img/hdeb-logo.png"];
+const CACHE = "yardapp-shell-v16";
+const SHELL = ["/", "/manifest.json", "/icon-192.png", "/apple-touch-icon.png", "/img/hdeb-logo.png",
+  "/img/work.jpg", "/img/racing.jpg", "/img/clipping.jpg", "/img/chiro.jpg", "/img/gallops.jpg", "/img/travel.jpg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.filter((p) => p !== "/"))).then(refreshShell).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  // carry chat photos, fonts and the sign-in script over to the new version so they never re-download after an update
+  const keep = (u) => { const p = new URL(u); return p.origin !== self.location.origin || p.pathname.startsWith("/img/") || p.pathname.startsWith("/icon") || p.pathname === "/apple-touch-icon.png"; };
+  e.waitUntil(caches.keys().then(async (ks) => {
+    const now = await caches.open(CACHE);
+    for (const k of ks.filter((x) => x !== CACHE)) {
+      const old = await caches.open(k);
+      for (const req of await old.keys()) if (keep(req.url) && !(await now.match(req))) { const res = await old.match(req); if (res) await now.put(req, res); }
+      await caches.delete(k);
+    }
+  }).catch(() => {}).then(() => self.clients.claim()));
 });
 // App shell is served instantly from the phone (like a native app) and refreshed in the background.
 // API responses and attachments are never cached by the service worker.

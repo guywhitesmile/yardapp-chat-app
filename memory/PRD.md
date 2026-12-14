@@ -461,3 +461,4 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - In-app: InAppBanner drops down with a WebAudio chime for other chats and a pop for the open chat. No banner on the first refresh after opening or returning. Chats list updates on ya:cache.
   - Mute: per-chat mute in the long-press sheet. Opening a chat closes its notifications.
   - NOTIFICATIONS_OFF set to off (owner approved 2026-12-14); replay and fictional environments stay silent through CURRENT_ENV.
+- **2026-12-14 chat photos instant:** SW activate now carries /img, icons, fonts and the Clerk script into the new cache instead of deleting them on every version bump (that caused the re-download after each publish). The chat photos are pre-cached in SHELL. Verified: an offline reopen loads all photos.
