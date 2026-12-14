@@ -26,13 +26,13 @@ function ChatRow({ c, onFlag }) {
         <div className="flex-1 min-w-0 py-3 pr-4 border-b border-[#eeeff1]">
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-bold text-[17px] truncate flex items-center gap-1">{c.name}{c.pinned && <Pin className="h-3.5 w-3.5 text-[#9ca3af]" />}</span>
-            <span className={`text-[13px] tnum shrink-0 ${unread ? "text-[#1f8a44] font-semibold" : "text-[#6b7280]"}`}>{fmtTime(c.last_message?.created_at)}</span>
+            <span className={`text-[13px] tnum shrink-0 ${unread ? "text-[#e5484d] font-semibold" : "text-[#6b7280]"}`}>{fmtTime(c.last_message?.created_at)}</span>
           </div>
-          <div className="flex items-center justify-between gap-2 mt-0.5">
+          <div className="flex items-start justify-between gap-2 mt-0.5">
             <p className="text-[15px] text-[#4b5563] line-clamp-2 leading-snug">
               {c.last_message ? <>{c.last_message.author && c.type === "group" && c.name === "Work" ? `${c.last_message.author.split(" ")[0]}: ` : ""}{c.last_message.text}</> : <span className="italic">No messages yet</span>}
             </p>
-            {unread && <span data-testid={`unread-${c.id}`} className="h-6 min-w-6 px-1.5 rounded-full bg-[#1f8a44] text-white text-xs font-bold flex items-center justify-center shrink-0">{c.unread}</span>}
+            {unread && <span data-testid={`unread-${c.id}`} className="mt-0.5 h-[22px] min-w-[22px] px-1.5 rounded-full bg-[#e5484d] text-white text-[12.5px] font-bold tnum flex items-center justify-center shrink-0">{c.unread > 99 ? "99+" : c.unread}</span>}
           </div>
         </div>
       </Link>

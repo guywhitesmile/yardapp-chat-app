@@ -449,3 +449,4 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - patchChannelCache() updates the saved /channels list from what you see or send in a thread.
   - The Signed shell refreshes /channels every 20s and whenever the app comes back to the foreground (visibilitychange); useFetch also reloads on foreground.
   - The Chats offline banner only shows when there's no saved copy.
+- **2026-12-14 unread badges:** red (#e5484d) count badge under the time (99+ cap), and the time turns red when unread. Mirrored in the index.html boot screen.
