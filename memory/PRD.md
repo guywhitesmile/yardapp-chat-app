@@ -452,3 +452,7 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - **2026-12-14 unread badges:** red (#e5484d) count badge under the time (99+ cap), and the time turns red when unread. Mirrored in the index.html boot screen.
 - **2026-12-14 Chats rows:** the ⋮ button is removed, so the time and unread badge sit at the far right like WhatsApp. Pin/Favourite/Archive now open from a long-press (or right-click) bottom sheet, chat-row-sheet.
 - **2026-12-14 nav unread badge:** red total unread (non-archived) on the Chats tab icon. It is computed from the saved /channels cache (writeCache dispatches "ya:cache"), so it updates live on every page and is mirrored in the boot screen.
+- **2026-12-14 home-screen icon badge:**
+  - BottomNav's useUnread calls navigator.setAppBadge/clearAppBadge whenever the total changes.
+  - Push payloads now include a "badge" field (notify.unread_total) and the SW sets it on push.
+  - LIMIT: while the app is fully closed the count only updates when a push arrives, which today is only for mentions/alerts. It needs notifications enabled on the You page (iOS 16.4+ installed app).

@@ -33,6 +33,11 @@ function useUnread() {
     window.addEventListener("ya:cache", f);
     return () => window.removeEventListener("ya:cache", f);
   }, []);
+  useEffect(() => {
+    // number on the home-screen app icon (iPhone 16.4+ installed app, once notifications are allowed)
+    if (!navigator.setAppBadge) return;
+    (n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
+  }, [n]);
   return n;
 }
 

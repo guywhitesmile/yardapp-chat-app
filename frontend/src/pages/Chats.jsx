@@ -154,7 +154,7 @@ export default function Chats() {
           {loading && !data ? <Spinner /> : shown.map((c) => <ChatRow key={c.id} c={c} onHold={setHeld} />)}
           {held && <RowSheet c={held} onFlag={onFlag} onClose={() => setHeld(null)} />}
           {!loading && !shown.length && <p className="p-8 text-center text-sm text-[#6b7280]">No chats here.</p>}
-          <p className="px-4 pt-4 text-[11px] text-[#9ca3af] flex items-center gap-1"><Users className="h-3 w-3" /> Only groups you belong to are shown. <Star className="h-3 w-3 ml-1" /> Long-press options via keyboard menu.</p>
+          <p className="px-4 pt-4 text-[11px] text-[#9ca3af] flex items-center gap-1"><Users className="h-3 w-3" /> Only groups you belong to are shown. <Star className="h-3 w-3 ml-1" /> Hold a chat for pin, favourite and archive.</p>
         </>
       )}
       <NewChat open={newOpen} onClose={() => setNewOpen(false)} />

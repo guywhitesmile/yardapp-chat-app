@@ -1,4 +1,4 @@
-const CACHE = "yardapp-shell-v13";
+const CACHE = "yardapp-shell-v14";
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/apple-touch-icon.png", "/img/hdeb-logo.png"];
 
 self.addEventListener("install", (e) => {
@@ -47,7 +47,8 @@ self.addEventListener("fetch", (e) => {
 self.addEventListener("push", (e) => {
   let d = { title: "YardApp", body: "You have a new YardApp update", url: "/" };
   try { d = { ...d, ...e.data.json() }; } catch (_) {}
-  e.waitUntil(self.registration.showNotification(d.title, { body: d.body, icon: "/icon-192.png", badge: "/icon-192.png", tag: d.nid, data: d }));
+  const badge = typeof d.badge === "number" && self.navigator.setAppBadge ? (d.badge > 0 ? self.navigator.setAppBadge(d.badge) : self.navigator.clearAppBadge()).catch(() => {}) : Promise.resolve();
+  e.waitUntil(Promise.all([badge, self.registration.showNotification(d.title, { body: d.body, icon: "/icon-192.png", badge: "/icon-192.png", tag: d.nid, data: d })]));
 });
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

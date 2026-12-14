@@ -76,6 +76,15 @@ async def notify(user_id: str, title: str, body: str, link: str = "/", urgent: b
     return clean(n)
 
 
+async def unread_total(user_id: str) -> int:
+    """Unread chat messages across the user's non-archived chats: the number on the home-screen app icon."""
+    total = 0
+    for m in await find_all("memberships", {"user_id": user_id, "archived": {"$ne": True}}):
+        total += await db.messages.count_documents({"channel_id": m["channel_id"], "author_id": {"$ne": user_id},
+                                                    "created_at": {"$gt": m.get("last_read_at") or ""}})
+    return total
+
+
 async def _push_send(payload):
     att = await db.notification_attempts.find_one({"id": payload["attempt_id"]}, {"_id": 0})
     if not att or att["status"] != "queued":
@@ -87,7 +96,7 @@ async def _push_send(payload):
         return
     cfg = await notify_cfg()
     body = n["body"] if (cfg["lockscreen_details"] or sub.get("show_details")) else "You have a new YardApp update"
-    data = json.dumps({"title": "YardApp", "body": body, "url": n["link"], "nid": n["id"]})
+    data = json.dumps({"title": "YardApp", "body": body, "url": n["link"], "nid": n["id"], "badge": await unread_total(att["user_id"])})
     from pywebpush import webpush, WebPushException
     try:
         await asyncio.to_thread(webpush, subscription_info=sub["subscription"], data=data,
