@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
@@ -86,6 +86,8 @@ export default function HorseDetail() {
   const { id } = useParams();
   const me = useMe();
   const [sp, setSp] = useSearchParams();
+  const loc = useLocation();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(null);
   const { data: h, error, loading, reload } = useFetch(`/horses/${id}`, [id]);
   const { data: rawOps } = useFetch(`/operations?horse_id=${id}`, [id]);
@@ -94,7 +96,13 @@ export default function HorseDetail() {
   const ops = live(rawOps).filter((o) => !o.merged_into).sort((a, b) => opKey(b).localeCompare(opKey(a)));
   const d = sectionData(h, ops);
   const view = sp.get("s");
-  const go = (s) => { setSp(s ? { s } : {}); window.scrollTo(0, 0); };
+  const go = (s) => {
+    // a section opened from the profile goes back the same way, so "‹ Horses" then returns to the list
+    if (s) setSp({ s }, { state: { fromProfile: true } });
+    else if (loc.state?.fromProfile) navigate(-1);
+    else setSp({}, { replace: true });
+    window.scrollTo(0, 0);
+  };
   const sheet = <OpSheet id={open} onClose={() => setOpen(null)} />;
   if (view) {
     const s = SECTION[view], V = VIEWS[view];
@@ -113,7 +121,7 @@ export default function HorseDetail() {
   const status = (h.status || "active").replaceAll("_", " ");
   return (
     <Page testid="horse-detail">
-      <Back label="Horses" />
+      <Back to="/horses" label="Horses" />
       <h1 className="text-[30px] font-extrabold tracking-[-0.03em] leading-tight mt-1" data-testid="horse-name">{h.name}</h1>
       <div className="flex items-center gap-2 mt-1 flex-wrap" data-testid="horse-status">
         <span className={`text-[12.5px] font-semibold px-2.5 py-0.5 rounded-full capitalize ${h.status === "active" ? "bg-[#E7F6EC] text-[#166534]" : "bg-[#F3F4F6] text-[#4B5563]"}`}>{status}</span>
