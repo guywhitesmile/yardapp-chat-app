@@ -16,6 +16,9 @@ TYPES = {
     "oats_left": {"label": "Left their oats behind", "fields": "none"},
     "temperatures": {"label": "Temperatures", "fields": "temperature"},
 }
+from structured_forms import FORMS, kind_of, visible, summary  # noqa: E402
+TYPES.update({k: {"label": v["label"], "fields": "form"} for k, v in FORMS.items()})
+DEFAULT_TOP = ["peptizole", "antepsin", "oats_left", "temperatures"]
 
 
 class EntryIn(BaseModel):
@@ -24,6 +27,7 @@ class EntryIn(BaseModel):
     last_date: Optional[str] = None
     temperature: Optional[float] = None
     note: Optional[str] = None
+    values: Optional[dict] = None
 
     @field_validator("note")
     @classmethod
@@ -53,8 +57,68 @@ def _dm(d: str) -> str:
 
 def _line(t: str, name: str, e: dict) -> str:
     f = TYPES[t]["fields"]
+    if f == "form":
+        s = f"{name} — {summary(t, e['values'])}"
+        return f"{s} — {e['note']}" if e.get("note") else s
     s = f"{name} — {_dm(e['start_date'])} to {_dm(e['last_date'])}" if f == "dates" else f"{name} — {e['temperature']:g}°" if f == "temperature" else name
     return f"{s} — {e['note']}" if e.get("note") else s
+
+
+def _form_values(t: str, name: str, raw: dict) -> dict:
+    """Keep only the fields shown for the chosen answers; required ones must be filled. Nothing is ever filled in for the user."""
+    vals = {}
+    for f in FORMS[t]["fields"]:
+        if not visible(f, vals):
+            continue
+        v = raw.get(f["k"])
+        v = " ".join(str(v).split()) if isinstance(v, str) else v
+        if v in (None, ""):
+            if f.get("req"):
+                raise HTTPException(422, f"{name}: {(f['label'] or 'choose an option').lower()} is required")
+            continue
+        if f["kind"] == "chips" and v not in f["options"]:
+            raise HTTPException(422, f"{name}: choose a {f['label'].lower() or 'option'} from the list")
+        if f["kind"] == "date":
+            try:
+                date.fromisoformat(v)
+            except (TypeError, ValueError):
+                raise HTTPException(422, f"{name}: {f['label'].lower()} is not a date")
+            if f.get("after") and vals.get(f["after"]) and v < vals[f["after"]]:
+                raise HTTPException(422, f"{name}: last day is before the start date")
+        if f["kind"] == "number":
+            try:
+                v = round(float(str(v).replace(",", ".")), 1)
+            except ValueError:
+                raise HTTPException(422, f"{name}: {f['label'].lower()} must be a number")
+            if not f["min"] <= v <= f["max"]:
+                raise HTTPException(422, f"{name}: {f['label'].lower()} must be {f['min']}–{f['max']}")
+        if f["kind"] in ("text", "product") and len(v) > 120:
+            raise HTTPException(422, f"{name}: {f['label'].lower()} is too long")
+        vals[f["k"]] = v
+    vals["kind"] = kind_of({k: v for k, v in vals.items() if isinstance(v, str)})
+    return vals
+
+
+async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
+    v, at, hid = entry["values"], src["at"], entry["horse_id"]
+    day = v.get("date") or v.get("start") or local_date(at)
+    when = at if day == local_date(at) else f"{day}T12:00:00+00:00"
+    line = f"{FORMS[t]['label']}: {summary(t, v)}" + (f" — {entry['note']}" if entry.get("note") else "")
+    if t == "weights" and v.get("kg") is not None:
+        from treatments import add_measurement
+        r = await add_measurement(member, {"horse_id": hid, "type": "weight", "value": str(v["kg"]), "unit": "kg", "occurred_at": when, "occurred_precision": "time" if when == at else "date",
+                                           "occurred_date": day, "client_id": f"structured|{src['message_id']}|{i}", "notes": entry.get("note")}, src)
+        return {"collection": "measurements", "id": r["id"]}
+    if t == "other_medication":
+        from treatments import create_instruction
+        ins = await create_instruction(member, {"horse_id": hid, "product": v["product"], "start_date": v["start"], "end_date": v.get("last"), "dose": v.get("dose"),
+                                                "frequency": v.get("frequency"), "reported_status": v["status"], "notes": entry.get("note"),
+                                                "reason": f"Reported in chat as '{v['status']}' (structured message); not a record of administration"}, src)
+        return {"collection": "treatment_instructions", "id": ins["id"]}
+    # everything else is kept as the structured entry itself, shown in its horse record section (no tasks, no charges)
+    await record_event(member["user_id"], f"structured.{t}", [hid], when, line, ref={"collection": "structured_entries", "type": t}, source=src,
+                       status={"instruction": "planned", "reported_completed": "completed"}.get(v["kind"], "observed"))
+    return {"collection": "structured_entries"}
 
 
 async def _validate(member, body: StructuredIn) -> list[dict]:
@@ -80,6 +144,12 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
                 raise HTTPException(422, f"{h['name']}: last date is before start date")
         if f == "temperature" and (e.temperature is None or not 30 <= e.temperature <= 45):
             raise HTTPException(422, f"{h['name']}: enter a temperature in °C (30–45)")
+        if f == "form":
+            vals = _form_values(body.type, h["name"], e.values or {})
+            if e.note:
+                vals["note"] = e.note
+            out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals, "note": e.note})
+            continue
         vals = {"start_date": e.start_date, "last_date": e.last_date} if f == "dates" else {"temperature_c": round(e.temperature, 1)} if f == "temperature" else {}
         if e.note:
             vals["note"] = e.note
@@ -93,6 +163,8 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
     label = TYPES[t]["label"]
     at = source["at"]
     src = {**source, "item_idx": i}
+    if TYPES[t]["fields"] == "form":
+        return await _record_form(member, t, entry, i, src)
     if t == "temperatures":
         from treatments import add_measurement
         r = await add_measurement(member, {"horse_id": entry["horse_id"], "type": "temperature", "value": str(entry["temperature"]), "unit": "C",
@@ -120,6 +192,18 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
     ch = await potential_charges(member["user_id"], [entry["horse_id"]], "MED", desc, entry["start_date"],
                                  {**{k: source[k] for k in ("message_id", "channel_id")}, "op_id": ins.get("op_id"), "structured": True}, f"structured|{source['message_id']}|{i}")
     return {"collection": "treatment_instructions", "id": ins["id"], "potential_charge_ids": [c["id"] for c in ch]}
+
+
+@router.get("/structured/types")
+async def structured_types(member: dict = Depends(active_member)):
+    """All categories with their fields, plus this person's four most used (defaults until they have history)."""
+    rows = await db.structured_entries.aggregate([{"$match": {"sender_id": member["user_id"]}}, {"$group": {"_id": {"t": "$type", "m": "$message_id"}}},
+                                                  {"$group": {"_id": "$_id.t", "n": {"$sum": 1}}}]).to_list(100)
+    usage = {r["_id"]: r["n"] for r in rows if r["_id"] in TYPES}
+    top = sorted(usage, key=lambda k: -usage[k])[:4] if sum(usage.values()) >= 5 else []
+    top += [k for k in DEFAULT_TOP if k not in top][: 4 - len(top)]
+    products = sorted({p for p in await db.treatment_instructions.distinct("product") if isinstance(p, str) and p and p.lower() not in ("peptizole", "antepsin")})[:200]
+    return {"top": top, "usage": usage, "forms": FORMS, "products": products}
 
 
 @router.post("/channels/{cid}/structured")

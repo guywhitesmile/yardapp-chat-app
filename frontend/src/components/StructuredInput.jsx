@@ -12,22 +12,57 @@ export const STYPES = [
   { key: "temperatures", label: "Temperatures", fields: "temperature" },
 ];
 const BLUE = "#1a73e8";
-export const emptyStructured = () => ({ open: false, type: null, q: "", entries: [], draft: { horse: null, hq: "", start: "", last: "", temp: "", note: "" } });
-const tdef = (s) => STYPES.find((t) => t.key === s.type);
+const todayISO = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
+// The chat categories beyond the first four come from the server (fields, search words, this person's most used), kept on the phone.
+let REG = (() => { try { return JSON.parse(localStorage.getItem("ya_stypes") || "null"); } catch { return null; } })() || { top: STYPES.map((t) => t.key), forms: {}, products: [] };
+const allTypes = () => [...STYPES, ...Object.entries(REG.forms || {}).map(([key, f]) => ({ key, label: f.label, fields: "form", form: f.fields, aliases: f.aliases || [] }))];
+export const typeDef = (key) => allTypes().find((t) => t.key === key);
+export function useStructuredTypes() {
+  const [reg, setReg] = useState(REG);
+  useEffect(() => {
+    import("@/lib/api").then(({ api }) => api.get("/structured/types")).then((r) => { REG = r.data; try { localStorage.setItem("ya_stypes", JSON.stringify(r.data)); } catch { /* full */ } setReg(r.data); }).catch(() => {});
+  }, []);
+  return reg;
+}
+const shown = (f, v) => Object.entries(f.show || {}).every(([k, opts]) => opts.includes(v[k]));
+const formDefaults = (t) => Object.fromEntries((t?.form || []).filter((f) => f.kind === "date" && f.req).map((f) => [f.k, todayISO()]));
+function formValid(t, v) {
+  for (const f of t.form) {
+    if (!shown(f, v)) continue;
+    const x = v[f.k];
+    if (x === undefined || x === null || x === "") { if (f.req) return false; continue; }
+    if (f.kind === "number") { const n = parseFloat(String(x).replace(",", ".")); if (!(n >= f.min && n <= f.max)) return false; }
+    if (f.after && v[f.after] && x < v[f.after]) return false;
+  }
+  return true;
+}
+const formValues = (t, v) => Object.fromEntries(t.form.filter((f) => shown(f, v) && v[f.k] !== undefined && v[f.k] !== "").map((f) => [f.k, f.kind === "number" ? parseFloat(String(v[f.k]).replace(",", ".")) : typeof v[f.k] === "string" ? v[f.k].trim() : v[f.k]]));
+export function formSummary(t, v) {
+  return (t.form || []).filter((f) => shown(f, v) && v[f.k] !== undefined && v[f.k] !== "").map((f) => {
+    const x = v[f.k];
+    if (f.kind === "date") return `${f.k === "last" ? "to " : ""}${x.slice(8, 10)}/${x.slice(5, 7)}`;
+    if (f.k === "kg") return `${x} kg`;
+    if (f.k === "sq" || f.k === "gl") return `${f.k.toUpperCase()} ${x}`;
+    return String(x);
+  }).join(" · ");
+}
+export const emptyStructured = () => ({ open: false, type: null, q: "", all: false, entries: [], draft: { horse: null, hq: "", start: "", last: "", temp: "", note: "", v: {} } });
+const tdef = (s) => typeDef(s.type);
 
 export function draftValid(s) {
   const t = tdef(s), d = s.draft;
   if (!t || !d.horse) return false;
+  if (t.fields === "form") return formValid(t, d.v || {});
   if (t.fields === "dates") return !!d.start && !!d.last && d.last >= d.start;
   if (t.fields === "temperature") { const v = parseFloat(String(d.temp).replace(",", ".")); return v >= 30 && v <= 45; }
   return true;
 }
-const toEntry = (d) => ({ horse_id: d.horse.id, horse_name: d.horse.name, start_date: d.start || undefined, last_date: d.last || undefined,
+const toEntry = (d, t) => (t?.fields === "form" ? { horse_id: d.horse.id, horse_name: d.horse.name, values: formValues(t, d.v || {}), note: (d.note || "").trim() || undefined } : { horse_id: d.horse.id, horse_name: d.horse.name, start_date: d.start || undefined, last_date: d.last || undefined,
   temperature: d.temp ? parseFloat(String(d.temp).replace(",", ".")) : undefined, note: (d.note || "").trim() || undefined });
-export const allEntries = (s) => [...s.entries, ...(draftValid(s) ? [toEntry(s.draft)] : [])];
+export const allEntries = (s) => [...s.entries, ...(draftValid(s) ? [toEntry(s.draft, tdef(s))] : [])];
 export const draftBlocked = (s) => !!s.draft.horse && !draftValid(s);
 const dm = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
-const baseLine = (t, e) => t.fields === "dates" ? `${e.horse_name} — ${dm(e.start_date)} to ${dm(e.last_date)}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
+const baseLine = (t, e) => t.fields === "form" ? `${e.horse_name} — ${formSummary(t, e.values || {})}` : t.fields === "dates" ? `${e.horse_name} — ${dm(e.start_date)} to ${dm(e.last_date)}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
 export const entryLine = (t, e) => (e.note ? `${baseLine(t, e)} — ${e.note}` : baseLine(t, e));
 
 export function StructuredBar({ onOpen, open }) {
@@ -78,24 +113,69 @@ function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef }) {
 }
 
 function TypeSearch({ s, set }) {
-  const ref = useRef();
-  useEffect(() => { ref.current?.focus(); }, []);
+  const reg = useStructuredTypes();
   const n = s.q.trim().toLowerCase();
-  const list = STYPES.filter((t) => !n || t.label.toLowerCase().includes(n));
+  const types = allTypes();
+  const choose = (t) => set({ ...s, type: t.key, q: "", draft: { ...emptyStructured().draft, v: formDefaults(t) } });
+  const match = (t) => t.label.toLowerCase().includes(n) || (t.aliases || []).some((a) => a.toLowerCase().includes(n));
+  // typing searches every category and its yard words; otherwise this person's four most used, then all A–Z on request
+  const list = n ? types.filter(match).sort((a, b) => (a.label.toLowerCase().startsWith(n) ? 0 : 1) - (b.label.toLowerCase().startsWith(n) ? 0 : 1) || a.label.localeCompare(b.label))
+    : s.all ? [...types].sort((a, b) => a.label.localeCompare(b.label)) : (reg.top || []).map(typeDef).filter(Boolean);
   return (
     <div>
       <div className="flex items-center gap-2 h-9 rounded-lg bg-[#f0f2f5] px-3">
         <Search className="h-4 w-4 text-[#667781]" />
-        <input ref={ref} value={s.q} onChange={(e) => set({ ...s, q: e.target.value })} placeholder="What do you want to add?"
-          onKeyDown={(e) => { if (e.key === "Enter" && list[0]) set({ ...s, type: list[0].key }); }}
+        <input value={s.q} onChange={(e) => set({ ...s, q: e.target.value })} placeholder="What do you want to add?" autoComplete="off"
+          onKeyDown={(e) => { if (e.key === "Enter" && list[0]) choose(list[0]); }}
           className="flex-1 bg-transparent text-[15px] focus:outline-none" data-testid="structured-type-search" />
       </div>
-      <div className="mt-1">
+      <div className={`mt-1 ${s.all || n ? "max-h-[42dvh] overflow-y-auto overscroll-contain" : ""}`} data-testid="structured-type-list">
         {list.map((t) => (
-          <button key={t.key} onClick={() => set({ ...s, type: t.key })} className="block w-full text-left px-2 py-2 text-[15px] rounded-md active:bg-[#eef4fe] hover:bg-[#f5f6f6]"
+          <button key={t.key} onClick={() => choose(t)} className="block w-full text-left px-2 py-2 text-[15px] rounded-md active:bg-[#eef4fe] hover:bg-[#f5f6f6]"
             data-testid={`structured-type-${t.key}`}>{t.label}</button>
         ))}
+        {n && !list.length && <p className="px-2 py-2 text-[14px] text-[#667781]" data-testid="structured-type-none">No category matches</p>}
       </div>
+      {!n && <button onClick={() => set({ ...s, all: !s.all })} className="px-2 py-1.5 text-[14px] font-medium" style={{ color: BLUE }} data-testid="structured-view-all">{s.all ? "Show fewer" : "View all categories"}</button>}
+    </div>
+  );
+}
+
+function Chips({ f, value, onChange }) {
+  return (
+    <div className="mt-2" data-testid={`structured-field-${f.k}`}>
+      {f.label && <span className="block text-[12px] text-[#667781] mb-1">{f.label}{f.req ? "" : " (optional)"}</span>}
+      <div className="flex flex-wrap gap-1.5">
+        {f.options.map((o) => (
+          <button key={o} type="button" onClick={() => onChange(value === o ? "" : o)} aria-pressed={value === o}
+            className={`h-8 px-3 rounded-full text-[14px] border transition-colors ${value === o ? "bg-[#1a73e8] border-[#1a73e8] text-white" : "bg-white border-[#d1d7db] text-[#111b21]"}`}
+            data-testid={`structured-opt-${f.k}-${o.replace(/\W+/g, "-").toLowerCase()}`}>{o}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function FormFields({ t, v, setV, products }) {
+  const vis = t.form.filter((f) => shown(f, v));
+  const dates = vis.filter((f) => f.kind === "date");
+  return (
+    <div className="max-h-[38dvh] overflow-y-auto overscroll-contain -mx-1 px-1" data-testid="structured-form">
+      {vis.map((f) => {
+        const on = (x) => setV({ ...v, [f.k]: x });
+        if (f.kind === "chips") return <Chips key={f.k} f={f} value={v[f.k]} onChange={on} />;
+        if (f.kind === "date") return null;
+        const common = { value: v[f.k] ?? "", onChange: (e) => on(e.target.value), placeholder: `${f.label}${f.req ? "" : " (optional)"}`, className: `${fieldCls} mt-2`, "data-testid": `structured-field-${f.k}` };
+        if (f.kind === "number") return <input key={f.k} {...common} type="text" inputMode="decimal" onChange={(e) => on(e.target.value.replace(/[^0-9.,]/g, ""))} />;
+        if (f.kind === "product") return <div key={f.k}><input {...common} list="structured-products" autoCapitalize="words" autoComplete="off" /><datalist id="structured-products">{(products || []).map((p) => <option key={p} value={p} />)}</datalist></div>;
+        return <input key={f.k} {...common} autoCapitalize="sentences" />;
+      })}
+      {dates.length > 0 && (
+        <div className="grid grid-cols-2 gap-3 mt-2">
+          {dates.map((f) => <DateField key={f.k} label={`${f.label}${f.req ? "" : " (optional)"}`} strong={f.k === "last"} value={v[f.k] || ""} min={f.after ? v[f.after] : undefined}
+            onChange={(x) => setV({ ...v, [f.k]: x, ...(f.k === "start" && v.last && v.last < x ? { last: "" } : {}) })} testid={`structured-date-${f.k}`} />)}
+        </div>
+      )}
     </div>
   );
 }
@@ -149,23 +229,23 @@ export function StructuredPanel({ s, set, horses }) {
   const refocus = () => setTimeout(() => horseRef.current?.focus(), 30);
   const add = (state = s) => {
     if (!draftValid(state)) return;
-    const nd = { horse: null, hq: "", start: state.draft.start, last: state.draft.last, temp: "", note: "" };  // dates carry over; change them per horse if needed
-    set({ ...state, entries: insertAt(state.entries, toEntry(state.draft), state.draft.at), draft: nd });
+    const nd = { horse: null, hq: "", start: state.draft.start, last: state.draft.last, temp: "", note: "", v: { ...state.draft.v } };  // dates and answers carry over; change them per horse if needed
+    set({ ...state, entries: insertAt(state.entries, toEntry(state.draft, t), state.draft.at), draft: nd });
     refocus();
   };
   const pick = (h, hq) => {
     if (!h) return setD({ hq });
     const next = { ...s, draft: { ...d, horse: h, hq: "" } };
     set(next);
-    setTimeout(() => (t.fields === "temperature" ? tempRef : noteRef).current?.focus(), 30);
+    if (t.fields !== "form") setTimeout(() => (t.fields === "temperature" ? tempRef : noteRef).current?.focus(), 30);
   };
   const edit = (i) => {
     if (draftBlocked(s)) { toast.warning(`Finish ${d.horse.name}'s details, or remove that horse, first`); return; }
     let list = s.entries, idx = i;
-    if (draftValid(s)) { const at = d.at ?? list.length; list = insertAt(list, toEntry(d), at); if (at <= i) idx += 1; }  // keep the horse already being typed
+    if (draftValid(s)) { const at = d.at ?? list.length; list = insertAt(list, toEntry(d, t), at); if (at <= i) idx += 1; }  // keep the horse already being typed
     const e = list[idx];
     set({ ...s, entries: list.filter((_, j) => j !== idx),
-      draft: { horse: { id: e.horse_id, name: e.horse_name }, hq: "", start: e.start_date || "", last: e.last_date || "", temp: e.temperature ?? "", note: e.note || "", at: idx } });
+      draft: { horse: { id: e.horse_id, name: e.horse_name }, hq: "", start: e.start_date || "", last: e.last_date || "", temp: e.temperature ?? "", note: e.note || "", v: { ...(e.values || {}) }, at: idx } });
   };
   const changeType = () => {
     if ((s.entries.length || d.horse) && !window.confirm("Change type? The horses you've added will be cleared.")) return;
@@ -181,6 +261,7 @@ export function StructuredPanel({ s, set, horses }) {
           </div>
           <EntryList t={t} s={s} set={set} onEdit={edit} />
           <HorsePicker horses={horses} draft={d} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} />
+          {t.fields === "form" && <FormFields t={t} v={d.v || {}} setV={(v) => setD({ v })} products={REG.products} />}
           {t.fields === "dates" && (
             <div className="grid grid-cols-2 gap-3 mt-2">
               <DateField label="Start date" value={d.start} onChange={(v) => setD({ start: v, last: d.last && d.last < v ? "" : d.last })} testid="structured-start-date" />
@@ -195,7 +276,7 @@ export function StructuredPanel({ s, set, horses }) {
               <span className="text-[15px] text-[#667781]">°C</span>
             </div>
           )}
-          <input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "dates" ? "Note (optional)" : "Note (optional), e.g. left 2 scoops"} autoCapitalize="sentences"
+          <input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "oats" || t.key === "oats_left" || t.fields === "temperature" ? "Note (optional), e.g. left 2 scoops" : "Note (optional)"} autoCapitalize="sentences"
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className={`${fieldCls} mt-2`} data-testid="structured-note-input" />
           <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>
         </div>

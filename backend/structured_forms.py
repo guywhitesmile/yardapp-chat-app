@@ -1,0 +1,97 @@
+"""Field definitions for the structured chat categories beyond the first four. One source for the form, validation, message text and horse record."""
+FEET = ["N/F", "O/F", "N/H", "O/H", "Both front", "Both hind", "All four"]
+
+FORMS = {
+    "vet_board": {"label": "Vet Board", "section": "veterinary", "aliases": ["vet", "vets", "vet list", "board", "bloods", "x-ray", "xray", "scope", "vaccination", "jab", "antibiotics", "injection", "sedation", "sedate", "duphalyte", "tracheal wash", "tw"],
+                  "fields": [
+                      {"k": "procedure", "label": "Procedure / treatment", "kind": "chips", "req": True, "options": ["Stomach scope", "Bloods", "X-ray", "Vaccination", "Antibiotics", "Injection", "Sedation", "Duphalyte", "Tracheal wash", "Other"]},
+                      {"k": "status", "label": "Status", "kind": "chips", "req": True, "options": ["Requested", "Completed"]},
+                      {"k": "details", "label": "Findings or treatment details", "kind": "text"},
+                      {"k": "date", "label": "Date", "kind": "date", "req": True}]},
+    "trot_up": {"label": "Trot-up", "section": "training", "aliases": ["trot", "trot up", "trotup", "sound", "lame", "lameness", "jog"],
+                "fields": [
+                    {"k": "mode", "label": "", "kind": "chips", "req": True, "options": ["Instruction", "Result"]},
+                    {"k": "when", "label": "When", "kind": "chips", "show": {"mode": ["Instruction"]}, "options": ["Morning", "Before lunch", "After lunch", "Specific time", "Not specified"]},
+                    {"k": "time", "label": "Time", "kind": "text", "show": {"when": ["Specific time"]}},
+                    {"k": "result", "label": "Result", "kind": "chips", "req": True, "show": {"mode": ["Result"]}, "options": ["Sound", "Not sound", "Query", "Other observation"]},
+                    {"k": "date", "label": "Date", "kind": "date", "req": True}]},
+    "weights": {"label": "Weights", "section": "health", "aliases": ["weight", "weigh", "weighed", "kg", "scales"],
+                "fields": [
+                    {"k": "mode", "label": "", "kind": "chips", "req": True, "options": ["Request weights", "Record weight"]},
+                    {"k": "kg", "label": "Weight (kg)", "kind": "number", "req": True, "min": 200, "max": 800, "show": {"mode": ["Record weight"]}},
+                    {"k": "date", "label": "Date", "kind": "date", "req": True}]},
+    "bandages": {"label": "Bandages / Poultices", "section": "care", "aliases": ["bandage", "poultice", "dressing", "dressings", "honey", "vet wrap", "vetwrap", "cold hose", "hosing", "wrap", "leg"],
+                 "fields": [
+                     {"k": "type", "label": "Type", "kind": "chips", "req": True, "options": ["Bandage", "Honey bandage", "Poultice", "Vet wrap", "Dressing", "Cold hosing", "Other"]},
+                     {"k": "location", "label": "Where", "kind": "chips", "options": FEET + ["Other"]},
+                     {"k": "when", "label": "When", "kind": "chips", "options": ["Riding out", "In stable", "After exercise", "Other"]},
+                     {"k": "frequency", "label": "Frequency", "kind": "text"},
+                     {"k": "start", "label": "Start date", "kind": "date", "req": True},
+                     {"k": "last", "label": "Last day", "kind": "date", "after": "start"},
+                     {"k": "status", "label": "Status", "kind": "chips", "req": True, "options": ["Instruction", "Applied", "Changed", "Removed", "Stopped"]}]},
+    "stomach_scope": {"label": "Stomach Scope", "section": "veterinary", "aliases": ["scope", "scoped", "gastroscopy", "ulcers", "ulcer", "gastric", "sq", "gl"],
+                      "fields": [
+                          {"k": "mode", "label": "", "kind": "chips", "req": True, "options": ["Request scope", "Record result"]},
+                          {"k": "result", "label": "Result", "kind": "chips", "req": True, "show": {"mode": ["Record result"]}, "options": ["Clear", "No ulcers", "Ulcers reported", "Other findings", "Result pending"]},
+                          {"k": "sq", "label": "Squamous (SQ) grade, if reported", "kind": "text", "show": {"mode": ["Record result"]}},
+                          {"k": "gl", "label": "Glandular (GL) findings or grade", "kind": "text", "show": {"mode": ["Record result"]}},
+                          {"k": "date", "label": "Date", "kind": "date", "req": True}]},
+    "other_medication": {"label": "Other Medication", "section": "medication", "aliases": ["medication", "meds", "drug", "bute", "danilon", "omeprazole", "gastrogard", "sucralfate", "antibiotic", "wormer", "worming", "supplement"],
+                         "fields": [
+                             {"k": "product", "label": "Medication", "kind": "product", "req": True},
+                             {"k": "start", "label": "Start date", "kind": "date", "req": True},
+                             {"k": "last", "label": "Last day", "kind": "date", "after": "start"},
+                             {"k": "dose", "label": "Dose and unit", "kind": "text"},
+                             {"k": "frequency", "label": "Frequency", "kind": "text"},
+                             {"k": "status", "label": "Status", "kind": "chips", "req": True, "options": ["Instructed", "Started", "Given", "Finished", "On hold", "Stopped"]}]},
+    "clipping": {"label": "Clipping", "section": "care", "aliases": ["clip", "clipped", "clipper", "clippers", "hunter clip", "trace", "full clip"],
+                 "fields": [
+                     {"k": "status", "label": "Status", "kind": "chips", "req": True, "options": ["Needs clipping", "Clipped", "Postponed", "Cancelled"]},
+                     {"k": "clip", "label": "Clip type", "kind": "chips", "options": ["Full", "Hunter", "Blanket", "Trace", "Bib", "Legs", "Head", "Other"]},
+                     {"k": "sedation", "label": "Sedation", "kind": "chips", "options": ["Not specified", "Not required as reported", "Required as reported", "May require", "Administered as reported"]},
+                     {"k": "date", "label": "Date", "kind": "date", "req": True}]},
+    "farrier": {"label": "Farrier / Feet", "section": "care", "aliases": ["farrier", "shoe", "shoes", "shod", "feet", "foot", "hoof", "lost shoe", "trim", "nails", "blacksmith", "plates"],
+                "fields": [
+                    {"k": "activity", "label": "Activity", "kind": "chips", "req": True, "options": ["Full set", "Front shoes", "Hind shoes", "Replace shoe", "Lost shoe", "Trim", "Remove shoes", "Remove nails", "Feet check", "Other"]},
+                    {"k": "feet", "label": "Which feet", "kind": "chips", "options": FEET},
+                    {"k": "status", "label": "Status", "kind": "chips", "req": True, "options": ["Requested", "Completed", "Observed", "Postponed", "Cancelled"]},
+                    {"k": "date", "label": "Date", "kind": "date", "req": True}]},
+}
+
+# How each answer reads in the horse record: an instruction, an observation/result, or something reported as done. Never inferred.
+INSTRUCTION = {"Requested", "Instruction", "Request weights", "Request scope", "Instructed", "Needs clipping"}
+DONE = {"Completed", "Applied", "Changed", "Removed", "Given", "Finished", "Started", "Clipped"}
+
+
+def kind_of(values: dict) -> str:
+    v = {str(x) for x in values.values()}
+    if v & INSTRUCTION:
+        return "instruction"
+    if v & DONE:
+        return "reported_completed"
+    if v & {"Postponed", "Cancelled", "On hold", "Stopped"}:
+        return "update"
+    return "observation"
+
+
+def visible(f: dict, vals: dict) -> bool:
+    return all(vals.get(k) in opts for k, opts in (f.get("show") or {}).items())
+
+
+def summary(t: str, vals: dict) -> str:
+    """Compact one-line text of an entry, in field order (dates shown dd/mm)."""
+    out = []
+    for f in FORMS[t]["fields"]:
+        v = vals.get(f["k"])
+        if v in (None, "") or not visible(f, vals):
+            continue
+        if f["kind"] == "date":
+            v = f"{v[8:10]}/{v[5:7]}"
+            if f["k"] == "last":
+                v = f"to {v}"
+        elif f["kind"] == "number":
+            v = f"{v:g} kg" if f["k"] == "kg" else f"{v:g}"
+        elif f["k"] in ("sq", "gl"):
+            v = f"{f['k'].upper()} {v}"
+        out.append(str(v))
+    return " · ".join(out)

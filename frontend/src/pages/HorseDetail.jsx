@@ -7,7 +7,8 @@ import { Spinner, ErrorNote, Btn, inputCls } from "@/components/Shell";
 import { useMe, can } from "@/App";
 import { Page, Back, Sec, OpSheet, shortDate } from "@/components/v3";
 import { SECTIONS, SECTION, sectionOf, medGroups, series } from "@/components/horse/records";
-import { VIEWS, SectionCard, OpRow } from "@/components/horse/SectionViews";
+import { VIEWS, SectionCard, OpRow, StructRows, HasExtra, structFor } from "@/components/horse/SectionViews";
+import { typeDef, formSummary } from "@/components/StructuredInput";
 
 const live = (xs) => (xs || []).filter((x) => !x.withdrawn);
 const dm = (d) => (d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "");
@@ -40,14 +41,18 @@ function sectionData(h, ops) {
   const by = Object.fromEntries(SECTIONS.map((s) => [s.key, []]));
   for (const o of ops) { const k = sectionOf(o); if (k) by[k].push(o); }
   const med = medGroups(live(h.treatments)), temps = series(live(h.measurements), "temperature");
-  const latestOp = (k) => by[k][0]?.title;
+  const latestOp = (k) => {
+    const st = structFor(h, k)[0], op = by[k][0];
+    if (st && (!op || (st.reported_at || "") >= (op.reported_at || ""))) { const t = typeDef(st.type); return `${st.type === "vet_board" ? st.values?.procedure : st.type_label}${t ? ` · ${formSummary(t, st.values || {})}` : ""}`; }
+    return op?.title;
+  };
   return {
     by,
     n: {
-      medication: live(h.treatments).length + by.medication.filter((o) => !(o.links || []).some((l) => l.collection === "treatment_instructions")).length,
-      health: live(h.measurements).length + live(h.observations).length + by.health.filter((o) => !(o.links || []).some((l) => ["measurements", "observations"].includes(l.collection))).length,
-      veterinary: live(h.vet).length + by.veterinary.length, training: by.training.length,
-      care: live(h.services).length + by.care.filter((o) => !(o.links || []).some((l) => l.collection === "service_requests")).length,
+      medication: live(h.treatments).length + by.medication.filter((o) => !(o.links || []).some((l) => l.collection === "treatment_instructions")).length + structFor(h, "medication").length,
+      health: live(h.measurements).length + live(h.observations).length + by.health.filter((o) => !(o.links || []).some((l) => ["measurements", "observations"].includes(l.collection))).length + structFor(h, "health").length,
+      veterinary: live(h.vet).length + by.veterinary.length + structFor(h, "veterinary").length, training: by.training.length + structFor(h, "training").length,
+      care: live(h.services).length + by.care.filter((o) => !(o.links || []).some((l) => l.collection === "service_requests")).length + structFor(h, "care").length,
       racing: by.racing.length + live(h.movements).length + (h.next_race ? 1 : 0),
     },
     latest: {
@@ -113,7 +118,7 @@ export default function HorseDetail() {
         <h1 className="text-[26px] font-extrabold tracking-[-0.02em] leading-tight flex items-center gap-2.5">
           {s && <span className="h-9 w-9 rounded-[11px] flex items-center justify-center" style={{ background: s.tint }}><s.icon className="h-[19px] w-[19px]" style={{ color: s.ink }} /></span>}{title}
         </h1>
-        {V ? <V h={h} ops={d.by[view]} hid={id} onOpen={setOpen} /> : view === "history" ? <div className="mt-3"><History h={h} /></div> : <div className="mt-3"><Details h={h} me={me} reload={reload} /></div>}
+        {V ? <HasExtra.Provider value={structFor(h, view).length > 0}><StructRows h={h} section={view} /><V h={h} ops={d.by[view]} hid={id} onOpen={setOpen} /></HasExtra.Provider> : view === "history" ? <div className="mt-3"><History h={h} /></div> : <div className="mt-3"><Details h={h} me={me} reload={reload} /></div>}
         {sheet}
       </Page>
     );

@@ -1,14 +1,17 @@
+import { createContext, useContext } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, MessageCircle, FileText } from "lucide-react";
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import { fmtDT } from "@/lib/api";
 import { shortDate } from "@/components/v3";
 import { kindOf, stateOf, chatLink, opChat, medGroups, series } from "@/components/horse/records";
+import { typeDef, formSummary } from "@/components/StructuredInput";
 
 const dm = (d) => (d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "—");
 const live = (xs) => (xs || []).filter((x) => !x.withdrawn);
 export const Sub = ({ children }) => <p className="text-[12px] font-bold text-[#6B7280] uppercase tracking-wide mt-5 mb-1.5">{children}</p>;
-const Empty = ({ children }) => <p className="text-[14px] text-[#9CA3AF] py-2">{children}</p>;
+export const HasExtra = createContext(false);
+const Empty = ({ children }) => (useContext(HasExtra) ? null : <p className="text-[14px] text-[#9CA3AF] py-2">{children}</p>);
 const Pill = ({ k }) => <span className={`text-[11.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${k.cls}`}>{k.label}</span>;
 
 export function ChatLink({ to, testid }) {
@@ -165,6 +168,35 @@ export function Racing({ h, ops, hid, onOpen }) {
 }
 
 export const VIEWS = { medication: Medication, veterinary: Veterinary, health: Health, training: Training, care: Care, racing: Racing };
+
+// Chat categories kept as their own record (vet board, trot-ups, clipping...). Weights and other medication show in the graph / medication lists instead, so never twice.
+const STRUCT_SECTION = { vet_board: "veterinary", stomach_scope: "veterinary", trot_up: "training", weights: "health", bandages: "care", clipping: "care", farrier: "care", other_medication: "medication" };
+const KIND_STATE = { instruction: "instructed", reported_completed: "reported_completed", observation: "observed" };
+export const structFor = (h, key) => (h.structured || []).filter((e) => STRUCT_SECTION[e.type] === key && !e.withdrawn
+  && !(["measurements", "treatment_instructions"].includes(e.record?.collection)));
+
+export function StructRows({ h, section }) {
+  const rows = structFor(h, section);
+  if (!rows.length) return null;
+  return (<>
+    <Sub>From the chats</Sub>
+    {rows.map((e) => {
+      const t = typeDef(e.type), v = e.values || {};
+      const title = e.type === "stomach_scope" ? "Stomach scope" : e.type === "vet_board" ? v.procedure : e.type_label;
+      const k = v.kind === "update" ? { label: "Update", cls: "bg-[#FFF7ED] text-[#9A3412]" } : kindOf(KIND_STATE[v.kind] || "observed");
+      return (
+        <div key={e.id} className="py-3 border-b border-[#F0F1F3] flex items-start gap-3" data-testid={`rec-struct-${e.id}`}>
+          <span className="flex-1 min-w-0">
+            <b className="block text-[15px] font-medium leading-snug">{title}</b>
+            <span className="block text-[14px] text-[#374151]">{t ? formSummary(t, v) : ""}</span>
+            {v.note && <span className="block text-[13px] text-[#6B7280]">{v.note}</span>}
+            <span className="flex items-center gap-3 mt-1"><small className="text-[12.5px] text-[#6B7280]">{fmtDT(e.reported_at)} · {e.sender_name || ""}</small><ChatLink to={chatLink(e)} /></span>
+          </span>
+          <Pill k={k} />
+        </div>);
+    })}
+  </>);
+}
 
 export function SectionCard({ s, n, latest, onOpen }) {
   const Icon = s.icon;

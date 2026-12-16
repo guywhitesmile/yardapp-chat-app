@@ -54,6 +54,10 @@ async def horse_detail(hid: str, type: str = "", frm: str = "", to: str = "", me
     if frm or to:
         q["local_date"] = {k: v for k, v in (("$gte", frm), ("$lte", to)) if v}
     h["timeline"] = await find_all("events", q, sort=[("occurred_at", -1)], limit=300)
+    from structured_forms import FORMS
+    # chat categories kept as their own record (vet board, trot-ups, care...), shown in the horse record sections
+    h["structured"] = await find_all("structured_entries", {"horse_id": hid, "type": {"$in": list(FORMS)}, "withdrawn": {"$ne": True}},
+                                     proj={"_id": 0}, sort=[("reported_at", -1)], limit=300)
     from activities import view as act_view
     acts = await find_all("plans", {"horse_ids": hid, "subtype": "activity"}, sort=[("created_at", -1)], limit=100)
     us = await users_by_id({e["created_by"] for e in h["timeline"]} | {(a.get("source") or {}).get("author_id") for a in acts})
