@@ -458,9 +458,9 @@ export function ChatThreadInner() {
       style={kb ? { top: kb.top, height: kb.height, borderTop: "var(--sat) solid #f4f2ee" } : undefined}>
       <Header info={info.data} flag={flag} onSearch={() => setSearching(true)} />
       {searching && <SearchBar cid={id} onPick={jumpTo} onClose={() => setSearching(false)} />}
-      <PinnedBar pins={info.data?.pinned} onJump={jumpTo} onHold={(p) => setSheet({ type: "pin", m: p })} />
+      {!(kb && st.open) && <PinnedBar pins={info.data?.pinned} onJump={jumpTo} onHold={(p) => setSheet({ type: "pin", m: p })} />}
       {isGroup && <StructuredBar open={st.open} onOpen={() => setSt(st.open ? emptyStructured() : { ...emptyStructured(), open: true })} />}
-      {st.open && <StructuredPanel s={st} set={setSt} horses={horses} />}
+      {st.open && <StructuredPanel s={st} set={setSt} horses={horses} maxH={kb ? Math.max(150, kb.height - 175) : undefined} />}
       <div ref={listRef} onScroll={onScroll} onClick={hideKeyboard} onTouchStart={(e) => { dragY.current = e.touches[0].clientY; }}
         onTouchMove={(e) => { if (kb && e.touches[0].clientY - dragY.current > 40) hideKeyboard(); }}
         className="flex-1 min-h-0 py-2 overflow-y-auto relative" data-testid="thread-messages">

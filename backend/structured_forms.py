@@ -10,7 +10,7 @@ FORMS = {
                       {"k": "date", "label": "Date", "kind": "date", "req": True}]},
     "trot_up": {"label": "Trot-up", "section": "training", "aliases": ["trot", "trot up", "trotup", "sound", "lame", "lameness", "jog"],
                 "fields": [
-                    {"k": "mode", "label": "", "kind": "chips", "req": True, "options": ["Instruction", "Result"]},
+                    {"k": "mode", "label": "", "kind": "chips", "req": True, "quiet": ["Instruction"], "options": ["Instruction", "Result"]},
                     {"k": "when", "label": "When", "kind": "chips", "show": {"mode": ["Instruction"]}, "options": ["Morning", "Before lunch", "After lunch", "Specific time", "Not specified"]},
                     {"k": "time", "label": "Time", "kind": "text", "show": {"when": ["Specific time"]}},
                     {"k": "result", "label": "Result", "kind": "chips", "req": True, "show": {"mode": ["Result"]}, "options": ["Sound", "Not sound", "Query", "Other observation"]},
@@ -83,7 +83,7 @@ def summary(t: str, vals: dict) -> str:
     out = []
     for f in FORMS[t]["fields"]:
         v = vals.get(f["k"])
-        if v in (None, "") or not visible(f, vals):
+        if v in (None, "") or not visible(f, vals) or v in f.get("quiet", []):
             continue
         if f["kind"] == "date":
             v = f"{v[8:10]}/{v[5:7]}"

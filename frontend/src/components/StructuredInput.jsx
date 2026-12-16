@@ -48,7 +48,7 @@ export function draftProblems(s) {
 }
 const formValues = (t, v) => Object.fromEntries(t.form.filter((f) => shown(f, v) && v[f.k] !== undefined && v[f.k] !== "").map((f) => [f.k, f.kind === "number" ? parseFloat(String(v[f.k]).replace(",", ".")) : typeof v[f.k] === "string" ? v[f.k].trim() : v[f.k]]));
 export function formSummary(t, v) {
-  return (t.form || []).filter((f) => shown(f, v) && v[f.k] !== undefined && v[f.k] !== "").map((f) => {
+  return (t.form || []).filter((f) => shown(f, v) && v[f.k] !== undefined && v[f.k] !== "" && !(f.quiet || []).includes(v[f.k])).map((f) => {
     const x = v[f.k];
     if (f.kind === "date") return `${f.k === "last" ? "to " : ""}${x.slice(8, 10)}/${x.slice(5, 7)}`;
     if (f.k === "kg") return `${x} kg`;
@@ -108,7 +108,7 @@ function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef }) {
         onKeyDown={(e) => { if (e.key === "Enter" && list[0]) { e.preventDefault(); onPick(list[0]); } }}
         className="w-full h-9 rounded-lg border border-[#d1d7db] px-3 text-[15px] focus:outline-none focus:border-[#1a73e8]" data-testid="structured-horse-input" />
       {draft.hq && (
-        <div className="absolute z-30 left-0 right-0 mt-1 bg-white rounded-lg shadow-lg border border-black/5 overflow-hidden" data-testid="structured-horse-options">
+        <div className="relative z-30 mt-1 bg-white rounded-lg shadow-lg border border-black/5 overflow-hidden" data-testid="structured-horse-options">
           {list.length ? list.map((h) => (
             <button key={h.id} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h)} className="block w-full text-left px-3 py-2 text-[15px] active:bg-[#eef4fe] hover:bg-[#f5f6f6]"
               data-testid={`structured-horse-option-${h.id}`}>{h.name}</button>
@@ -165,11 +165,11 @@ function Chips({ f, value, onChange }) {
   );
 }
 
-function FormFields({ t, v, setV, products }) {
+function FormFields({ t, v, setV, products, compact }) {
   const vis = t.form.filter((f) => shown(f, v)).sort((a, b) => (b.req ? 1 : 0) - (a.req ? 1 : 0));
   const dates = vis.filter((f) => f.kind === "date");
   return (
-    <div className="max-h-[38dvh] overflow-y-auto overscroll-contain -mx-1 px-1" data-testid="structured-form">
+    <div className={compact ? "" : "max-h-[38dvh] overflow-y-auto overscroll-contain -mx-1 px-1"} data-testid="structured-form">
       {vis.map((f) => {
         const on = (x) => setV({ ...v, [f.k]: x });
         if (f.kind === "chips") return <Chips key={f.k} f={f} value={v[f.k]} onChange={on} />;
@@ -228,8 +228,15 @@ function DateField({ label, value, onChange, min, strong, testid }) {
 }
 
 const insertAt = (list, e, at) => (at == null ? [...list, e] : [...list.slice(0, at), e, ...list.slice(at)]);
+// the field being typed in stays visible inside the panel while the keyboard is up
+function keepInView(panel, el) {
+  if (!panel || !el?.getBoundingClientRect) return;
+  const p = panel.getBoundingClientRect(), r = el.getBoundingClientRect();
+  if (r.top < p.top + 4) panel.scrollTop -= p.top + 4 - r.top;
+  else if (r.bottom > p.bottom - 4) panel.scrollTop += r.bottom - (p.bottom - 4);
+}
 
-export function StructuredPanel({ s, set, horses }) {
+export function StructuredPanel({ s, set, horses, maxH }) {
   const horseRef = useRef(), tempRef = useRef(), noteRef = useRef();
   const t = tdef(s);
   const d = s.draft;
@@ -261,7 +268,9 @@ export function StructuredPanel({ s, set, horses }) {
     set({ ...s, type: null, entries: [], q: "", draft: emptyStructured().draft });
   };
   return (
-    <div className="shrink-0 relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm" data-testid="structured-panel">
+    <div className={`shrink-0 relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm ${maxH ? "overflow-y-auto overscroll-contain" : ""}`}
+      onFocusCapture={(e) => { const p = e.currentTarget, el = e.target; [80, 400].forEach((ms) => setTimeout(() => keepInView(p, el), ms)); }}
+      style={maxH ? { maxHeight: maxH } : undefined} data-testid="structured-panel">
       {!t ? <TypeSearch s={s} set={set} /> : (
         <div>
           <div className="flex items-center justify-between mb-1.5">
@@ -270,7 +279,7 @@ export function StructuredPanel({ s, set, horses }) {
           </div>
           <EntryList t={t} s={s} set={set} onEdit={edit} />
           <HorsePicker horses={horses} draft={d} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} />
-          {t.fields === "form" && <FormFields t={t} v={d.v || {}} setV={(v) => setD({ v })} products={REG.products} />}
+          {t.fields === "form" && <FormFields t={t} v={d.v || {}} setV={(v) => setD({ v })} products={REG.products} compact={!!maxH} />}
           {t.fields === "dates" && (
             <div className="grid grid-cols-2 gap-3 mt-2">
               <DateField label="Start date" value={d.start} onChange={(v) => setD({ start: v, last: d.last && d.last < v ? "" : d.last })} testid="structured-start-date" />
