@@ -79,8 +79,9 @@ async def create_instruction(member: dict, data: dict, source: dict | None = Non
     import ledger
     ins["op_id"] = await ledger.sync(member["user_id"], "treatment_instructions", ins, {**(source or {}), "author_id": (source or {}).get("author_id") or member["user_id"]}, role="instruction")
     await audit(member["user_id"], "treatment.instruction.create", "treatment_instruction", ins["id"])
+    dose = f"{data['dose']}{data.get('unit') or ''}" if data.get("dose") else ""
     await record_event(member["user_id"], "treatment.instructed", [data["horse_id"]], now_iso(),
-                       f"Instruction (draft): {data.get('product') or '?'} {data.get('dose') or '?'}{data.get('unit') or ''}",
+                       f"Instruction (draft): {data.get('product') or 'treatment'}{' ' + dose if dose else ''}",
                        ref={"collection": "treatment_instructions", "id": ins["id"]}, source=source, status="planned")
     return clean(ins)
 

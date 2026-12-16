@@ -462,3 +462,9 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - Mute: per-chat mute in the long-press sheet. Opening a chat closes its notifications.
   - NOTIFICATIONS_OFF set to off (owner approved 2026-12-14); replay and fictional environments stay silent through CURRENT_ENV.
 - **2026-12-14 chat photos instant:** SW activate now carries /img, icons, fonts and the Clerk script into the new cache instead of deleting them on every version bump (that caused the re-download after each publish). The chat photos are pre-cached in SHELL. Verified: an offline reopen loads all photos.
+- **2026-12-16 horse record redesign (iteration_18 passed; follow-up fixes self-verified):**
+  - HorseDetail: name and status chip, summary cards (temperature/weight/medication/feeding, only with data), and 6 sections (Medication, Veterinary, Health & Monitoring incl. feeding, Training & Exercise, Horse Care, Racing & Travel) each opening a ?s= view. Recent activity shows 5 ops; Full history and Details are also ?s= views.
+  - Data: everything comes from existing data (/horses/{id} plus /operations?horse_id); there is no new backend endpoint.
+  - Mapping: op.category maps to a section in components/horse/records.js CAT. NEW STRUCTURED CATEGORIES MUST ADD THEIR CATEGORY THERE.
+  - Pills: Instruction / Done / Noted. 'Original message' links go to /chat/cid?m=mid, which ChatThread jumps to and highlights. OpSheet has 'Open in chat'.
+  - Owner said NO temperature warnings. Horses list: barn circle removed (barn in subtitle; preview horses have no barn_id).

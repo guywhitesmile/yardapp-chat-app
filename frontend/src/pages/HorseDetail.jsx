@@ -11,7 +11,7 @@ import { VIEWS, SectionCard, OpRow } from "@/components/horse/SectionViews";
 
 const live = (xs) => (xs || []).filter((x) => !x.withdrawn);
 const dm = (d) => (d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "");
-const opKey = (o) => `${o.occurred_at || o.occurred_date || ""}|${o.reported_at || ""}`;
+const opKey = (o) => o.reported_at || (o.history || []).slice(-1)[0]?.at || o.occurred_at || o.occurred_date || "";
 
 function Summary({ h }) {
   const ms = live(h.measurements), t = series(ms, "temperature").pop(), w = series(ms, "weight").pop();

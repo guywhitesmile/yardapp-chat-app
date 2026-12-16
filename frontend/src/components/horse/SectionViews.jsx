@@ -59,14 +59,19 @@ export function Medication({ h, ops, hid, onOpen }) {
 
 export function Graph({ data, unit, testid }) {
   if (data.length < 2) return null;
-  const pts = data.map((d) => ({ x: new Date(d.at).toLocaleDateString("en-IE", { day: "numeric", month: "short" }), v: d.v }));
+  const day = (d) => new Date(d.at).toLocaleDateString("en-IE", { timeZone: "Europe/Dublin", day: "numeric", month: "short" });
+  const sameDay = new Set(data.map(day)).size < data.length;
+  const pts = data.map((d) => ({ x: sameDay ? `${day(d)} ${new Date(d.at).toLocaleTimeString("en-IE", { timeZone: "Europe/Dublin", hour: "2-digit", minute: "2-digit" })}` : day(d), v: d.v }));
+  const vs = data.map((d) => d.v), step = unit === "°" ? 0.5 : 5;
+  const lo = Math.floor((Math.min(...vs) - step / 2) / step) * step, hi = Math.ceil((Math.max(...vs) + step / 2) / step) * step;
+  const ticks = []; for (let t = lo; t <= hi + 1e-9; t += step) ticks.push(Number(t.toFixed(2)));
   return (
     <div className="h-[150px] -ml-3 mt-1" data-testid={testid}>
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 340, height: 150 }}>
         <LineChart data={pts} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid stroke="#F0F1F3" vertical={false} />
           <XAxis dataKey="x" tick={{ fontSize: 11, fill: "#9CA3AF" }} tickLine={false} axisLine={false} minTickGap={18} />
-          <YAxis domain={["dataMin - 0.3", "dataMax + 0.3"]} tick={{ fontSize: 11, fill: "#9CA3AF" }} tickLine={false} axisLine={false} width={40} tickFormatter={(v) => Number(v).toFixed(1)} />
+          <YAxis domain={[lo, hi]} ticks={ticks} tick={{ fontSize: 11, fill: "#9CA3AF" }} tickLine={false} axisLine={false} width={40} tickFormatter={(v) => (step < 1 ? Number(v).toFixed(1) : v)} />
           <Tooltip formatter={(v) => [`${v}${unit}`, ""]} separator="" contentStyle={{ borderRadius: 12, fontSize: 12 }} />
           <Line type="monotone" dataKey="v" stroke="#BE123C" strokeWidth={2.2} dot={{ r: 3 }} isAnimationActive={false} />
         </LineChart>
