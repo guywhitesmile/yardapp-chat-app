@@ -9,7 +9,7 @@ import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
 import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked, typeDef, formSummary, useStructuredTypes } from "@/components/StructuredInput";
 import { MessageMenu, noteLongPressEnd } from "@/components/chat/MessageMenu";
-import { DeleteSheet, ForwardSheet, InfoSheet, Sheet } from "@/components/chat/ChatSheets";
+import { DeleteSheet, ForwardSheet, InfoSheet, ReactionsSheet, Sheet } from "@/components/chat/ChatSheets";
 import { haptic } from "@/lib/haptic";
 import { Album, Lightbox, PhotoSendPreview } from "@/components/chat/Media";
 import { VoicePlayer, useHoldRecorder } from "@/components/chat/Voice";
@@ -173,7 +173,7 @@ function useGestures(onReply, onMenu, disabled) {
   };
 }
 
-function Bubble({ m, mine, first, last, group, reload, staff, me, names, onMenu, onReply, onPhoto, onQuote, flash }) {
+function Bubble({ m, mine, first, last, group, reload, staff, me, names, onMenu, onReply, onPhoto, onQuote, onReactions, flash }) {
   const reactions = Object.entries(m.reactions || {}).filter(([, u]) => u.length);
   const { dx, handlers } = useGestures(() => onReply(m), () => onMenu(m), m.pending);
   return (
@@ -185,7 +185,8 @@ function Bubble({ m, mine, first, last, group, reload, staff, me, names, onMenu,
         {last && <Tail mine={mine} />}
         {!m.pending && <button onClick={() => onMenu(m)} className="absolute top-1 right-1 h-6 w-6 rounded-full bg-inherit text-[#8696a0] hidden sm:flex items-center justify-center opacity-0 group-hover:opacity-100" aria-label="Message options" data-testid={`msg-menu-${m.id}`}><ChevronDown className="h-4 w-4" /></button>}
         <BubbleInner m={m} mine={mine} first={first} group={group} reload={reload} me={me} names={names} onPhoto={onPhoto} onQuote={onQuote} />
-        {reactions.length > 0 && <div className="absolute -bottom-3 left-3 bg-white rounded-full px-1.5 py-0.5 text-xs wa-bubble" data-testid="msg-reactions">{reactions.map(([e, u]) => `${e}${u.length > 1 ? " " + u.length : ""}`).join(" ")}</div>}
+        {reactions.length > 0 && <button type="button" onTouchStart={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onReactions(m); }}
+          className="absolute -bottom-3 left-3 bg-white rounded-full px-1.5 py-0.5 text-xs wa-bubble active:bg-[#f0f2f5]" aria-label="See who reacted" data-testid="msg-reactions">{reactions.map(([e, u]) => `${e}${u.length > 1 ? " " + u.length : ""}`).join(" ")}</button>}
         {m.proposal && me.features?.tasks && <ProposalCard key={m.proposal.id + m.proposal.status + (m.proposal.items || []).map((i) => i.status).join()} proposal={{ ...m.proposal, canManage: can(me, "tasks.manage_all") }}
           staff={staff} onChange={reload} mine={mine} />}
       </div>
@@ -474,7 +475,7 @@ export function ChatThreadInner() {
               {newDay && <div className="flex justify-center my-2"><span className="px-3 py-1 rounded-lg bg-white/90 text-[12.5px] text-[#54656f] wa-bubble" data-testid="thread-day">{dayLabel(m.created_at)}</span></div>}
               {m.id === divider && <div className="my-2 py-1 bg-white/70 text-center text-[13px] text-[#54656f]" data-testid="unread-divider">{unreadCount} unread message{unreadCount > 1 ? "s" : ""}</div>}
               <Bubble m={m} mine={m.author_id === me.user_id} first={first} last={last} group={isGroup} reload={msgs.reload} staff={staff} me={me} names={names}
-                onMenu={setMenu} onReply={(x) => { setReply(x); inputRef.current?.focus(); }} onPhoto={(imgs, idx, cap) => setViewer({ imgs, idx, cap })} onQuote={jumpTo} flash={flash === m.id} />
+                onMenu={setMenu} onReply={(x) => { setReply(x); inputRef.current?.focus(); }} onPhoto={(imgs, idx, cap) => setViewer({ imgs, idx, cap })} onQuote={jumpTo} onReactions={(x) => setSheet({ type: "reactions", id: x.id })} flash={flash === m.id} />
             </div>
           );
         })}
@@ -530,6 +531,13 @@ export function ChatThreadInner() {
       {sheet?.type === "delete" && <DeleteSheet m={sheet.m} canEveryone={canDeleteAll(sheet.m)} onDone={reloadAll} onClose={() => setSheet(null)} />}
       {sheet?.type === "forward" && <ForwardSheet m={sheet.m} currentId={id} onClose={() => { setSheet(null); msgs.reload(); }} />}
       {sheet?.type === "info" && <InfoSheet m={sheet.m} onClose={() => setSheet(null)} />}
+      {sheet?.type === "reactions" && all.find((x) => x.id === sheet.id) && (() => {
+        const rm = all.find((x) => x.id === sheet.id);
+        const nameOf = (u) => (info.data?.members || []).find((x) => x.user_id === u)?.name || (u === me.user_id ? me.name : null);
+        return <ReactionsSheet m={rm} meId={me.user_id} nameOf={nameOf} colour={colourFor} onClose={() => setSheet(null)}
+          onAdd={() => { setSheet(null); setMenu(rm); }}
+          onRemove={async (e) => { setSheet(null); try { await api.post(`/messages/${rm.id}/react`, { emoji: e }); msgs.reload(); } catch (err) { toast.error(errMsg(err)); } }} />;
+      })()}
       {sheet?.type === "pin" && (
         <Sheet title="Pinned message" onClose={() => setSheet(null)} testid="pinned-sheet">
           <p className="px-4 pt-3 text-[15px] text-[#54656f] line-clamp-2">{sheet.m.text || `[${sheet.m.kind}]`}</p>

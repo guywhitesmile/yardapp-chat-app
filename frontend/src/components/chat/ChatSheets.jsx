@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, X } from "lucide-react";
+import { Check, SmilePlus, X } from "lucide-react";
 import { api, errMsg, fmtDT } from "@/lib/api";
 import { toast } from "sonner";
 
@@ -70,6 +70,39 @@ export function InfoSheet({ m, onClose }) {
   return (
     <Sheet title="Message info" onClose={onClose} testid="info-sheet">
       {!d ? <p className="p-4 text-[#667781]">Loading…</p> : <><List title="Read by" rows={d.read} read /><List title="Not read yet" rows={d.not_read} /></>}
+    </Sheet>
+  );
+}
+
+export function ReactionsSheet({ m, meId, nameOf, colour, onRemove, onAdd, onClose }) {
+  const groups = Object.entries(m.reactions || {}).filter(([, u]) => u.length);
+  const total = groups.reduce((a, [, u]) => a + u.length, 0);
+  const [tab, setTab] = useState("all");
+  const rows = groups.filter(([e]) => tab === "all" || tab === e).flatMap(([e, us]) => us.map((u) => ({ e, u })))
+    .sort((a, b) => (b.u === meId) - (a.u === meId));
+  const pill = (on) => `h-9 min-w-[72px] px-4 rounded-full border text-[16px] flex items-center justify-center gap-1.5 shrink-0 ${on ? "bg-[#d9fdd3] border-[#25d366]/60" : "bg-white border-[#d1d7db]"}`;
+  return (
+    <Sheet title={`${total} Reaction${total === 1 ? "" : "s"}`} onClose={onClose} testid="reactions-sheet">
+      <div className="flex gap-2 px-4 pt-3 pb-2 overflow-x-auto">
+        <button onClick={onAdd} className={pill(false)} aria-label="Add reaction" data-testid="reactions-add"><SmilePlus className="h-5 w-5 text-[#54656f]" /></button>
+        {groups.length > 1 && <button onClick={() => setTab("all")} className={pill(tab === "all")} data-testid="reactions-tab-all"><span className="text-[15px]">All</span><span className="text-[15px] text-[#1f7a3d]">{total}</span></button>}
+        {groups.map(([e, u]) => (
+          <button key={e} onClick={() => setTab(e)} className={pill(groups.length === 1 || tab === e)} data-testid={`reactions-tab-${e}`}>{e}<span className="text-[15px] text-[#1f7a3d]">{u.length}</span></button>
+        ))}
+      </div>
+      {rows.map(({ e, u }) => {
+        const mine = u === meId, name = mine ? "You" : nameOf(u) || "Unknown";
+        return (
+          <button key={e + u} disabled={!mine} onClick={() => onRemove(e)} className="w-full flex items-center gap-3 px-4 py-2.5 text-left" data-testid={`reaction-row-${mine ? "me" : u}`}>
+            <span className="h-11 w-11 rounded-full shrink-0 flex items-center justify-center text-white font-semibold" style={{ background: colour(mine ? nameOf(u) || "You" : name) }}>{(mine ? nameOf(u) || "Y" : name)[0]}</span>
+            <span className="flex-1 min-w-0">
+              <span className="block text-[17px] truncate">{name}</span>
+              {mine && <span className="block text-[14px] text-[#667781]">Tap to remove</span>}
+            </span>
+            <span className="text-[24px]">{e}</span>
+          </button>
+        );
+      })}
     </Sheet>
   );
 }
