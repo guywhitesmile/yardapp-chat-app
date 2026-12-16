@@ -8,7 +8,7 @@ import { useMe, can } from "@/App";
 import { Page, Back, Sec, OpSheet, shortDate } from "@/components/v3";
 import { SECTIONS, SECTION, sectionOf, medGroups, series } from "@/components/horse/records";
 import { VIEWS, SectionCard, OpRow, StructRows, HasExtra, structFor } from "@/components/horse/SectionViews";
-import { typeDef, formSummary } from "@/components/StructuredInput";
+import { typeDef, formSummary, useStructuredTypes } from "@/components/StructuredInput";
 
 const live = (xs) => (xs || []).filter((x) => !x.withdrawn);
 const dm = (d) => (d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "");
@@ -21,7 +21,7 @@ function Summary({ h }) {
   const cards = [
     t && ["temperature", "Temperature", `${t.v.toFixed(1)}°C`, fmtDT(t.at)],
     w && ["weight", "Weight", `${w.v} kg`, fmtDT(w.at)],
-    med.length && ["medication", "Medication", med.length === 1 ? med[0].product : `${med.length} running`, med.length === 1 ? `last day ${dm(med[0].end_date)}` : med.map((m) => m.product).join(", ")],
+    med.length && ["medication", "Medication", med.length === 1 ? med[0].product : `${med.length} running`, med.length === 1 ? (med[0].end_date ? `last day ${dm(med[0].end_date)}` : `from ${dm(med[0].start_date)}`) : med.map((m) => m.product).join(", ")],
     feed && ["feeding", "Feeding", feed.text.replace(/ — .*/, ""), fmtDT(feed.occurred_at)],
   ].filter(Boolean);
   if (!cards.length) return null;
@@ -56,7 +56,7 @@ function sectionData(h, ops) {
       racing: by.racing.length + live(h.movements).length + (h.next_race ? 1 : 0),
     },
     latest: {
-      medication: med.current[0] ? `${med.current[0].product} · last day ${dm(med.current[0].end_date)}` : med.upcoming[0] ? `Upcoming: ${med.upcoming[0].product} from ${dm(med.upcoming[0].start_date)}` : latestOp("medication"),
+      medication: med.current[0] ? `${med.current[0].product}${med.current[0].end_date ? ` · last day ${dm(med.current[0].end_date)}` : ` · from ${dm(med.current[0].start_date)}`}` : med.upcoming[0] ? `Upcoming: ${med.upcoming[0].product} from ${dm(med.upcoming[0].start_date)}` : latestOp("medication"),
       health: temps.length ? `${temps[temps.length - 1].v.toFixed(1)}° · ${fmtDT(temps[temps.length - 1].at)}` : latestOp("health"),
       veterinary: latestOp("veterinary"), training: latestOp("training"), care: latestOp("care"),
       racing: h.next_race ? `Next run ${h.next_race.course || ""} · ${shortDate(h.next_race.date)}` : latestOp("racing"),
@@ -90,6 +90,7 @@ function Details({ h, me, reload }) {
 export default function HorseDetail() {
   const { id } = useParams();
   const me = useMe();
+  useStructuredTypes();  // category fields for the record summaries, even if this phone never opened the chat panel
   const [sp, setSp] = useSearchParams();
   const loc = useLocation();
   const navigate = useNavigate();

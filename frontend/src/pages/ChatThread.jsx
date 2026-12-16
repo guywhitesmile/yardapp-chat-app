@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache } from "@/lib/api";
 import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
-import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked, typeDef, formSummary } from "@/components/StructuredInput";
+import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked, typeDef, formSummary, useStructuredTypes } from "@/components/StructuredInput";
 import { MessageMenu, noteLongPressEnd } from "@/components/chat/MessageMenu";
 import { DeleteSheet, ForwardSheet, InfoSheet, Sheet } from "@/components/chat/ChatSheets";
 import { haptic } from "@/lib/haptic";
@@ -63,13 +63,15 @@ function Ticks({ m }) {
 const dmy = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
 function StructuredTable({ s }) {
   const ft = typeDef(s.type);
-  if (ft?.fields === "form") return (
+  const generic = !ft && !["peptizole", "antepsin", "oats_left", "temperatures"].includes(s.type);
+  const line = (e) => (ft ? formSummary(ft, e.values || {}) : Object.entries(e.values || {}).filter(([k]) => k !== "kind" && k !== "note").map(([, v]) => v).join(" · "));
+  if (ft?.fields === "form" || generic) return (
     <div className="text-[17px] leading-[22px] text-[#111b21] min-w-[min(250px,66vw)]" data-testid="msg-structured">
       <p className="font-semibold">{s.label}</p>
       {s.entries.map((e) => (
         <div key={e.id} className="mt-1.5" data-testid={`msg-structured-row-${e.horse_id}`}>
           <p>{e.horse_name}</p>
-          <p className="text-[14px] leading-[19px] text-[#3b4a54]">{formSummary(ft, e.values || {})}</p>
+          <p className="text-[14px] leading-[19px] text-[#3b4a54]">{line(e)}</p>
           {e.values?.note && <p className="text-[13px] leading-4 text-[#667781]">{e.values.note}</p>}
         </div>
       ))}
@@ -545,5 +547,6 @@ export function ChatThreadInner() {
 
 export default function ChatThread() {
   const { id } = useParams();
+  useStructuredTypes();  // category fields for structured bubbles, even if this phone never opened the panel
   return <ChatThreadInner key={id} />;  // a fresh screen per chat, so replies, drafts and photos never carry over
 }

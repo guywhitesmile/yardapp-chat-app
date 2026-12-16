@@ -40,7 +40,7 @@ class TestDemoHappy:
         assert ch and all(x["status"] == "potential" and x["service_code"] == "MED" for x in ch)
         assert {x["horse_id"] for x in ch} == {H1, H2}
         se = list(DB.structured_entries.find({"demo_client_id": c}, {"_id": 0}))
-        assert len(se) == 2 and all(e["via"] == "horse_dailies_demo" and e["message_id"] is None for e in se)
+        assert len(se) == 2 and all(e["via"] == "horse_dailies_demo" and e["message_id"] == sid for e in se)
         h = api(None).get(f"/api/horses/{H1}")
         assert h.status_code == 200
         assert any((ev.get("source") or {}).get("message_id") == sid for ev in h.json()["timeline"]), "not in horse timeline"

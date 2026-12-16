@@ -468,3 +468,8 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - Mapping: op.category maps to a section in components/horse/records.js CAT. NEW STRUCTURED CATEGORIES MUST ADD THEIR CATEGORY THERE.
   - Pills: Instruction / Done / Noted. 'Original message' links go to /chat/cid?m=mid, which ChatThread jumps to and highlights. OpSheet has 'Open in chat'.
   - Owner said NO temperature warnings. Horses list: barn circle removed (barn in subtitle; preview horses have no barn_id).
+- **2026-12-16 8 new structured categories (iteration_19 passed, plus a fix for its HIGH bug):** Vet Board, Trot-up, Weights, Bandages / Poultices, Stomach Scope, Other Medication, Clipping, Farrier / Feet.
+  - Definitions: backend/structured_forms.py FORMS is the single source for fields, conditional "show", required flags, chip options, aliases and section. GET /api/structured/types serves the forms plus each person's top 4 (≥5 entries of history, otherwise defaults) and product suggestions; the frontend caches them in ya_stypes. useStructuredTypes is called in TypeSearch, ChatThread and HorseDetail.
+  - Dropdown: top 4, 'View all categories' A–Z, search across labels and aliases, no autofocus.
+  - Records: weights (Record) go to a weight measurement; Other Medication goes to a draft treatment_instruction (NO charge); the rest stay as structured_entries shown via StructRows in the section views. Kind (instruction / reported_completed / observation / update) comes from the chip answers only. Owner rules: NO new charges, NO To-do/Done workflow, NO tasks.
+  - Not built: authorised correction of a structured entry. For now: delete for everyone and resend.

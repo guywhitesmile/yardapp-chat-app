@@ -1,0 +1,40 @@
+{
+  "summary": "Tested the 8 new structured chat categories end to end at 390x844. The backend tests (new file, 25 tests, run in the autotest DB) and the regression suites (structured_messages, horse_dailies_demo, message_actions: 54 tests) pass after one out-of-date test assertion was fixed. In the UI, the panel does not autofocus (activeElement = structured-bar). It shows the 4 most-used categories plus View all. View all lists 12 categories A–Z in a scrollable list (scrollHeight 462 > clientHeight 354). Every yard alias finds its category, and 'xyz' shows structured-type-none. For all 8 categories, the conditional fields show and hide correctly, required fields gate '+ Add horse to list' and Send, dates default to today (16/12/2026), the last-day calendar disables days before the start, carry-over to a 2nd horse (Adamas) works, edit and remove work, and Send gives 200 with a correct bubble. The horse profile routing is correct: Veterinary 3, Training 1, Care 3, Weights shown in the graph and the Weight card and not as a struct row, Other Medication shown under Current and not duplicated, no charges or tasks. The Original message link opens /chat/<cid>?m=<mid> and the target bubble is visible. Deleting for everyone withdrew all records, and the profile was empty afterwards. One HIGH bug: on any device that has not opened the category panel (empty localStorage 'ya_stypes', e.g. every other chat member, or a direct link to the horse page), the chat bubbles and horse-record rows for the 8 new categories lose their summary line, so for example the Weights bubble shows only the horse names with no kg.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/channels/{cid}/structured", "issue": "A non-string value in a text/product field (e.g. values.frequency=5) gives 500 TypeError at structured.py:95 `len(v)` instead of 422. Fix: check isinstance(v, str), otherwise 422."},
+      {"endpoint": "GET /api/structured/types", "issue": "'products' uses db.treatment_instructions.distinct('product') without filtering withdrawn=True. Test/deleted medication names (now 'TEST Bute' from this run) stay as suggestions forever. 'usage' (top-4) also counts entries from deleted/withdrawn messages. Add {'withdrawn': {'$ne': True}} to both queries."},
+      {"endpoint": "GET /api/structured/types", "issue": "The products list was empty before this run because no non-Peptizole/Antepsin instructions exist, so the Other Medication 'suggestions' datalist shows nothing. Consider a default list (Bute, Danilon, Omeprazole, GastroGard, Sucralfate, wormer...)."},
+      {"endpoint": "structured_forms.kind_of", "issue": "The kind is worked out from ALL string values, including free text (details/frequency/sq/gl/time). A note like 'Completed' in the details field could flip the pill. Use only chip fields."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ChatThread StructuredTable + SectionViews StructRows", "issue": "typeDef() reads module REG, which is filled only by useStructuredTypes(), and that hook is called only inside TypeSearch (when the panel is opened) or from a localStorage cache. With empty localStorage, form-category bubbles fall back to the non-form layout and show only horse names and notes (no 'Record weight · 512.5 kg · 16/12', no procedure/result). Horse-record struct rows also have an empty summary line. Reproduced: localStorage.removeItem('ya_stypes'), reload the chat, and the last bubble shows 'Farrier / Feet | Minella Machine | Adamas'. Every other user/device (and the horse page on a direct link) is affected. Fix: call useStructuredTypes() in ChatThread and HorseDetail (or load REG at app start) so they re-render, and/or fall back to message.text lines when typeDef is unknown.", "selector": "[data-testid=msg-structured], [data-testid^=rec-struct-]", "priority": "HIGH"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Horse profile Medication card", "issues": ["The latest line reads 'TEST Bute · last day' when the medication has no last day (end_date null). It should show the start date or nothing."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_structured_forms_8.py", "/app/backend/tests/test_horse_dailies_demo.py", "/app/test_reports/pytest/structured_forms_8.xml"],
+  "action_items": [
+    "HIGH: Make the form-type registry available outside TypeSearch. Call useStructuredTypes() in ChatThread and HorseDetail, or load it in the app shell. Otherwise new-category bubbles and horse-record summaries are blank for anyone who has not opened the panel.",
+    "Return 422 (not 500) for non-string text/product values in _form_values.",
+    "Filter withdrawn records in /structured/types products and usage. The withdrawn 'TEST Bute' from this test run now shows as a suggestion.",
+    "Optional: default medication suggestions; work out kind_of from chip fields only; fix the Medication card latest line when there is no last day."
+  ],
+  "critical_code_review_comments": [
+    "structured.py _form_values: the len() check on non-str values gives a 500.",
+    "Module-level mutable REG in StructuredInput.jsx is not reactive. Components that use typeDef/formSummary outside TypeSearch never re-render when it loads.",
+    "The 'scope' alias is shared by vet_board and stomach_scope (intended; both appear)."
+  ],
+  "updated_files": ["/app/backend/tests/test_structured_forms_8.py (new)", "/app/backend/tests/test_horse_dailies_demo.py (stale assertion: demo structured_entries.message_id is now 'dailies-demo:<cid>', not None)"],
+  "success_rate": {"backend": "96% (24/25 new tests; 1 real 500 bug); regression 54/54 after stale-assert fix", "frontend": "~90% (all flows work; summary rendering broken on fresh devices)"},
+  "seed_data_creation": "None kept. 13 messages were created in the Racing channel (8 new categories, 4 original categories, 1 text message) with TEST notes and horses Minella Machine (69602a27) and Adamas. All were deleted for everyone, together with the main agent's 60a44932 and a114e630. Withdrawn records remain as audit, and the profile shows 0 struct/weights/temps for both horses. The Peptizole draft (12–18 Dec) on Minella pre-existed and was not touched.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Two horses are named 'Minella Machine'; use structured-horse-option-69602a27-d1a3-47ae-a7a2-44901924435d. Adamas = a657e7de-ad15-4cf1-845c-4b0479ff8c14. Chip testids are structured-opt-<k>-<slug>, e.g. structured-opt-mode-record-weight, structured-opt-feet-o-f. To reproduce the HIGH bug, clear localStorage 'ya_stypes' before loading the chat or horse page. Backend tests need `python -m pytest` (pytest.ini uses xdist) and use api(None). One transient 502 from Cloudflare was seen during the pytest run; it passed on rerun.",
+  "rca of the issue": "StructuredInput.jsx keeps the server form registry in a module variable REG. Only TypeSearch (rendered when the panel is open) calls useStructuredTypes() to fetch it. StructuredTable (ChatThread) and StructRows (SectionViews) call typeDef(), which returns undefined when REG.forms is empty (first visit or another device). StructuredTable then uses the legacy grid branch, and StructRows renders formSummary only when t exists. Fix: fetch the registry at app/page level with React state so the components re-render."
+}
