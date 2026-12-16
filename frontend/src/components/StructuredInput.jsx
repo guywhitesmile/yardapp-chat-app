@@ -26,16 +26,25 @@ export function useStructuredTypes() {
 }
 const shown = (f, v) => Object.entries(f.show || {}).every(([k, opts]) => opts.includes(v[k]));
 const formDefaults = (t) => Object.fromEntries((t?.form || []).filter((f) => f.kind === "date" && f.req).map((f) => [f.k, todayISO()]));
-export const formMissing = (t, v) => t.form.filter((f) => f.req && shown(f, v) && (v[f.k] === undefined || v[f.k] === null || v[f.k] === "")).map((f) => f.label || "Choose an option");
-function formValid(t, v) {
+const fieldName = (f) => f.label || f.options.join(" or ");
+function formProblems(t, v) {
+  const out = [];
   for (const f of t.form) {
     if (!shown(f, v)) continue;
     const x = v[f.k];
-    if (x === undefined || x === null || x === "") { if (f.req) return false; continue; }
-    if (f.kind === "number") { const n = parseFloat(String(x).replace(",", ".")); if (!(n >= f.min && n <= f.max)) return false; }
-    if (f.after && v[f.after] && x < v[f.after]) return false;
+    if (x === undefined || x === null || x === "") { if (f.req) out.push(fieldName(f)); continue; }
+    if (f.kind === "number") { const n = parseFloat(String(x).replace(",", ".")); if (!(n >= f.min && n <= f.max)) out.push(`${fieldName(f)} ${f.min}–${f.max}`); }
+    if (f.after && v[f.after] && x < v[f.after]) out.push(`${fieldName(f)} after start`);
   }
-  return true;
+  return out;
+}
+export function draftProblems(s) {
+  const t = tdef(s), d = s.draft;
+  if (!t || !d.horse) return [];
+  if (t.fields === "form") return formProblems(t, d.v || {});
+  if (t.fields === "dates") return [...(!d.start ? ["Start date"] : []), ...(!d.last ? ["Last date"] : d.start && d.last < d.start ? ["Last date after start"] : [])];
+  if (t.fields === "temperature") { const v = parseFloat(String(d.temp).replace(",", ".")); return v >= 30 && v <= 45 ? [] : ["Temperature 30–45 °C"]; }
+  return [];
 }
 const formValues = (t, v) => Object.fromEntries(t.form.filter((f) => shown(f, v) && v[f.k] !== undefined && v[f.k] !== "").map((f) => [f.k, f.kind === "number" ? parseFloat(String(v[f.k]).replace(",", ".")) : typeof v[f.k] === "string" ? v[f.k].trim() : v[f.k]]));
 export function formSummary(t, v) {
@@ -53,10 +62,7 @@ const tdef = (s) => typeDef(s.type);
 export function draftValid(s) {
   const t = tdef(s), d = s.draft;
   if (!t || !d.horse) return false;
-  if (t.fields === "form") return formValid(t, d.v || {});
-  if (t.fields === "dates") return !!d.start && !!d.last && d.last >= d.start;
-  if (t.fields === "temperature") { const v = parseFloat(String(d.temp).replace(",", ".")); return v >= 30 && v <= 45; }
-  return true;
+  return draftProblems(s).length === 0;
 }
 const toEntry = (d, t) => (t?.fields === "form" ? { horse_id: d.horse.id, horse_name: d.horse.name, values: formValues(t, d.v || {}), note: (d.note || "").trim() || undefined } : { horse_id: d.horse.id, horse_name: d.horse.name, start_date: d.start || undefined, last_date: d.last || undefined,
   temperature: d.temp ? parseFloat(String(d.temp).replace(",", ".")) : undefined, note: (d.note || "").trim() || undefined });
@@ -281,8 +287,8 @@ export function StructuredPanel({ s, set, horses }) {
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className={`${fieldCls} mt-2`} data-testid="structured-note-input" />
           <div className="flex items-center justify-between gap-2">
             <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>
-            {t.fields === "form" && d.horse && formMissing(t, d.v || {}).length > 0 && (
-              <span className="mt-2 text-[12px] text-[#c0392b] truncate" data-testid="structured-missing-hint">Still needed: {formMissing(t, d.v || {}).join(", ")}</span>
+            {draftProblems(s).length > 0 && (
+              <span className="mt-2 text-[12px] text-[#c0392b] truncate" data-testid="structured-missing-hint">Still needed: {draftProblems(s).join(", ")}</span>
             )}
           </div>
         </div>
