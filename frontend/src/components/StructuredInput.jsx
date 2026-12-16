@@ -26,6 +26,7 @@ export function useStructuredTypes() {
 }
 const shown = (f, v) => Object.entries(f.show || {}).every(([k, opts]) => opts.includes(v[k]));
 const formDefaults = (t) => Object.fromEntries((t?.form || []).filter((f) => f.kind === "date" && f.req).map((f) => [f.k, todayISO()]));
+export const formMissing = (t, v) => t.form.filter((f) => f.req && shown(f, v) && (v[f.k] === undefined || v[f.k] === null || v[f.k] === "")).map((f) => f.label || "Choose an option");
 function formValid(t, v) {
   for (const f of t.form) {
     if (!shown(f, v)) continue;
@@ -157,7 +158,7 @@ function Chips({ f, value, onChange }) {
 }
 
 function FormFields({ t, v, setV, products }) {
-  const vis = t.form.filter((f) => shown(f, v));
+  const vis = t.form.filter((f) => shown(f, v)).sort((a, b) => (b.req ? 1 : 0) - (a.req ? 1 : 0));
   const dates = vis.filter((f) => f.kind === "date");
   return (
     <div className="max-h-[38dvh] overflow-y-auto overscroll-contain -mx-1 px-1" data-testid="structured-form">
@@ -278,7 +279,12 @@ export function StructuredPanel({ s, set, horses }) {
           )}
           <input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "oats" || t.key === "oats_left" || t.fields === "temperature" ? "Note (optional), e.g. left 2 scoops" : "Note (optional)"} autoCapitalize="sentences"
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className={`${fieldCls} mt-2`} data-testid="structured-note-input" />
-          <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>
+          <div className="flex items-center justify-between gap-2">
+            <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>
+            {t.fields === "form" && d.horse && formMissing(t, d.v || {}).length > 0 && (
+              <span className="mt-2 text-[12px] text-[#c0392b] truncate" data-testid="structured-missing-hint">Still needed: {formMissing(t, d.v || {}).join(", ")}</span>
+            )}
+          </div>
         </div>
       )}
     </div>
