@@ -26,6 +26,7 @@ function ReplayBanner() {
 import { BottomNav, Logo, Spinner, Btn } from "@/components/Shell";
 import Chats from "@/pages/Chats";
 import ChatThread from "@/pages/ChatThread";
+import { startSnapshots } from "@/lib/snapshot";
 import Tasks from "@/pages/Tasks";
 import Dailies from "@/pages/Dailies";
 import HorseDailiesDemo from "@/pages/HorseDailiesDemo";
@@ -99,8 +100,9 @@ function Signed() {
     };
     const poll = setInterval(() => { if (document.visibilityState === "visible") syncChats(); }, 4000);
     unlockSound();
+    const stopSnap = startSnapshots();
     document.addEventListener("visibilitychange", syncChats);
-    return () => { clearTimeout(timer); clearInterval(poll); window.removeEventListener("online", flush); document.removeEventListener("visibilitychange", syncChats); };
+    return () => { stopSnap(); clearTimeout(timer); clearInterval(poll); window.removeEventListener("online", flush); document.removeEventListener("visibilitychange", syncChats); };
   }, [clerk]);
   useEffect(() => {
     const nid = new URLSearchParams(loc.search).get("nid");

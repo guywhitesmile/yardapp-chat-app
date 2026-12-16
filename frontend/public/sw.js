@@ -1,4 +1,4 @@
-const CACHE = "yardapp-shell-v16";
+const CACHE = "yardapp-shell-v17";
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/apple-touch-icon.png", "/img/hdeb-logo.png",
   "/img/work.jpg", "/img/racing.jpg", "/img/clipping.jpg", "/img/chiro.jpg", "/img/gallops.jpg", "/img/travel.jpg"];
 

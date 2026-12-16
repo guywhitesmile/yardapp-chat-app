@@ -121,13 +121,15 @@ function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef }) {
 
 function TypeSearch({ s, set }) {
   const reg = useStructuredTypes();
+  const frozen = useRef(null);  // the four shown stay put while the list is open; new usage reorders them next time
+  if (!frozen.current && reg.top?.length) frozen.current = reg.top;
   const n = s.q.trim().toLowerCase();
   const types = allTypes();
   const choose = (t) => set({ ...s, type: t.key, q: "", draft: { ...emptyStructured().draft, v: formDefaults(t) } });
   const match = (t) => t.label.toLowerCase().includes(n) || (t.aliases || []).some((a) => a.toLowerCase().includes(n));
   // typing searches every category and its yard words; otherwise this person's four most used, then all A–Z on request
   const list = n ? types.filter(match).sort((a, b) => (a.label.toLowerCase().startsWith(n) ? 0 : 1) - (b.label.toLowerCase().startsWith(n) ? 0 : 1) || a.label.localeCompare(b.label))
-    : s.all ? [...types].sort((a, b) => a.label.localeCompare(b.label)) : (reg.top || []).map(typeDef).filter(Boolean);
+    : s.all ? [...types].sort((a, b) => a.label.localeCompare(b.label)) : (frozen.current || []).map(typeDef).filter(Boolean);
   return (
     <div>
       <div className="flex items-center gap-2 h-9 rounded-lg bg-[#f0f2f5] px-3">

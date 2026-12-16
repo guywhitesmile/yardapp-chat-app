@@ -104,3 +104,4 @@ test_reports/replay_*
 scripts/.t
 /frontend/public/dl/
 frontend/node_modules/.cache/default-development/7.pack
+frontend/node_modules/.cache/default-development/11.pack

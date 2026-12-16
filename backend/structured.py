@@ -201,7 +201,8 @@ async def structured_types(member: dict = Depends(active_member)):
     rows = await db.structured_entries.aggregate([{"$match": {"sender_id": member["user_id"], "withdrawn": {"$ne": True}}}, {"$group": {"_id": {"t": "$type", "m": "$message_id"}}},
                                                   {"$group": {"_id": "$_id.t", "n": {"$sum": 1}}}]).to_list(100)
     usage = {r["_id"]: r["n"] for r in rows if r["_id"] in TYPES}
-    top = sorted(usage, key=lambda k: -usage[k])[:4] if sum(usage.values()) >= 5 else []
+    order = {k: i for i, k in enumerate(DEFAULT_TOP)}
+    top = sorted(usage, key=lambda k: (-usage[k], order.get(k, 99), k))[:4] if sum(usage.values()) >= 5 else []
     top += [k for k in DEFAULT_TOP if k not in top][: 4 - len(top)]
     products = sorted({p for p in await db.treatment_instructions.distinct("product", {"withdrawn": {"$ne": True}}) if isinstance(p, str) and p and p.lower() not in ("peptizole", "antepsin")})[:200]
     return {"top": top, "usage": usage, "forms": FORMS, "products": products}
