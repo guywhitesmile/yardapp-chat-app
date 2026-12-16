@@ -46,8 +46,7 @@ export default function Horses() {
       <ErrorNote error={error} />
       {loading && !data ? <Spinner /> : <div className="mt-1">{(data || []).map((h) => (
         <Link key={h.id} to={`/horses/${h.id}`} className="flex items-center gap-3 px-4 py-3 border-b border-[#f1f1f1] hover:bg-[#fafafa]" data-testid={`horse-row-${h.id}`}>
-          <div className="h-10 w-10 rounded-full bg-[#e8f5ec] text-[#0a3b1e] font-bold flex items-center justify-center text-sm">{h.barn_id}</div>
-          <div className="flex-1 min-w-0"><p className="font-semibold truncate">{h.name}</p><p className="text-xs text-[#6b7280] truncate">{[h.sex, h.aliases?.join(", "), h.location?.label].filter(Boolean).join(" · ")}</p></div>
+          <div className="flex-1 min-w-0"><p className="font-semibold truncate">{h.name}</p><p className="text-xs text-[#6b7280] truncate">{[h.barn_id && `Barn ${h.barn_id}`, h.sex, h.aliases?.join(", "), h.location?.label].filter(Boolean).join(" · ")}</p></div>
           {h.on_treatment && <Badge tone="amber">on treatment</Badge>}
           {h.location?.type !== "yard" && <Badge tone="blue">{h.location?.type}</Badge>}
         </Link>))}</div>}

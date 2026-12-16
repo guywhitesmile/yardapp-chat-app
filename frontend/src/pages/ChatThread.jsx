@@ -342,6 +342,12 @@ export function ChatThreadInner() {
     for (let n = 0; !found && n < 15; n++) { const page = await loadOlder(); if (!page.length) break; found = page.some((m) => m.id === mid); }
     setTimeout(() => { document.getElementById(`msg-${mid}`)?.scrollIntoView({ block: "center", behavior: "smooth" }); setFlash(mid); setTimeout(() => setFlash(null), 1600); }, 120);
   };
+  const jumped = useRef(null);
+  useEffect(() => {
+    // opened from a horse record: go straight to the original message
+    const mid = sp.get("m");
+    if (mid && msgs.data && jumped.current !== mid) { jumped.current = mid; setAtBottom(false); setTimeout(() => jumpTo(mid), 250); }
+  }, [sp, msgs.data]); // eslint-disable-line
   const onScroll = (e) => {
     const el = e.currentTarget;
     setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 250);

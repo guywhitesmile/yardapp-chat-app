@@ -76,7 +76,8 @@ export function OpSheet({ id, onClose }) {
           <KV k="Checked">{o.verification === "verified" ? `Verified${o.verified_by_name ? ` by ${o.verified_by_name}` : ""}` : "Reported by staff — not verified"}</KV>
           {o.conflicts?.length > 0 && <p className="text-[13px] font-semibold text-[#B45309] mt-2" data-testid="op-conflict">Messages disagree about whether this was done — needs checking.</p>}
           <Sec>Messages</Sec>
-          {o.evidence.length ? o.evidence.filter((e, i, a) => e.hidden || a.findIndex((x) => x.message_id === e.message_id) === i).map((e, i) => <Bubble key={i} who={e.hidden ? "From a group you're not in" : `${e.who || "Someone"} · ${e.where || ""} · ${fmtDT(e.at)}`}>{e.hidden ? "Message hidden" : e.text}</Bubble>)
+          {o.evidence.length ? o.evidence.filter((e, i, a) => e.hidden || a.findIndex((x) => x.message_id === e.message_id) === i).map((e, i) => <Bubble key={i} who={e.hidden ? "From a group you're not in" : `${e.who || "Someone"} · ${e.where || ""} · ${fmtDT(e.at)}`}>{e.hidden ? "Message hidden" : e.text}
+            {!e.hidden && e.channel_id && e.message_id && <Link to={`/chat/${e.channel_id}?m=${e.message_id}`} className="block mt-1.5 text-[13px] font-semibold text-[#1f8a44]" data-testid="op-open-in-chat">Open in chat ›</Link>}</Bubble>)
             : <p className="text-[14px] text-[#6B7280]">Recorded directly, not from a chat message.</p>}
           {o.charges?.length > 0 && <><Sec>Charges</Sec>{o.charges.map((c) => <Link key={c.id} to={`/dailies/charges/${c.id}`} className="block py-2 text-[15px] border-b border-[#ECEEF0]">{c.description} · {c.amount ? `€${c.amount}` : "amount unknown"} · {(c.status || "").replaceAll("_", " ")}</Link>)}</>}
           <Sec>History</Sec>
