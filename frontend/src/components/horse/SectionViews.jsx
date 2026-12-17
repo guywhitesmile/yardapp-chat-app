@@ -201,11 +201,11 @@ export function StructRows({ h, section }) {
 export function SectionCard({ s, n, latest, onOpen }) {
   const Icon = s.icon;
   return (
-    <button onClick={onOpen} className="w-full flex items-center gap-3 py-3 border-b border-[#F0F1F3] text-left active:bg-[#FAFAFA]" data-testid={`horse-section-${s.key}`}>
-      <span className="h-10 w-10 rounded-[12px] flex items-center justify-center shrink-0" style={{ background: s.tint }}><Icon className="h-[20px] w-[20px]" style={{ color: s.ink }} strokeWidth={2} /></span>
-      <span className="flex-1 min-w-0"><b className="block text-[15.5px] font-semibold">{s.label}</b><small className="block text-[13px] text-[#6B7280] truncate">{latest || "Nothing recorded yet"}</small></span>
-      {n > 0 && <span className="text-[13px] text-[#6B7280] tnum">{n}</span>}
-      <ChevronRight className="h-[18px] w-[18px] text-[#C4C8CD] shrink-0" />
+    <button onClick={onOpen} className="w-full flex items-center gap-3 py-3 border-b border-[#e7e8e1] text-left active:bg-[#eef1ea] transition-colors" data-testid={`horse-section-${s.key}`}>
+      <span className="h-10 w-10 rounded-[12px] flex items-center justify-center shrink-0 bg-[#e9ede5]"><Icon className="h-[20px] w-[20px] text-[#1f3a2e]" strokeWidth={2} /></span>
+      <span className="flex-1 min-w-0"><b className="block text-[16px] font-bold text-[#18261e]">{s.label}</b><small className="block text-[13.5px] text-[#56625a] truncate">{latest || "Nothing recorded yet"}</small></span>
+      {n > 0 && <span className="text-[13.5px] text-[#56625a] tnum">{n}</span>}
+      <ChevronRight className="h-[18px] w-[18px] text-[#9aa39c] shrink-0" />
     </button>
   );
 }

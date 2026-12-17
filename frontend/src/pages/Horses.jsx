@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Search, Plus } from "lucide-react";
+import { Search, Plus, ChevronRight, ChevronDown } from "lucide-react";
+import { useGreenTop } from "@/lib/theme";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { api, errMsg, useFetch } from "@/lib/api";
@@ -28,27 +29,41 @@ export default function Horses() {
   const [status, setStatus] = useState("active");
   const [add, setAdd] = useState(false);
   const { data, error, loading, reload } = useFetch(`/horses?q=${encodeURIComponent(q)}&barn=${barn}&status=${status}`, [q, barn, status]);
+  useGreenTop();
   return (
-    <div className="max-w-[720px] mx-auto pb-safe" data-testid="horses-page">
-      <div className="px-4 pt-6 flex items-center justify-between">
-        <h1 className="text-4xl font-extrabold tracking-tight">Horses</h1>
-        {can(me, "horses.manage") && <button aria-label="Add horse" onClick={() => setAdd(true)} className="h-11 w-11 rounded-full bg-[#1f8a44] text-white flex items-center justify-center" data-testid="add-horse-btn"><Plus className="h-6 w-6" /></button>}
+    <div className="max-w-[560px] mx-auto pb-safe bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid="horses-page">
+      <div className="bg-[#1f3a2e] px-4 pt-3 pb-4 text-white" data-testid="horses-header">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="h-10 w-10 rounded-[10px] bg-white flex items-center justify-center shrink-0"><img src="/img/hdeb-logo.png" alt="" className="h-7 w-auto" /></span>
+          <span className="min-w-0 leading-tight"><span className="block text-[18px] font-bold tracking-[-0.3px]">YardApp</span><span className="block text-[11.5px] text-white/75 truncate">Henry de Bromhead Racing</span></span>
+        </div>
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <h1 className="text-[32px] leading-none font-extrabold tracking-tight">Horses</h1>
+          {can(me, "horses.manage") && <button aria-label="Add horse" onClick={() => setAdd(true)} className="h-12 w-[140px] max-[360px]:w-[120px] shrink-0 rounded-[12px] bg-[#e4eae0] text-[#1f3a2e] flex items-center justify-center gap-1.5 text-[15px] font-semibold active:scale-[0.97] transition-transform" data-testid="add-horse-btn"><Plus className="h-5 w-5" strokeWidth={2.4} />Add horse</button>}
+        </div>
+        <div className="relative mt-3.5">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-[#56625a]" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, alias or stable name" className="w-full h-12 rounded-[12px] bg-white pl-11 pr-3 text-[16px] text-[#18261e] placeholder:text-[#56625a] focus:outline-none focus:ring-2 focus:ring-[#a9bfa8]" data-testid="horse-search-input" aria-label="Search horses" />
+        </div>
       </div>
-      <div className="px-4 mt-4 relative">
-        <Search className="absolute left-8 top-1/2 -translate-y-1/2 h-5 w-5 text-[#6b7280]" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, alias or stable name" className="w-full h-12 rounded-full bg-[#f1f3f4] pl-12 pr-4" data-testid="horse-search-input" aria-label="Search horses" />
+      <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">
+        {["", "A", "B", "C", "D"].map((b) => <button key={b} onClick={() => setBarn(b)} data-testid={`horse-barn-${b || "all"}`}
+          className={`h-10 px-3.5 shrink-0 whitespace-nowrap rounded-[10px] text-[14px] font-semibold border transition-colors ${barn === b ? "bg-[#e4eae0] border-[#cdd8c8] text-[#1f3a2e]" : "bg-white border-[#e2e4dc] text-[#18261e] active:bg-[#eef1ea]"}`}>{b ? `Barn ${b}` : "All barns"}</button>)}
       </div>
-      <div className="flex gap-2 px-4 mt-3 overflow-x-auto ya-scroll">
-        {["", "A", "B", "C", "D"].map((b) => <button key={b} onClick={() => setBarn(b)} data-testid={`horse-barn-${b || "all"}`} className={`h-9 px-4 shrink-0 whitespace-nowrap rounded-full text-sm ${barn === b ? "bg-[#d9f2e1] text-[#0e5226]" : "border"}`}>{b ? `Barn ${b}` : "All barns"}</button>)}
-        <select value={status} onChange={(e) => setStatus(e.target.value)} className="h-9 rounded-full border px-3 text-sm" data-testid="horse-status-filter"><option value="active">Active</option><option value="departed">Departed</option><option value="archived">Archived</option><option value="all">All</option></select>
+      <div className="flex items-center justify-between gap-3 px-4 mt-2.5">
+        <p className="text-[13px] text-[#56625a] min-w-0 truncate" data-testid="horse-count">{data ? `${data.length} horses in your scope` : ""}</p>
+        <span className="relative shrink-0">
+          <select value={status} onChange={(e) => setStatus(e.target.value)} className="h-10 appearance-none rounded-[10px] border border-[#e2e4dc] bg-white pl-3.5 pr-9 text-[14px] font-semibold text-[#18261e]" data-testid="horse-status-filter"><option value="active">Active</option><option value="departed">Departed</option><option value="archived">Archived</option><option value="all">All</option></select>
+          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#56625a]" />
+        </span>
       </div>
-      <p className="px-4 mt-2 text-xs text-[#6b7280]">{data ? `${data.length} horses in your scope` : ""}</p>
       <ErrorNote error={error} />
-      {loading && !data ? <Spinner /> : <div className="mt-1">{(data || []).map((h) => (
-        <Link key={h.id} to={`/horses/${h.id}`} className="flex items-center gap-3 px-4 py-3 border-b border-[#f1f1f1] hover:bg-[#fafafa]" data-testid={`horse-row-${h.id}`}>
-          <div className="flex-1 min-w-0"><p className="font-semibold truncate">{h.name}</p><p className="text-xs text-[#6b7280] truncate">{[h.barn_id && `Barn ${h.barn_id}`, h.sex, h.aliases?.join(", "), h.location?.label].filter(Boolean).join(" · ")}</p></div>
+      {loading && !data ? <Spinner /> : <div className="mt-1.5">{(data || []).map((h) => (
+        <Link key={h.id} to={`/horses/${h.id}`} className="flex items-center gap-3 pl-4 pr-3 py-3 border-b border-[#e7e8e1] active:bg-[#eef1ea] transition-colors" data-testid={`horse-row-${h.id}`}>
+          <div className="flex-1 min-w-0"><p className="text-[17px] font-bold text-[#18261e] leading-snug break-words">{h.name}</p><p className="text-[14px] text-[#56625a] truncate">{[h.barn_id && `Barn ${h.barn_id}`, h.sex, h.aliases?.join(", "), h.location?.label].filter(Boolean).join(" · ")}</p></div>
           {h.on_treatment && <Badge tone="amber">on treatment</Badge>}
           {h.location?.type !== "yard" && <Badge tone="blue">{h.location?.type}</Badge>}
+          <ChevronRight className="h-[18px] w-[18px] text-[#9aa39c] shrink-0" />
         </Link>))}</div>}
       <AddHorse open={add} onClose={() => setAdd(false)} reload={reload} />
     </div>

@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useGreenTop } from "@/lib/theme";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
 import { Spinner, ErrorNote, Btn, inputCls } from "@/components/Shell";
 import { useMe, can } from "@/App";
-import { Page, Back, Sec, OpSheet, shortDate } from "@/components/v3";
+import { OpSheet, shortDate } from "@/components/v3";
 import { SECTIONS, SECTION, sectionOf, medGroups, series } from "@/components/horse/records";
 import { VIEWS, SectionCard, OpRow, StructRows, HasExtra, structFor } from "@/components/horse/SectionViews";
 import { typeDef, formSummary, useStructuredTypes } from "@/components/StructuredInput";
@@ -26,12 +27,12 @@ function Summary({ h }) {
   ].filter(Boolean);
   if (!cards.length) return null;
   return (
-    <div className="grid grid-cols-2 gap-2.5 mt-4" data-testid="horse-summary">
+    <div className="grid grid-cols-2 gap-2.5" data-testid="horse-summary">
       {cards.map(([k, label, v, sub]) => (
-        <div key={k} className="rounded-2xl bg-[#F7F8F8] px-3.5 py-3 min-w-0" data-testid={`horse-card-${k}`}>
-          <span className="text-[12px] font-semibold text-[#6B7280]">{label}</span>
-          <b className="block text-[17px] leading-tight mt-0.5 truncate">{v}</b>
-          <small className="block text-[12px] text-[#6B7280] truncate mt-0.5">{sub}</small>
+        <div key={k} className="rounded-[14px] bg-[#eef1ea] border border-[#e2e7de] px-3.5 py-3 min-w-0" data-testid={`horse-card-${k}`}>
+          <span className="text-[12.5px] font-medium text-[#56625a]">{label}</span>
+          <b className="block text-[19px] leading-[1.2] font-bold text-[#18261e] mt-0.5 break-words">{v}</b>
+          <small className="block text-[12.5px] text-[#56625a] mt-0.5 break-words">{sub}</small>
         </div>))}
     </div>
   );
@@ -65,7 +66,21 @@ function sectionData(h, ops) {
 }
 
 function Row({ title, onClick, testid }) {
-  return <button onClick={onClick} className="w-full flex items-center justify-between py-[14px] border-b border-[#F0F1F3] text-left" data-testid={testid}><b className="text-[15px] font-semibold">{title}</b><ChevronRight className="h-[18px] w-[18px] text-[#C4C8CD]" /></button>;
+  return <button onClick={onClick} className="w-full flex items-center justify-between py-[14px] border-b border-[#e7e8e1] text-left active:bg-[#eef1ea]" data-testid={testid}><b className="text-[16px] font-bold text-[#18261e]">{title}</b><ChevronRight className="h-[18px] w-[18px] text-[#9aa39c]" /></button>;
+}
+
+const Sec = ({ children }) => <p className="text-[15px] font-bold text-[#18261e] mt-6 mb-0.5">{children}</p>;
+
+function Shell({ testid, back, children, head }) {
+  return (
+    <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid={testid}>
+      <div className="bg-[#1f3a2e] text-white px-4 pt-2 pb-5">
+        <button onClick={back.onClick} className="h-10 -ml-1.5 pr-2 flex items-center gap-0.5 text-[16px] font-semibold active:opacity-70" data-testid={back.testid}><ChevronLeft className="h-[22px] w-[22px]" strokeWidth={2.4} />{back.label}</button>
+        {head}
+      </div>
+      <div className="px-4 pt-4">{children}</div>
+    </div>
+  );
 }
 
 function QuickRecord({ hid, reload }) {
@@ -97,6 +112,7 @@ export default function HorseDetail() {
   const [open, setOpen] = useState(null);
   const { data: h, error, loading, reload } = useFetch(`/horses/${id}`, [id]);
   const { data: rawOps } = useFetch(`/operations?horse_id=${id}`, [id]);
+  useGreenTop();
   if (loading && !h) return <Spinner />;
   if (!h) return <ErrorNote error={error} />;
   const ops = live(rawOps).filter((o) => !o.merged_into).sort((a, b) => opKey(b).localeCompare(opKey(a)));
@@ -114,36 +130,36 @@ export default function HorseDetail() {
     const s = SECTION[view], V = VIEWS[view];
     const title = s ? s.label : view === "history" ? "Full history" : "Details";
     return (
-      <Page testid={`horse-view-${view}`}>
-        <button onClick={() => go(null)} className="text-[15px] font-semibold text-[#1f8a44] mb-1" data-testid="horse-view-back">‹ {h.name}</button>
-        <h1 className="text-[26px] font-extrabold tracking-[-0.02em] leading-tight flex items-center gap-2.5">
-          {s && <span className="h-9 w-9 rounded-[11px] flex items-center justify-center" style={{ background: s.tint }}><s.icon className="h-[19px] w-[19px]" style={{ color: s.ink }} /></span>}{title}
-        </h1>
-        {V ? <HasExtra.Provider value={structFor(h, view).length > 0}><StructRows h={h} section={view} /><V h={h} ops={d.by[view]} hid={id} onOpen={setOpen} /></HasExtra.Provider> : view === "history" ? <div className="mt-3"><History h={h} /></div> : <div className="mt-3"><Details h={h} me={me} reload={reload} /></div>}
+      <Shell testid={`horse-view-${view}`} back={{ onClick: () => go(null), label: h.name, testid: "horse-view-back" }}
+        head={<h1 className="text-[26px] font-extrabold tracking-[-0.02em] leading-tight flex items-center gap-2.5 mt-1 break-words">
+          {s && <span className="h-9 w-9 rounded-[11px] flex items-center justify-center bg-[#e4eae0] shrink-0"><s.icon className="h-[19px] w-[19px] text-[#1f3a2e]" /></span>}{title}
+        </h1>}>
+        {V ? <HasExtra.Provider value={structFor(h, view).length > 0}><StructRows h={h} section={view} /><V h={h} ops={d.by[view]} hid={id} onOpen={setOpen} /></HasExtra.Provider> : view === "history" ? <History h={h} /> : <Details h={h} me={me} reload={reload} />}
         {sheet}
-      </Page>
+      </Shell>
     );
   }
   const status = (h.status || "active").replaceAll("_", " ");
   return (
-    <Page testid="horse-detail">
-      <Back to="/horses" label="Horses" />
-      <h1 className="text-[30px] font-extrabold tracking-[-0.03em] leading-tight mt-1" data-testid="horse-name">{h.name}</h1>
-      <div className="flex items-center gap-2 mt-1 flex-wrap" data-testid="horse-status">
-        <span className={`text-[12.5px] font-semibold px-2.5 py-0.5 rounded-full capitalize ${h.status === "active" ? "bg-[#E7F6EC] text-[#166534]" : "bg-[#F3F4F6] text-[#4B5563]"}`}>{status}</span>
-        {h.location?.label && <span className="text-[13.5px] text-[#6B7280]">{h.location.label}</span>}
-        {h.barn_id && <span className="text-[13.5px] text-[#6B7280]">· Barn {h.barn_id}</span>}
-      </div>
+    <Shell testid="horse-detail" back={{ onClick: () => navigate("/horses"), label: "Horses", testid: "v3-back" }}
+      head={<>
+        <h1 className="text-[30px] font-extrabold tracking-[-0.03em] leading-[1.1] mt-1 break-words" data-testid="horse-name">{h.name}</h1>
+        <div className="flex items-center gap-2 mt-2 flex-wrap" data-testid="horse-status">
+          <span className={`text-[13px] font-bold px-2.5 py-0.5 rounded-full capitalize ${h.status === "active" ? "bg-[#e4eae0] text-[#1f3a2e]" : "bg-white/15 text-white"}`}>{status}</span>
+          {h.location?.label && <span className="text-[14px] text-white/80">{h.location.label}</span>}
+          {h.barn_id && <span className="text-[14px] text-white/80">· Barn {h.barn_id}</span>}
+        </div>
+      </>}>
       <Summary h={h} />
       <Sec>Horse record</Sec>
       <div data-testid="horse-sections">{SECTIONS.map((s) => <SectionCard key={s.key} s={s} n={d.n[s.key]} latest={d.latest[s.key]} onOpen={() => go(s.key)} />)}</div>
       <Sec>Recent activity</Sec>
-      {ops.length ? <div data-testid="horse-recent">{ops.slice(0, 5).map((o) => <OpRow key={o.id} op={o} hid={id} onOpen={setOpen} />)}</div> : <p className="text-[14px] text-[#6B7280] py-2">Nothing recorded from the chats yet.</p>}
+      {ops.length ? <div data-testid="horse-recent">{ops.slice(0, 5).map((o) => <OpRow key={o.id} op={o} hid={id} onOpen={setOpen} />)}</div> : <p className="text-[14px] text-[#56625a] py-2">Nothing recorded from the chats yet.</p>}
       <div className="mt-3">
         <Row title="Full history" onClick={() => go("history")} testid="horse-full-history" />
         <Row title="Details" onClick={() => go("details")} testid="horse-details" />
       </div>
       {sheet}
-    </Page>
+    </Shell>
   );
 }
