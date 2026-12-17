@@ -69,7 +69,7 @@ function Row({ title, onClick, testid }) {
   return <button onClick={onClick} className="w-full flex items-center justify-between py-[14px] border-b border-[#e7e8e1] text-left active:bg-[#eef1ea]" data-testid={testid}><b className="text-[16px] font-bold text-[#18261e]">{title}</b><ChevronRight className="h-[18px] w-[18px] text-[#9aa39c]" /></button>;
 }
 
-const Sec = ({ children }) => <p className="text-[15px] font-bold text-[#18261e] mt-6 mb-0.5">{children}</p>;
+const Sec = ({ children }) => <p className="text-[15px] font-bold text-[#18261e] mt-6 first:mt-1 mb-0.5">{children}</p>;
 
 function Shell({ testid, back, children, head }) {
   return (
