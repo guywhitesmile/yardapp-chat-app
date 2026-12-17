@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Search, Plus, ChevronRight, ChevronDown } from "lucide-react";
-import { useGreenTop } from "@/lib/theme";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { api, errMsg, useFetch } from "@/lib/api";
@@ -29,7 +28,6 @@ export default function Horses() {
   const [status, setStatus] = useState("active");
   const [add, setAdd] = useState(false);
   const { data, error, loading, reload } = useFetch(`/horses?q=${encodeURIComponent(q)}&barn=${barn}&status=${status}`, [q, barn, status]);
-  useGreenTop();
   return (
     <div className="max-w-[560px] mx-auto pb-safe bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid="horses-page">
       <div className="bg-[#1f3a2e] px-4 pt-3 pb-4 text-white" data-testid="horses-header">

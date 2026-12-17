@@ -27,6 +27,7 @@ import { BottomNav, Logo, Spinner, Btn } from "@/components/Shell";
 import Chats from "@/pages/Chats";
 import ChatThread from "@/pages/ChatThread";
 import { startSnapshots } from "@/lib/snapshot";
+import { useRouteTheme } from "@/lib/theme";
 import Tasks from "@/pages/Tasks";
 import Dailies from "@/pages/Dailies";
 import HorseDailiesDemo from "@/pages/HorseDailiesDemo";
@@ -81,6 +82,7 @@ function Signed() {
   const [me, setMe] = useState(() => { try { return JSON.parse(localStorage.getItem("ya_me") || "null"); } catch { return null; } });
   const [err, setErr] = useState(null);
   const loc = useLocation();
+  useRouteTheme(loc.pathname);
   useEffect(() => {
     // requests wait for sign-in to finish loading instead of failing, so the saved screen can show immediately
     setTokenGetter(async (opts) => { for (let i = 0; i < 200 && !clerk.loaded; i++) await new Promise((r) => setTimeout(r, 50)); return clerk.session ? clerk.session.getToken(opts) : null; });

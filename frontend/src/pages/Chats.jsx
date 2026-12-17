@@ -120,11 +120,6 @@ export default function Chats() {
   const onFlag = async (c, f) => {
     try { await api.post(`/channels/${c.id}/flags`, f); setData(chans.map((x) => (x.id === c.id ? { ...x, ...f } : x))); } catch (e) { toast.error(errMsg(e)); }
   };
-  useEffect(() => {
-    const r = document.documentElement.style, b = document.body.style;
-    r.setProperty("--ya-status", "#1f3a2e"); b.backgroundColor = "#f8f7f2";
-    return () => { r.removeProperty("--ya-status"); b.backgroundColor = ""; };
-  }, []);
   const chips = [["all", "All"], ["unread", `Unread${unreadTotal ? " " + unreadTotal : ""}`], ["favorites", "Favorites"], ["groups", "Groups"]];
   return (
     <>

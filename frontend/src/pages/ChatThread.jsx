@@ -31,7 +31,32 @@ const dayLabel = (iso) => {
 const ageMs = (m) => Date.now() - new Date(m.created_at).getTime();
 const isImg = (a) => a.mime.startsWith("image/");
 
-const fmtSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
+const fmtSize = (n) =>
+  (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
+
+// WhatsApp-style exit: the chat slides off to the right over the screen you're going back to
+function slideBack(go) {
+  const el = document.querySelector('[data-testid="chat-thread"]');
+  let prev = "/", snap = null;
+  try { prev = sessionStorage.getItem("ya_prev") || "/"; snap = JSON.parse(localStorage.getItem(`ya_snap:${prev}`) || "null"); } catch { /* none saved */ }
+  if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) { go(); return; }
+  let under = null;
+  if (snap?.h) {
+    under = document.createElement("div");
+    under.setAttribute("aria-hidden", "true");
+    under.style.cssText = "position:fixed;inset:0;z-index:40;overflow:hidden;pointer-events:none;background:#f8f7f2;padding-top:var(--sat);transform:translateX(-28%);transition:transform 240ms cubic-bezier(.25,.8,.3,1)";
+    under.innerHTML = snap.h;
+    document.body.appendChild(under);
+  }
+  el.style.zIndex = "41";
+  el.style.boxShadow = "-8px 0 24px rgba(0,0,0,0.12)";
+  el.style.transition = "transform 240ms cubic-bezier(.25,.8,.3,1), opacity 240ms";
+  requestAnimationFrame(() => {
+    el.style.transform = "translateX(100%)";
+    if (under) under.style.transform = "translateX(0)"; else el.style.opacity = "0";
+  });
+  setTimeout(() => { go(); if (under) setTimeout(() => under.remove(), 120); }, 240);
+}
 function FileAtt({ a, up, id }) {
   if (a.mime.startsWith("video/")) return <div className="relative"><VideoAtt a={a} />{up && <span className="absolute inset-0 flex items-center justify-center"><UploadRing up={up} id={id} /></span>}</div>;
   const open = () => {
@@ -217,7 +242,7 @@ function Header({ info, flag, onSearch }) {
   const names = [...new Set((info?.members || []).map((x) => x.name).filter(Boolean))].join(", ");
   return (
     <header className="shrink-0 z-30 bg-[#1f3a2e] text-white px-2 py-2 flex items-center gap-2">
-      <button onClick={() => (window.history.length > 1 ? nav(-1) : nav("/"))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-9 shrink-0 rounded-full flex items-center justify-center active:bg-white/10"><ChevronLeft className="h-7 w-7" strokeWidth={2.2} /></button>
+      <button onClick={() => slideBack(() => (window.history.length > 1 ? nav(-1) : nav("/")))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-9 shrink-0 rounded-full flex items-center justify-center active:bg-white/10"><ChevronLeft className="h-7 w-7" strokeWidth={2.2} /></button>
       {info?.photo ? <img src={info.photo} alt="" className="h-10 w-10 rounded-full object-cover shrink-0" /> : <div className="h-10 w-10 rounded-full bg-[#e4eae0] shrink-0 flex items-center justify-center font-semibold text-[#1f3a2e]">{(info?.name || "?")[0]}</div>}
       <div className="flex-1 min-w-0">
         <h1 className="text-[18px] font-bold leading-[22px] text-white truncate" data-testid="page-title">{info?.name || "…"}</h1>
@@ -347,7 +372,7 @@ export function ChatThreadInner() {
     return () => clearInterval(t);
   }, [id]); // eslint-disable-line
   useEffect(() => { if (!divider) { const d = (msgs.data || []).find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data]); // eslint-disable-line
-  useEffect(() => { if (atBottom && !sel) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length, uploads.length, kb?.height, !!reply, !!editing]); // eslint-disable-line
+  useEffect(() => { const l = listRef.current; if (atBottom && !sel && l) l.scrollTop = l.scrollHeight; }, [msgs.data?.length, pending.length, uploads.length, kb?.height, !!reply, !!editing]); // eslint-disable-line
   // the message you held stays exactly where it was on screen while selection opens and the keyboard drops
   const anchor = useRef(null);
   const holdAnchor = () => {
@@ -364,11 +389,6 @@ export function ChatThreadInner() {
   useEffect(() => { const d = (msgs.data || []).filter((m) => !m.deleted); if (d.length) patchChannelCache(id, d[d.length - 1], { read: true }); }, [msgs.data, id]);
   useEffect(() => { if (sp.get("camera")) setTimeout(() => camRef.current?.click(), 300); }, [sp]);
   useEffect(() => { if (st.open && !horses.length) { api.get("/horses", { params: { status: "active" } }).then((r) => setHorses(r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {}); } }, [st.open]); // eslint-disable-line
-  useEffect(() => {
-    const r = document.documentElement.style, b = document.body.style;
-    r.setProperty("--ya-status", "#1f3a2e"); b.background = "linear-gradient(#1f3a2e 50%, #f5f4ef 50%)";  // nothing light can show above the green header, even when iOS shifts the page for the keyboard
-    return () => { r.removeProperty("--ya-status"); b.background = ""; };
-  }, []);
   const dragY = useRef(0);
   const hideKeyboard = () => { const a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.blur(); };  // tap or drag down on the chat closes the keyboard, like WhatsApp
   const latest = msgs.data || [];
@@ -534,7 +554,7 @@ export function ChatThreadInner() {
         })}
         <div ref={endRef} className="h-1" />
       </div>
-      {newBelow && <button onClick={() => { setAtBottom(true); endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }}
+      {newBelow && <button onClick={() => { setAtBottom(true); listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" }); }}
         className="absolute right-3 bottom-[84px] z-20 h-10 w-10 rounded-full bg-white wa-bubble flex items-center justify-center" style={kb ? { bottom: 64 } : undefined} aria-label="Jump to latest" data-testid="jump-latest"><ChevronDown className="h-6 w-6 text-[#54656f]" /></button>}
       {sel ? (
         <div className="shrink-0 bg-[#f8f7f2] border-t border-[#e2e4dc] px-4 pt-2 pb-[max(env(safe-area-inset-bottom),8px)] flex items-center justify-between" data-testid="select-actions">

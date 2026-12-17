@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useGreenTop } from "@/lib/theme";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
 import { Spinner, ErrorNote, Btn, inputCls } from "@/components/Shell";
@@ -112,7 +111,6 @@ export default function HorseDetail() {
   const [open, setOpen] = useState(null);
   const { data: h, error, loading, reload } = useFetch(`/horses/${id}`, [id]);
   const { data: rawOps } = useFetch(`/operations?horse_id=${id}`, [id]);
-  useGreenTop();
   if (loading && !h) return <Spinner />;
   if (!h) return <ErrorNote error={error} />;
   const ops = live(rawOps).filter((o) => !o.merged_into).sort((a, b) => opKey(b).localeCompare(opKey(a)));
