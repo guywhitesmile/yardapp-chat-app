@@ -501,3 +501,10 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - The thread container paints a green copy of itself above and a cream copy below using box-shadow, which its own overflow doesn't clip, so any gap iOS opens while moving the page for the keyboard is covered.
   - Bottom-pinning now runs in useLayoutEffect, so there's no frame where the list sits at the wrong position.
   - Frame-sampled in Chromium at 5 keyboard heights in each direction: header fixed at 12px and list pinned (gap 0). Real iOS is not verifiable here.
+- **2026-12-17 Keyboard flash, from the user's screen recording:**
+  - Frame analysis showed iOS animating its page scroll while the chat jumped straight to the final vv.offsetTop. The whole chat sat pushed down for about 4 frames, with the cream html canvas showing above it.
+  - Fix:
+    - The composer focuses with preventScroll on touchend, so iOS doesn't scroll the page.
+    - The container top is now set directly on the element every animation frame for 900ms after focus/blur or a visual-viewport event, no longer through React state.
+    - The html background is green on /chat/ routes, so any remaining gap blends with the header.
+  - Browser sim: header steady at 12px over 3 open/close rounds.

@@ -314,22 +314,38 @@ function useKeyboardViewport() {
     if (!vv) return undefined;
     let full = Math.max(vv.height, window.innerHeight, document.documentElement.clientHeight), alive = true;
     const timers = [];
+    let raf = 0;
+    // iOS slides the page while the keyboard animates; the chat follows it every single frame so nothing gets left behind
+    const place = () => {
+      const el = document.querySelector('[data-testid="chat-thread"]');
+      if (!el) return;
+      const open = full - vv.height > 120;
+      el.style.top = open ? `${Math.round(vv.offsetTop)}px` : "";
+    };
+    const track = () => {
+      cancelAnimationFrame(raf);
+      const end = performance.now() + 900;
+      const step = () => { if (!alive) return; place(); if (performance.now() < end) raf = requestAnimationFrame(step); };
+      step();
+    };
     const f = () => {
       if (!alive) return;  // a late check must never move the next screen after leaving the chat
       full = Math.max(full, document.documentElement.clientHeight);
       const open = full - vv.height > 120;  // keyboard (and its accessory bar) is covering the bottom of the screen
       if (!open && (window.scrollY || vv.offsetTop)) window.scrollTo(0, 0);  // iOS leaves the page pushed up after the keyboard closes
-      setKb(open ? { height: vv.height, top: vv.offsetTop } : null);
+      place();
+      setKb(open ? { height: vv.height } : null);
     };
-    const later = () => [60, 300, 650].forEach((t) => timers.push(setTimeout(f, t)));
+    const later = () => { track(); [60, 300, 650].forEach((t) => timers.push(setTimeout(f, t))); };
     const html = document.documentElement, prev = html.style.overflow;
     html.style.overflow = "hidden";
-    vv.addEventListener("resize", f); vv.addEventListener("scroll", f);
+    const onVv = () => { f(); track(); };
+    vv.addEventListener("resize", onVv); vv.addEventListener("scroll", onVv);
     window.addEventListener("focusin", later); window.addEventListener("focusout", later);
     return () => {
-      alive = false; timers.forEach(clearTimeout);
+      alive = false; timers.forEach(clearTimeout); cancelAnimationFrame(raf);
       html.style.overflow = prev;
-      vv.removeEventListener("resize", f); vv.removeEventListener("scroll", f);
+      vv.removeEventListener("resize", onVv); vv.removeEventListener("scroll", onVv);
       window.removeEventListener("focusin", later); window.removeEventListener("focusout", later);
     };
   }, []);
@@ -451,7 +467,7 @@ export function ChatThreadInner() {
     const sync = () => setPending(outbox.all().filter((o) => o.channel_id === id));
     outbox.add(item); sync();  // the bubble appears the instant Send is tapped; the server catches up behind it
     setText(""); setReply(null); setAtBottom(true);
-    inputRef.current?.focus();  // keyboard stays up after sending, like WhatsApp
+    inputRef.current?.focus({ preventScroll: true });  // keyboard stays up after sending, like WhatsApp
     try {
       const r = await api.post(`/channels/${id}/messages`, item);
       outbox.remove(item.client_id); sent();
@@ -500,11 +516,11 @@ export function ChatThreadInner() {
     const m = menu;
     try {
       if (a === "react") await api.post(`/messages/${m.id}/react`, { emoji: arg });
-      if (a === "reply") { setReply(m); setTimeout(() => inputRef.current?.focus(), 50); return; }
+      if (a === "reply") { setReply(m); setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 50); return; }
       if (a === "copy") { await navigator.clipboard.writeText(m.text || m.transcript || ""); toast.success("Copied"); return; }
       if (a === "star") await api.post(`/messages/${m.id}/star`);
       if (a === "pin") { await api.post(`/messages/${m.id}/pin`); info.reload(); }
-      if (a === "edit") { setEditing(m); setText(m.text); setReply(null); setTimeout(() => inputRef.current?.focus(), 50); return; }
+      if (a === "edit") { setEditing(m); setText(m.text); setReply(null); setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 50); return; }
       if (a === "delete") {
         const el = document.getElementById(`msg-${m.id}`), list = listRef.current;
         if (el && list) anchor.current = { id: m.id, top: el.getBoundingClientRect().top - list.getBoundingClientRect().top, until: Date.now() + 1200 };
@@ -522,7 +538,7 @@ export function ChatThreadInner() {
   const newBelow = !atBottom;
   return (
     <div className="wa-thread fixed inset-x-0 top-[var(--sat)] max-w-[760px] mx-auto h-[calc(100dvh-var(--sat))] flex flex-col overflow-hidden bg-[#f5f4ef]" data-testid="chat-thread"
-      style={{ boxShadow: "0 -100vh 0 0 #1f3a2e, 0 100vh 0 0 #f8f7f2", ...(kb ? { top: kb.top, height: kb.height, borderTop: "var(--sat) solid #1f3a2e" } : {}) }}>
+      style={{ boxShadow: "0 -100vh 0 0 #1f3a2e, 0 100vh 0 0 #f8f7f2", ...(kb ? { height: kb.height, borderTop: "var(--sat) solid #1f3a2e" } : {}) }}>
       {sel ? (
         <header className="shrink-0 z-30 bg-[#1f3a2e] text-white px-3 h-[60px] flex items-center justify-between" data-testid="select-bar">
           <button onClick={() => setSel(null)} className="h-11 px-2 text-[16px] font-semibold active:opacity-70" data-testid="select-cancel">Cancel</button>
@@ -552,7 +568,7 @@ export function ChatThreadInner() {
                 <span className={`h-[22px] w-[22px] rounded-full border-2 flex items-center justify-center ${sel.has(m.id) ? "bg-[#1f3a2e] border-[#1f3a2e]" : "border-[#9aa39c] bg-white"}`}>{sel.has(m.id) && <Check className="h-3.5 w-3.5 text-white" strokeWidth={3} />}</span>
               </button>}
               <Bubble m={m} mine={m.author_id === me.user_id} first={first} last={last} group={isGroup} reload={msgs.reload} staff={staff} me={me} names={names}
-                onMenu={setMenu} onReply={(x) => { setReply(x); inputRef.current?.focus(); }} onPhoto={(imgs, idx, cap) => setViewer({ imgs, idx, cap })} onQuote={jumpTo} onReactions={(x) => setSheet({ type: "reactions", id: x.id })} flash={flash === m.id} />
+                onMenu={setMenu} onReply={(x) => { setReply(x); inputRef.current?.focus({ preventScroll: true }); }} onPhoto={(imgs, idx, cap) => setViewer({ imgs, idx, cap })} onQuote={jumpTo} onReactions={(x) => setSheet({ type: "reactions", id: x.id })} flash={flash === m.id} />
               </div>
             </div>
           );
@@ -590,6 +606,7 @@ export function ChatThreadInner() {
                 <Paperclip className="h-4 w-4 mr-2 shrink-0" />{sEntries.length} horse{sEntries.length > 1 ? "s" : ""} ready to send</div>
             ) : (
               <textarea ref={inputRef} rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message" data-testid="composer-input"
+                onTouchEnd={(e) => { if (document.activeElement !== e.currentTarget) { e.preventDefault(); e.currentTarget.focus({ preventScroll: true }); } }}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) { e.preventDefault(); send(); } }}
                 className="flex-1 resize-none rounded-[14px] bg-white border-[1.5px] border-[#cfd6cc] focus:border-[#3d6b52] px-3.5 py-[8px] min-h-[40px] text-[17px] leading-[22px] focus:outline-none max-h-32 transition-colors" />
             )}
