@@ -29,3 +29,12 @@ export function pop() {
   const c = ac(); if (!c || c.state !== "running") return;
   tone(c, 880, 0, 0.09, 0.12);
 }
+
+// the quick rising "whoop" when your own message is sent
+export function sent() {
+  const c = ac(); if (!c || c.state !== "running") return;
+  const o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
+  o.type = "sine"; o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(1250, t + 0.11);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.16);
+}

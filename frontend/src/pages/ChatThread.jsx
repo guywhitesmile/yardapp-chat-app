@@ -11,6 +11,7 @@ import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlock
 import { MessageMenu, noteLongPressEnd } from "@/components/chat/MessageMenu";
 import { DeleteSheet, ForwardSheet, InfoSheet, ReactionsSheet, Sheet } from "@/components/chat/ChatSheets";
 import { haptic } from "@/lib/haptic";
+import { sent } from "@/lib/sounds";
 import { Album, Lightbox, PhotoSendPreview } from "@/components/chat/Media";
 import { VoicePlayer, useHoldRecorder } from "@/components/chat/Voice";
 import { useMe, can } from "@/App";
@@ -381,7 +382,7 @@ export function ChatThreadInner() {
         const r = await api.post(`/channels/${id}/structured`, { client_id: newId(), type: st.type, entries: sEntries.map(({ horse_name, ...e }) => e) });
         const failed = (r.data.structured?.entries || []).filter((e) => e.status !== "saved").length;
         if (failed) toast.warning(`Sent, but ${failed} entr${failed > 1 ? "ies were" : "y was"} not saved to the horse record — please tell the office`);
-        setSt(emptyStructured()); msgs.reload();
+        setSt(emptyStructured()); msgs.reload(); sent();
       } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
       return;
     }
@@ -394,9 +395,10 @@ export function ChatThreadInner() {
     const sync = () => setPending(outbox.all().filter((o) => o.channel_id === id));
     outbox.add(item); sync();  // the bubble appears the instant Send is tapped; the server catches up behind it
     setText(""); setReply(null); setAtBottom(true);
+    inputRef.current?.focus();  // keyboard stays up after sending, like WhatsApp
     try {
       const r = await api.post(`/channels/${id}/messages`, item);
-      outbox.remove(item.client_id);
+      outbox.remove(item.client_id); sent();
       msgs.setData((d) => (d && !d.some((m) => m.id === r.data.id) ? [...d, r.data] : d));
       sync(); msgs.reload();
     } catch (e) {
@@ -516,7 +518,7 @@ export function ChatThreadInner() {
             {!canSend && <button aria-label="Take photo" onClick={() => camRef.current.click()} className="h-10 w-9 shrink-0 flex items-center justify-center text-[#1f3a2e]" data-testid="composer-camera-btn"><Camera className="h-[26px] w-[26px]" strokeWidth={1.5} /></button>}
           </>}
           {canSend && !rec.st ? (
-            <button aria-label={editing ? "Save edit" : "Send"} onClick={send} disabled={busy} className="h-10 w-10 rounded-[12px] bg-[#1f3a2e] text-white flex items-center justify-center shrink-0 active:scale-95 transition-transform" data-testid="composer-send-btn">{editing ? <Check className="h-5 w-5" /> : <SendHorizontal className="h-[18px] w-[18px]" />}</button>
+            <button aria-label={editing ? "Save edit" : "Send"} onMouseDown={(e) => e.preventDefault()} onClick={send} disabled={busy} className="h-10 w-10 rounded-[12px] bg-[#1f3a2e] text-white flex items-center justify-center shrink-0 active:scale-95 transition-transform" data-testid="composer-send-btn">{editing ? <Check className="h-5 w-5" /> : <SendHorizontal className="h-[18px] w-[18px]" />}</button>
           ) : rec.st?.locked ? (
             <button aria-label="Send voice note" onClick={rec.send} className="h-10 w-10 rounded-[12px] bg-[#1f3a2e] text-white flex items-center justify-center shrink-0" data-testid="voice-send"><SendHorizontal className="h-[18px] w-[18px]" /></button>
           ) : (
@@ -531,7 +533,8 @@ export function ChatThreadInner() {
       {menu && <MessageMenu m={menu} mine={menu.author_id === me.user_id} canEdit={canEdit(menu)} onAction={onAction} onClose={() => setMenu(null)}>
         <div className={`rounded-[16px] px-[11px] pt-[6px] pb-[7px] ${menu.kind === "structured" && menu.structured?.entries?.length ? "bg-white border border-[#e0e4db]" : menu.author_id === me.user_id ? "bg-[#dbe7d5]" : "bg-white"}`}><Body m={menu} names={names} /></div>
       </MessageMenu>}
-      {sheet?.type === "delete" && <DeleteSheet m={sheet.m} canEveryone={canDeleteAll(sheet.m)} onDone={reloadAll} onClose={() => setSheet(null)} />}
+      {sheet?.type === "delete" && <DeleteSheet m={sheet.m} canEveryone={canDeleteAll(sheet.m)} onDone={reloadAll} onClose={() => setSheet(null)}
+        onOptimistic={(scope) => msgs.setData((d) => (d || []).flatMap((x) => (x.id !== sheet.m.id ? [x] : scope === "me" ? [] : [{ ...x, deleted: true, text: "", attachments: [], structured: null, reactions: {} }])))} />}
       {sheet?.type === "forward" && <ForwardSheet m={sheet.m} currentId={id} onClose={() => { setSheet(null); msgs.reload(); }} />}
       {sheet?.type === "info" && <InfoSheet m={sheet.m} onClose={() => setSheet(null)} />}
       {sheet?.type === "reactions" && all.find((x) => x.id === sheet.id) && (() => {

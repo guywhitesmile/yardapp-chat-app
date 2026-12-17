@@ -17,20 +17,21 @@ export function Sheet({ title, onClose, children, testid }) {
   );
 }
 
-export function DeleteSheet({ m, canEveryone, onDone, onClose }) {
+export function DeleteSheet({ m, canEveryone, onDone, onClose, onOptimistic }) {
   const del = async (scope) => {
+    onOptimistic?.(scope); onClose();  // gone from the chat the instant you tap; the server catches up behind it
     try {
       const r = await api.post(`/messages/${m.id}/delete`, { scope });
       const n = Object.entries(r.data.withdrawn || {}).filter(([k]) => !["operations", "events", "structured_entries"].includes(k)).reduce((a, [, v]) => a + v, 0);
       if (scope === "everyone" && n) toast.info(`Message deleted — ${n} horse record${n > 1 ? "s" : ""} from it withdrawn`);
-      onClose(); onDone();
     } catch (e) { toast.error(errMsg(e)); }
+    onDone();
   };
   return (
     <Sheet title="Delete message?" onClose={onClose} testid="delete-sheet">
-      {canEveryone && <button onClick={() => del("everyone")} className="w-full text-left px-4 py-3.5 text-[17px] text-[#e5484d] border-b border-black/[0.07]" data-testid="delete-everyone">Delete for everyone
+      {canEveryone && <button onClick={() => del("everyone")} className="w-full text-left px-4 py-3.5 text-[17px] text-[#e5484d] border-b border-black/[0.07] touch-manipulation active:bg-black/[0.06]" data-testid="delete-everyone">Delete for everyone
         {(m.kind === "structured" || m.analyse !== false) && <span className="block text-[13px] text-[#667781]">Any horse records YardApp took from it are withdrawn too</span>}</button>}
-      <button onClick={() => del("me")} className="w-full text-left px-4 py-3.5 text-[17px] text-[#e5484d]" data-testid="delete-me">Delete for me</button>
+      <button onClick={() => del("me")} className="w-full text-left px-4 py-3.5 text-[17px] text-[#e5484d] touch-manipulation active:bg-black/[0.06]" data-testid="delete-me">Delete for me</button>
     </Sheet>
   );
 }
