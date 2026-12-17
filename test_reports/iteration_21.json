@@ -1,0 +1,33 @@
+{
+  "summary": "I tested the frontend restyle of the Chats list and the Work thread at 390x760 and 320x760 using Playwright, signed in as the preview auto-login admin. No behaviour regressions found. Chats list: green brand bar (rgb 31,58,46) with logo, YardApp and 'Henry de Bromhead Racing'. The heading changes Chats <-> Archived. New chat opens new-chat-dialog and Escape closes it. Typing in search opens the Ask panel and ask-clear-btn clears it. The four filter chips filter the rows (All 7, Unread 0, Favorites 1, Groups 7). archived-row switches to Archived / 'Back to chats' and back. Right-click opens chat-row-sheet with Pin, Favourite, Mute and Archive; I closed it with a backdrop click and changed nothing. The last row (Knockeen Accidents, bottom 600px) and the footer (bottom 650px) sit fully above the bottom nav (top 687px). Bottom nav: Chats, Dailies, Horse Dailies (Demo), Horses and You all navigate and set aria-current; Tasks is hidden. Each tab is 76x60. Thread: back, title, members and the options menu work. Search returns results and Cancel closes it. Back returns to /. structured-bar opens the panel showing the top 4 categories. Peptizole works: typing 'Ada' shows options, selecting Adamas works, and Change clears back to the category list after the confirm prompt. 3 structured cards render. Composer: typing shows the send button and hides the camera; I sent TEST_style and it appeared. Right-click on the message opens the menu; Reply shows the reply bar and cancel clears it. Scrolling up shows jump-latest, and clicking it scrolls to the bottom. No horizontal overflow at either width (scrollWidth equals viewport) and no elements off-screen. No page errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ChatThread reply context", "issue": "When the reply bar (composer-reply) appears, the composer gets taller but the message list does not re-scroll. The message being replied to (the latest one) is hidden behind the composer. The scroll effect only re-runs on message count or keyboard height. Probably not caused by the restyle, but it is visible now.", "selector": "[data-testid=composer-reply]", "priority": "LOW"},
+      {"component": "Chats RowSheet", "issue": "Escape does not close chat-row-sheet; a backdrop click does. Desktop only.", "selector": "[data-testid=chat-row-sheet]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Chats + ChatThread top edge / safe area", "issues": ["--ya-status is set to off-white (#f8f7f2 on Chats, #f5f4ef in a thread), so the #ya-top-edge strip (safe-area-inset-top + 12px) is off-white directly above the green header. It shows as a 12px light band in the browser, and on an iPhone with a notch the whole status-bar area will be off-white over a green header. This does not match the mockups' green-to-the-top header. Suggest setting --ya-status to #1f3a2e on both screens. Also check that status-bar text is readable on green: currently theme-color is #ffffff and apple-mobile-web-app-status-bar-style is 'default'."]},
+      {"screen": "Chats footer hint", "issues": ["11px #8a948c on #f8f7f2 has a contrast ratio of about 3:1, below the 4.5:1 guideline (WCAG AA for normal text).", "The two hint texts wrap into two cramped side-by-side columns at 390 and 320 because the icons and text are flex siblings. Consider stacking them or making it one sentence."]},
+      {"screen": "Tap targets", "issues": ["Thread back button is 36x44 and the composer attach and camera buttons are 36x40, slightly under 44px.", "At 320px the 'All' chip is 31px wide (height 40 is fine).", "Bottom nav 'Horse Dailies (Demo)' label is 10.5px / 9.5px, which is small but does not clip."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Set --ya-status / body top-edge colour to #1f3a2e on Chats and ChatThread so the green header reaches the status bar, and check theme-color / status-bar-style for light status-bar text.",
+    "Increase the footer hint contrast (e.g. #56625a) and fix its awkward two-column wrapping.",
+    "Optional: widen the back, attach and camera tap targets to 44px.",
+    "Optional: re-scroll to the bottom when the reply or edit context bar appears, if the user was at the bottom."
+  ],
+  "critical_code_review_comments": [
+    "Chats.jsx and ChatThread.jsx set --ya-status to off-white, which contradicts the green header (see design issues).",
+    "ChatThread.jsx is 562 lines and close to the 700-line limit."
+  ],
+  "updated_files": ["/app/test_reports/iteration_21.json"],
+  "success_rate": {"backend": "N/A (skipped)", "frontend": "100% functional; 4 minor design notes"},
+  "seed_data_creation": "One TEST_style message (id 32fd83c6-70be-4ea3-946e-d88be35af377) sent in Work and then deleted for everyone through the UI. No chat flags changed and no structured messages sent.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Work channel d1c23e60-0f74-4558-9b9d-213337745b52. structured-change-type uses window.confirm when a horse is chosen, so Playwright needs page.on('dialog', accept). Message menu: right-click on '[data-testid=message-<id>] div.group'. Delete: msg-delete, then the button with text 'Delete for everyone'. Capture the sent id from the POST /api/channels/{cid}/messages response."
+}

@@ -69,7 +69,7 @@ function StructuredTable({ s }) {
     <div className="text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]" data-testid="msg-structured">
       <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}</p>
       {s.entries.map((e, i) => (
-        <div key={e.id} className={i ? "mt-2 pt-2 border-t border-[#eceee8]" : "mt-1"} data-testid={`msg-structured-row-${e.horse_id}`}>
+        <div key={e.id} className={i ? "mt-2 pt-2 border-t border-[#e3e5e8]" : "mt-1"} data-testid={`msg-structured-row-${e.horse_id}`}>
           <p className="font-bold">{e.horse_name}</p>
           <p className="text-[14px] leading-[19px] text-[#56625a]">{line(e)}</p>
           {e.values?.note && <p className="text-[14px] leading-[19px] text-[#18261e]">{e.values.note}</p>}
@@ -84,8 +84,9 @@ function StructuredTable({ s }) {
       <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c] self-end"><FileText className="h-4 w-4 shrink-0" />{s.label}</p>
       {dates && <><p className="text-[12px] text-[#667781] self-end text-right">Start date</p><p className="text-[12px] font-bold text-[#b42318] self-end text-right">Last date</p></>}
       {temp && <p />}
-      {s.entries.map((e) => (
+      {s.entries.map((e, i) => (
         <div key={e.id} className="contents" data-testid={`msg-structured-row-${e.horse_id}`}>
+          {i > 0 && <div className="col-span-full border-t border-[#e3e5e8]" />}
           <div className="min-w-0"><p className="font-bold">{e.horse_name}</p>{e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>
           {dates && <><p className="text-right tabular-nums">{dmy(e.values.start_date)}</p><p className="text-right tabular-nums font-bold text-[#b42318]">{dmy(e.values.last_date)}</p></>}
           {temp && <p className="text-right tabular-nums">{e.values.temperature_c}°</p>}
@@ -328,7 +329,7 @@ export function ChatThreadInner() {
     return () => clearInterval(t);
   }, [id]); // eslint-disable-line
   useEffect(() => { if (!divider) { const d = (msgs.data || []).find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data]); // eslint-disable-line
-  useEffect(() => { if (atBottom) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length, kb?.height]); // eslint-disable-line
+  useEffect(() => { if (atBottom) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length, kb?.height, !!reply, !!editing]); // eslint-disable-line
   useEffect(() => {
     // opening a chat clears its lock-screen notifications, like WhatsApp
     navigator.serviceWorker?.ready.then((r) => r.getNotifications()).then((ns) => ns.filter((n) => (n.data?.url || "") === `/chat/${id}`).forEach((n) => n.close())).catch(() => {});
@@ -338,7 +339,7 @@ export function ChatThreadInner() {
   useEffect(() => { if (st.open && !horses.length) { api.get("/horses", { params: { status: "active" } }).then((r) => setHorses(r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {}); } }, [st.open]); // eslint-disable-line
   useEffect(() => {
     const r = document.documentElement.style, b = document.body.style;
-    r.setProperty("--ya-status", "#f5f4ef"); b.backgroundColor = "#f5f4ef";  // nothing white can show around the thread, even when iOS shifts the page for the keyboard
+    r.setProperty("--ya-status", "#1f3a2e"); b.backgroundColor = "#f5f4ef";  // nothing white can show around the thread, even when iOS shifts the page for the keyboard
     return () => { r.removeProperty("--ya-status"); b.backgroundColor = ""; };
   }, []);
   const dragY = useRef(0);

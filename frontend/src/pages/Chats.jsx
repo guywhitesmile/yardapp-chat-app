@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Search, Archive, ShieldCheck, Pin, Star, Users, X, BellOff, ChevronLeft } from "lucide-react";
+import { Plus, Search, Archive, ShieldCheck, Pin, Star, Users, X, BellOff, ChevronLeft, Sparkles } from "lucide-react";
 import { Sheet } from "@/components/chat/ChatSheets";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
@@ -108,6 +108,7 @@ export default function Chats() {
   const [showArchived, setShowArchived] = useState(false);
   const [q, setQ] = useState("");
   const [askOpen, setAskOpen] = useState(false);
+  const searchRef = useRef();
   const [newOpen, setNewOpen] = useState(false);
   const nav = useNavigate();
   useEffect(() => { const t = setInterval(reload, 15000); return () => clearInterval(t); }, [reload]);
@@ -121,7 +122,7 @@ export default function Chats() {
   };
   useEffect(() => {
     const r = document.documentElement.style, b = document.body.style;
-    r.setProperty("--ya-status", "#f8f7f2"); b.backgroundColor = "#f8f7f2";
+    r.setProperty("--ya-status", "#1f3a2e"); b.backgroundColor = "#f8f7f2";
     return () => { r.removeProperty("--ya-status"); b.backgroundColor = ""; };
   }, []);
   const chips = [["all", "All"], ["unread", `Unread${unreadTotal ? " " + unreadTotal : ""}`], ["favorites", "Favorites"], ["groups", "Groups"]];
@@ -138,14 +139,18 @@ export default function Chats() {
         </div>
         <div className="mt-3 flex items-center justify-between gap-3">
           <h1 className="text-[32px] leading-none font-extrabold tracking-tight" data-testid="chats-heading">{showArchived ? "Archived" : "Chats"}</h1>
-          <button aria-label="New chat" data-testid="chats-new-btn" onClick={() => setNewOpen(true)} className="h-11 shrink-0 rounded-[12px] bg-[#e4eae0] text-[#1f3a2e] px-4 flex items-center gap-1.5 text-[15px] font-semibold active:scale-[0.97] transition-transform"><Plus className="h-5 w-5" strokeWidth={2.4} />New chat</button>
+          <button aria-label="New chat" data-testid="chats-new-btn" onClick={() => setNewOpen(true)} className="h-12 w-[140px] max-[360px]:w-[112px] shrink-0 rounded-[12px] border border-[#e4eae0] bg-[#e4eae0] text-[#1f3a2e] flex items-center justify-center gap-1.5 text-[15px] max-[360px]:text-[14px] font-semibold active:scale-[0.97] transition-transform"><Plus className="h-5 w-5" strokeWidth={2.4} />New chat</button>
         </div>
-        <div className="relative mt-3.5">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-[#6f7a72]" />
-          <input value={q} onChange={(e) => { setQ(e.target.value); setAskOpen(!!e.target.value); }} onFocus={() => q && setAskOpen(true)}
-            placeholder="Ask YardApp or Search" aria-label="Ask YardApp or Search" data-testid="ask-search-input"
-            className="w-full h-12 rounded-[12px] bg-white pl-11 pr-10 text-[16px] text-[#18261e] placeholder:text-[#6f7a72] focus:outline-none focus:ring-2 focus:ring-[#a9bfa8]" />
-          {q && <button aria-label="Clear" onClick={() => { setQ(""); setAskOpen(false); }} className="absolute right-1 top-1/2 -translate-y-1/2 h-10 w-10 flex items-center justify-center" data-testid="ask-clear-btn"><X className="h-5 w-5 text-[#6f7a72]" /></button>}
+        <div className="mt-3.5 flex items-center gap-2.5">
+          <div className="relative flex-1 min-w-0">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-[#6f7a72]" />
+            <input ref={searchRef} value={q} onChange={(e) => { setQ(e.target.value); setAskOpen(!!e.target.value); }} onFocus={() => q && setAskOpen(true)}
+              placeholder="Search chats" aria-label="Search chats" data-testid="ask-search-input"
+              className={`w-full h-12 rounded-[12px] bg-white pl-10 ${q || askOpen ? "pr-10" : "pr-2"} text-[16px] text-[#18261e] placeholder:text-[#6f7a72] focus:outline-none focus:ring-2 focus:ring-[#a9bfa8]`} />
+            {(q || askOpen) && <button aria-label="Clear" onClick={() => { setQ(""); setAskOpen(false); }} className="absolute right-1 top-1/2 -translate-y-1/2 h-10 w-10 flex items-center justify-center" data-testid="ask-clear-btn"><X className="h-5 w-5 text-[#6f7a72]" /></button>}
+          </div>
+          <button onClick={() => { setAskOpen(true); searchRef.current?.focus(); }} data-testid="ask-yardapp-btn"
+            className="h-12 w-[140px] max-[360px]:w-[112px] shrink-0 rounded-[12px] border border-white/80 text-white flex items-center justify-center gap-1.5 text-[15px] max-[360px]:text-[14px] font-semibold active:bg-white/10 transition-colors"><Sparkles className="h-[18px] w-[18px] max-[360px]:hidden" />Ask YardApp</button>
         </div>
       </div>
       {askOpen ? <AskPanel q={q} setQ={setQ} /> : (
