@@ -1,0 +1,30 @@
+{
+  "summary": "Frontend-only test of the iOS chat flash/white-line fixes on a 390px mobile viewport (preview auto-login as admin). (1) Route theme: I sampled #ya-top-edge's computed background on every animation frame and every 16ms during Chats->thread, thread->back, Chats->Horses->horse->back and horse->chat->back. It was rgb(31,58,46) green in every sample on '/', '/chat/*' and '/horses*' with no white frame. /you correctly switches to white. (2) Keyboard simulation (390x760 -> focus composer -> 390x420 -> tap messages -> 390x760): window.scrollY was 0 in every frame. The thread top went 12 -> 0 -> 12 (12 = --sat/top-edge height in this browser). The list stayed at the bottom (gap 0). Screenshots showed no white band. (3) html/body height is '100%' only on /chat/*; it is '' on '/', /horses and /horses/:id. The Chats window scrolls (scrollY 355 at 390x600) and the last row clears the bottom nav (440 vs nav top 527). (4) The back arrow slides the thread right over the Chats snapshot, captured mid-animation. It lands on '/' and only #ya-top-edge is left as a fixed div. Back with no history (history.length forced to 1) goes to '/'. Horse record 'open in chat' link -> back slides over the horse snapshot and returns to the same /horses/:id. Regression: text send keeps composer focus and auto-scrolls; photo send shows the upload-progress ring and the list stays at the bottom; jump-latest works; right-click -> Delete opens select mode, a second message can be ticked ('2 selected'), and Delete for everyone works; structured panel opens; horse search works (161 -> 1). No page errors.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ChatThread page-back-btn", "issue": "Back uses window.history.length > 1. If the chat is opened directly in a browser tab that already has an earlier history entry (my test tab had about:blank first, history.length 2), back leaves the app (landed on about:blank) instead of going to '/'. In a standalone PWA launched cold, history.length is 1, so this works there. The same logic existed before this change. Suggested fix: check react-router's location.key === 'default' (or window.history.state?.idx === 0) instead of history.length.", "selector": "[data-testid=page-back-btn]", "priority": "LOW"},
+      {"component": "Chats list scroll position", "issue": "Scroll Chats down (scrollY 355), open a chat, press back: you land at scrollY 0. The slide underlay also shows the top of the list, so nothing jumps, but your place is lost; WhatsApp keeps it. snap.y is saved but slideBack/Chats don't use it.", "selector": "[data-testid=chats-page]", "priority": "LOW"},
+      {"component": "StructuredPanel open", "issue": "Opening 'Add instruction or horse data' while at the bottom leaves the newest messages hidden (gap to bottom 244px). st.open is not in the auto-scroll effect's deps. This already happened before this change (same deps).", "selector": "[data-testid=structured-bar]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Optional: in ChatThread back handler, replace window.history.length > 1 with a router-based 'has in-app history' check (location.key !== 'default').",
+    "Optional: restore the Chats scroll position on back (use snap.y for the underlay and for window.scrollTo).",
+    "Optional: add st.open to the auto-scroll effect deps so opening the structured panel keeps the latest message visible."
+  ],
+  "critical_code_review_comments": [
+    "slideBack: Chats/horse snapshots are only saved every 4s (startSnapshots interval). If you open a chat within 4s of arriving on a screen, there is no snapshot of it (or an older one), and the code falls back to a plain opacity fade over the body gradient. That fallback is not white, but it is not the WhatsApp slide either.",
+    "slideBack: the underlay is a copy of the old screen's HTML with every data-testid in it. For about 360ms there are two matching nodes in the DOM (aria-hidden, pointer-events none). This is harmless to users but can confuse automated tests that wait for those test ids.",
+    "theme.js is clean and small. I found no white-reset effects left in Chats, Horses or HorseDetail."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "100% of requested checks passed (3 low-priority issues noted)"},
+  "seed_data_creation": "Sent 'TEST_scrollfix msg 1' (text) and 'TEST_scrollfix photo' (photo) to the Work group. Both were deleted for everyone and now show as 'This message was deleted'.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Sample #ya-top-edge with requestAnimationFrame plus a 16ms setInterval through page.evaluate. Simulate the keyboard by focusing composer-input and resizing to 390x420; the thread top goes from --sat to 0 in kb mode. Select mode: right-click the message text -> msg-delete. Tick more messages by clicking x=21 at the message's y. Photo: set_input_files on composer-file-input -> photo-caption -> photo-send -> [data-testid=upload-progress]. Horse 'Minella Machine' has an a[href^='/chat/'] link to the Work chat. page.goto opens a tab with history.length 2, so page-back-btn goes to about:blank there."
+}

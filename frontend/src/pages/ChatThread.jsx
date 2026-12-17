@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Plus, Camera, Mic, SendHorizontal, Trash2, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip, Search, X, Ban, Forward, Pencil, Lock } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
@@ -46,6 +46,8 @@ function slideBack(go) {
     under.setAttribute("aria-hidden", "true");
     under.style.cssText = "position:fixed;inset:0;z-index:40;overflow:hidden;pointer-events:none;background:#f8f7f2;padding-top:var(--sat);transform:translateX(-28%);transition:transform 240ms cubic-bezier(.25,.8,.3,1)";
     under.innerHTML = snap.h;
+    const y = +(sessionStorage.getItem(`ya_y:${prev}`) || 0);
+    [...under.children].forEach((c) => { if (getComputedStyle(c).position !== "fixed") c.style.marginTop = `-${y}px`; });
     document.body.appendChild(under);
   }
   el.style.zIndex = "41";
@@ -239,10 +241,11 @@ function Bubble({ m, mine, first, last, group, reload, staff, me, names, onMenu,
 
 function Header({ info, flag, onSearch }) {
   const nav = useNavigate();
+  const loc = useLocation();
   const names = [...new Set((info?.members || []).map((x) => x.name).filter(Boolean))].join(", ");
   return (
     <header className="shrink-0 z-30 bg-[#1f3a2e] text-white px-2 py-2 flex items-center gap-2">
-      <button onClick={() => slideBack(() => (window.history.length > 1 ? nav(-1) : nav("/")))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-9 shrink-0 rounded-full flex items-center justify-center active:bg-white/10"><ChevronLeft className="h-7 w-7" strokeWidth={2.2} /></button>
+      <button onClick={() => slideBack(() => (loc.key !== "default" ? nav(-1) : nav("/")))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-9 shrink-0 rounded-full flex items-center justify-center active:bg-white/10"><ChevronLeft className="h-7 w-7" strokeWidth={2.2} /></button>
       {info?.photo ? <img src={info.photo} alt="" className="h-10 w-10 rounded-full object-cover shrink-0" /> : <div className="h-10 w-10 rounded-full bg-[#e4eae0] shrink-0 flex items-center justify-center font-semibold text-[#1f3a2e]">{(info?.name || "?")[0]}</div>}
       <div className="flex-1 min-w-0">
         <h1 className="text-[18px] font-bold leading-[22px] text-white truncate" data-testid="page-title">{info?.name || "…"}</h1>
@@ -310,19 +313,22 @@ function useKeyboardViewport() {
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return undefined;
-    let full = Math.max(vv.height, window.innerHeight, document.documentElement.clientHeight);
+    let full = Math.max(vv.height, window.innerHeight, document.documentElement.clientHeight), alive = true;
+    const timers = [];
     const f = () => {
+      if (!alive) return;  // a late check must never move the next screen after leaving the chat
       full = Math.max(full, document.documentElement.clientHeight);
       const open = full - vv.height > 120;  // keyboard (and its accessory bar) is covering the bottom of the screen
       if (!open && (window.scrollY || vv.offsetTop)) window.scrollTo(0, 0);  // iOS leaves the page pushed up after the keyboard closes
       setKb(open ? { height: vv.height, top: vv.offsetTop } : null);
     };
-    const later = () => [60, 300, 650].forEach((t) => setTimeout(f, t));
+    const later = () => [60, 300, 650].forEach((t) => timers.push(setTimeout(f, t)));
     const html = document.documentElement, prev = html.style.overflow;
     html.style.overflow = "hidden";
     vv.addEventListener("resize", f); vv.addEventListener("scroll", f);
     window.addEventListener("focusin", later); window.addEventListener("focusout", later);
     return () => {
+      alive = false; timers.forEach(clearTimeout);
       html.style.overflow = prev;
       vv.removeEventListener("resize", f); vv.removeEventListener("scroll", f);
       window.removeEventListener("focusin", later); window.removeEventListener("focusout", later);
@@ -372,7 +378,7 @@ export function ChatThreadInner() {
     return () => clearInterval(t);
   }, [id]); // eslint-disable-line
   useEffect(() => { if (!divider) { const d = (msgs.data || []).find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data]); // eslint-disable-line
-  useEffect(() => { const l = listRef.current; if (atBottom && !sel && l) l.scrollTop = l.scrollHeight; }, [msgs.data?.length, pending.length, uploads.length, kb?.height, !!reply, !!editing]); // eslint-disable-line
+  useEffect(() => { const l = listRef.current; if (atBottom && !sel && l) l.scrollTop = l.scrollHeight; }, [msgs.data?.length, pending.length, uploads.length, kb?.height, !!reply, !!editing, st.open]); // eslint-disable-line
   // the message you held stays exactly where it was on screen while selection opens and the keyboard drops
   const anchor = useRef(null);
   const holdAnchor = () => {

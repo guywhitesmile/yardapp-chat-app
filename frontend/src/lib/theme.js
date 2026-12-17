@@ -19,6 +19,10 @@ export function applyTheme(p) {
 export function useRouteTheme(path) {
   useLayoutEffect(() => {
     applyTheme(path);
-    return () => { try { sessionStorage.setItem("ya_prev", path); } catch { /* private mode */ } };
+    const y = +(sessionStorage.getItem(`ya_y:${path}`) || 0);
+    if (y && !path.startsWith("/chat/")) [0, 30, 120].forEach((ms) => setTimeout(() => { if (window.scrollY < y - 2) window.scrollTo(0, y); }, ms));  // back to a list lands where you left it
+    const keep = () => { try { sessionStorage.setItem(`ya_y:${path}`, String(Math.round(window.scrollY))); } catch { /* private mode */ } };
+    window.addEventListener("scroll", keep, { passive: true });
+    return () => { window.removeEventListener("scroll", keep); try { sessionStorage.setItem("ya_prev", path); } catch { /* private mode */ } };
   }, [path]);
 }

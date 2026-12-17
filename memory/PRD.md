@@ -489,3 +489,10 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - Documents show type and size.
   - White screen: iOS splash images (/splash, 11 sizes, green header over cream), html background cream, theme-color green, snapshots keep the last 7 screens plus Chats with their status colour, and the '/' fallback skeleton is restyled green. sw v18.
   - iteration_23: everything passed.
+- **2026-12-17 Flash/jump fixes:**
+  - The top strip and page background are now set per route in one useLayoutEffect (lib/theme.js useRouteTheme); per-page effects that reset to white on leaving a screen are gone.
+  - Thread auto-scroll uses list.scrollTop instead of scrollIntoView, which moved the whole window on iOS.
+  - The keyboard hook clears its late timers on leaving, which had been resetting the next screen to the top.
+  - The thread backdrop is a fixed full-height gradient.
+  - Back now slides the thread right over a snapshot of the previous screen, using the router's location.key to decide where back goes, and restores the list scroll position.
+  - iteration_24 passed.
