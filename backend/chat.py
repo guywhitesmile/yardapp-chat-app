@@ -321,6 +321,9 @@ async def _transcribe_voice(mid: str, att_id: str):
 @router.post("/channels/{cid}/voice")
 async def voice(cid: str, file: UploadFile = File(...), client_id: str = Form(...), member: dict = Depends(active_member)):
     await membership(member, cid)
+    ex = await db.messages.find_one({"client_id": client_id, "author_id": member["user_id"]}, {"_id": 0})
+    if ex:
+        return {**ex, "duplicate": True}
     att = await save_upload(member, file, "channel", cid)
     # the voice note lands in the chat at once; the written transcript follows a few seconds later
     msg = await post_message(member, cid, MsgIn(text="", client_id=client_id, attachment_ids=[att["id"]], kind="voice", analyse=False), None)

@@ -482,3 +482,10 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - **2026-12-17 Chat feel:** the keyboard stays open after Send (the send button's mousedown is prevented and the composer is refocused). A rising 'sent' sound (sounds.sent) plays when the server confirms your message. Delete for me / for everyone are optimistic: the sheet closes and the bubble changes at once, then the server call runs behind it.
 - **2026-12-17 Delete flow + keyboard line:** Delete in the message menu opens tick-to-select mode (select-bar, select-* circles, select-delete), and DeleteSheet takes ms[] and deletes in parallel. A 'gone' map holds deletes over every refresh so messages no longer reappear. The keyboard-open top border of the thread is now green, and the thread body uses a green-over-cream gradient. The send and arrival sounds are now water-drop plops.
 - **2026-12-17 Select-to-delete keeps its place:** the held message is anchored on screen through selection (useLayoutEffect plus timed corrections for 1.2s), auto-scroll-to-bottom is paused while selecting, and the select bar matches the 60px header.
+- **2026-12-17 Instant media + no white screen:**
+  - lib/uploads.js runs uploads outside the screen: an instant local bubble, parallel uploads, a progress ring (UploadRing), retry on failure, and handover to the server message without blinking.
+  - lib/media.js: photos are shrunk to 1600px JPEG on the phone, and every attachment is cached on the device in Cache Storage 'ya-media' (cleared on sign-out). Other people's recent media is fetched ahead of time.
+  - Voice POST now returns at once; transcription runs in the background ('pending', then done/failed), and a repeated client_id returns the existing message.
+  - Documents show type and size.
+  - White screen: iOS splash images (/splash, 11 sizes, green header over cream), html background cream, theme-color green, snapshots keep the last 7 screens plus Chats with their status colour, and the '/' fallback skeleton is restyled green. sw v18.
+  - iteration_23: everything passed.
