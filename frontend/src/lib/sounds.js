@@ -25,16 +25,23 @@ export function chime() {
   tone(c, 1318.5, 0, 0.16, 0.22); tone(c, 1760, 0.1, 0.28, 0.18);
 }
 
-export function pop() {
-  const c = ac(); if (!c || c.state !== "running") return;
-  tone(c, 880, 0, 0.09, 0.12);
+// a water-drop "plop": a very fast upward pitch flick with a short soft tail, the sound family WhatsApp uses in a chat
+function drop(c, at, f0, f1, sweep, vol) {
+  const o = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter(), t = c.currentTime + at;
+  o.type = "sine"; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + sweep);
+  lp.type = "lowpass"; lp.frequency.value = 2600;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t + sweep + 0.07);
+  o.connect(lp); lp.connect(g); g.connect(c.destination); o.start(t); o.stop(t + sweep + 0.09);
 }
 
-// the quick rising "whoop" when your own message is sent
+// a message arriving in the chat you're looking at
+export function pop() {
+  const c = ac(); if (!c || c.state !== "running") return;
+  drop(c, 0, 420, 980, 0.05, 0.22);
+}
+
+// your own message going out
 export function sent() {
   const c = ac(); if (!c || c.state !== "running") return;
-  const o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
-  o.type = "sine"; o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(1250, t + 0.11);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
-  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.16);
+  drop(c, 0, 600, 1500, 0.035, 0.2);
 }

@@ -17,20 +17,22 @@ export function Sheet({ title, onClose, children, testid }) {
   );
 }
 
-export function DeleteSheet({ m, canEveryone, onDone, onClose, onOptimistic }) {
+export function DeleteSheet({ ms, canEveryone, onDone, onClose, onOptimistic }) {
   const del = async (scope) => {
     onOptimistic?.(scope); onClose();  // gone from the chat the instant you tap; the server catches up behind it
-    try {
-      const r = await api.post(`/messages/${m.id}/delete`, { scope });
-      const n = Object.entries(r.data.withdrawn || {}).filter(([k]) => !["operations", "events", "structured_entries"].includes(k)).reduce((a, [, v]) => a + v, 0);
-      if (scope === "everyone" && n) toast.info(`Message deleted — ${n} horse record${n > 1 ? "s" : ""} from it withdrawn`);
-    } catch (e) { toast.error(errMsg(e)); }
-    onDone();
+    const rs = await Promise.allSettled(ms.map((m) => api.post(`/messages/${m.id}/delete`, { scope })));
+    const bad = rs.find((r) => r.status === "rejected");
+    if (bad) toast.error(errMsg(bad.reason));
+    const n = rs.filter((r) => r.status === "fulfilled").flatMap((r) => Object.entries(r.value.data.withdrawn || {}))
+      .filter(([k]) => !["operations", "events", "structured_entries"].includes(k)).reduce((a, [, v]) => a + v, 0);
+    if (scope === "everyone" && n) toast.info(`Deleted — ${n} horse record${n > 1 ? "s" : ""} withdrawn`);
+    onDone(scope, rs.map((r, i) => (r.status === "rejected" ? ms[i].id : null)).filter(Boolean));
   };
+  const many = ms.length > 1;
   return (
-    <Sheet title="Delete message?" onClose={onClose} testid="delete-sheet">
+    <Sheet title={many ? `Delete ${ms.length} messages?` : "Delete message?"} onClose={onClose} testid="delete-sheet">
       {canEveryone && <button onClick={() => del("everyone")} className="w-full text-left px-4 py-3.5 text-[17px] text-[#e5484d] border-b border-black/[0.07] touch-manipulation active:bg-black/[0.06]" data-testid="delete-everyone">Delete for everyone
-        {(m.kind === "structured" || m.analyse !== false) && <span className="block text-[13px] text-[#667781]">Any horse records YardApp took from it are withdrawn too</span>}</button>}
+        {ms.some((m) => m.kind === "structured" || m.analyse !== false) && <span className="block text-[13px] text-[#667781]">Any horse records YardApp took from {many ? "them" : "it"} are withdrawn too</span>}</button>}
       <button onClick={() => del("me")} className="w-full text-left px-4 py-3.5 text-[17px] text-[#e5484d] touch-manipulation active:bg-black/[0.06]" data-testid="delete-me">Delete for me</button>
     </Sheet>
   );

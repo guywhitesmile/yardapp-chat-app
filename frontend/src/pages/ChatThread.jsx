@@ -307,6 +307,8 @@ export function ChatThreadInner() {
   const [horses, setHorses] = useState([]);
   const [menu, setMenu] = useState(null);
   const [sheet, setSheet] = useState(null);
+  const [gone, setGone] = useState({});  // deletes you've tapped, held over every refresh until the server agrees
+  const [sel, setSel] = useState(null);  // ticked messages while selecting several to delete
   const [photos, setPhotos] = useState([]);
   const [viewer, setViewer] = useState(null);
   const [older, setOlder] = useState([]);
@@ -340,15 +342,18 @@ export function ChatThreadInner() {
   useEffect(() => { if (st.open && !horses.length) { api.get("/horses", { params: { status: "active" } }).then((r) => setHorses(r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {}); } }, [st.open]); // eslint-disable-line
   useEffect(() => {
     const r = document.documentElement.style, b = document.body.style;
-    r.setProperty("--ya-status", "#1f3a2e"); b.backgroundColor = "#f5f4ef";  // nothing white can show around the thread, even when iOS shifts the page for the keyboard
-    return () => { r.removeProperty("--ya-status"); b.backgroundColor = ""; };
+    r.setProperty("--ya-status", "#1f3a2e"); b.background = "linear-gradient(#1f3a2e 50%, #f5f4ef 50%)";  // nothing light can show above the green header, even when iOS shifts the page for the keyboard
+    return () => { r.removeProperty("--ya-status"); b.background = ""; };
   }, []);
   const dragY = useRef(0);
   const hideKeyboard = () => { const a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.blur(); };  // tap or drag down on the chat closes the keyboard, like WhatsApp
   const latest = msgs.data || [];
   const base = [...older.filter((o) => !latest.some((m) => m.id === o.id)), ...latest];
   const all = [...base, ...pending.filter((p) => !base.some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true }))]
-    .map((m) => ({ ...m, pinned: pinnedIds.has(m.id) }));
+    .map((m) => ({ ...m, pinned: pinnedIds.has(m.id) }))
+    .flatMap((m) => (gone[m.id] === "me" ? [] : gone[m.id] === "everyone" && !m.deleted ? [{ ...m, deleted: true, text: "", attachments: [], structured: null, reactions: {} }] : [m]));
+  const toggleSel = (mid) => setSel((s) => { const n = new Set(s); if (n.has(mid)) n.delete(mid); else n.add(mid); return n; });
+  const selMs = sel ? all.filter((m) => sel.has(m.id)) : [];
   const reloadAll = () => { msgs.reload(); info.reload(); };
   const loadOlder = async () => {
     if (!all.length) return [];
@@ -450,7 +455,8 @@ export function ChatThreadInner() {
       if (a === "star") await api.post(`/messages/${m.id}/star`);
       if (a === "pin") { await api.post(`/messages/${m.id}/pin`); info.reload(); }
       if (a === "edit") { setEditing(m); setText(m.text); setReply(null); setTimeout(() => inputRef.current?.focus(), 50); return; }
-      if (["forward", "info", "delete"].includes(a)) { setSheet({ type: a, m }); return; }
+      if (a === "delete") { hideKeyboard(); setSel(new Set([m.id])); return; }
+      if (["forward", "info"].includes(a)) { setSheet({ type: a, m }); return; }
       msgs.reload();
     } catch (e) { toast.error(errMsg(e)); }
   };
@@ -460,8 +466,14 @@ export function ChatThreadInner() {
   const newBelow = !atBottom;
   return (
     <div className="wa-thread fixed inset-x-0 top-[var(--sat)] max-w-[760px] mx-auto h-[calc(100dvh-var(--sat))] flex flex-col overflow-hidden bg-[#f5f4ef]" data-testid="chat-thread"
-      style={kb ? { top: kb.top, height: kb.height, borderTop: "var(--sat) solid #f4f2ee" } : undefined}>
-      <Header info={info.data} flag={flag} onSearch={() => setSearching(true)} />
+      style={kb ? { top: kb.top, height: kb.height, borderTop: "var(--sat) solid #1f3a2e" } : undefined}>
+      {sel ? (
+        <header className="shrink-0 z-30 bg-[#1f3a2e] text-white px-3 h-14 flex items-center justify-between" data-testid="select-bar">
+          <button onClick={() => setSel(null)} className="h-11 px-2 text-[16px] font-semibold active:opacity-70" data-testid="select-cancel">Cancel</button>
+          <span className="text-[17px] font-bold" data-testid="select-count">{sel.size} selected</span>
+          <span className="w-[64px]" />
+        </header>
+      ) : <Header info={info.data} flag={flag} onSearch={() => setSearching(true)} />}
       {searching && <SearchBar cid={id} onPick={jumpTo} onClose={() => setSearching(false)} />}
       {!(kb && st.open) && <PinnedBar pins={info.data?.pinned} onJump={jumpTo} onHold={(p) => setSheet({ type: "pin", m: p })} />}
       {isGroup && <StructuredBar open={st.open} onOpen={() => setSt(st.open ? emptyStructured() : { ...emptyStructured(), open: true })} />}
@@ -476,11 +488,16 @@ export function ChatThreadInner() {
           const last = !next || next.author_id !== m.author_id || dayKey(next.created_at) !== dayKey(m.created_at) || next.id === divider;
           const unreadCount = m.id === divider ? all.slice(i).filter((x) => x.author_id !== me.user_id).length : 0;
           return (
-            <div key={m.id}>
+            <div key={m.id} className="relative">
               {newDay && <div className="flex justify-center my-3"><span className="px-2 text-[12.5px] font-medium text-[#6f7a72]" data-testid="thread-day">{dayLabel(m.created_at)}</span></div>}
               {m.id === divider && <div className="my-2 py-1 bg-[#e4eae0] text-center text-[13px] text-[#2f4a3c]" data-testid="unread-divider">{unreadCount} unread message{unreadCount > 1 ? "s" : ""}</div>}
+              <div className={`relative transition-[padding] duration-150 ${sel ? "pl-9" : ""} ${sel?.has(m.id) ? "bg-[#1f3a2e]/[0.06]" : ""}`}>
+              {sel && !m.pending && <button onClick={(e) => { e.stopPropagation(); toggleSel(m.id); }} className="absolute inset-0 z-10 flex items-center pl-2.5" aria-label={sel.has(m.id) ? "Untick message" : "Tick message"} data-testid={`select-${m.id}`}>
+                <span className={`h-[22px] w-[22px] rounded-full border-2 flex items-center justify-center ${sel.has(m.id) ? "bg-[#1f3a2e] border-[#1f3a2e]" : "border-[#9aa39c] bg-white"}`}>{sel.has(m.id) && <Check className="h-3.5 w-3.5 text-white" strokeWidth={3} />}</span>
+              </button>}
               <Bubble m={m} mine={m.author_id === me.user_id} first={first} last={last} group={isGroup} reload={msgs.reload} staff={staff} me={me} names={names}
                 onMenu={setMenu} onReply={(x) => { setReply(x); inputRef.current?.focus(); }} onPhoto={(imgs, idx, cap) => setViewer({ imgs, idx, cap })} onQuote={jumpTo} onReactions={(x) => setSheet({ type: "reactions", id: x.id })} flash={flash === m.id} />
+              </div>
             </div>
           );
         })}
@@ -488,7 +505,12 @@ export function ChatThreadInner() {
       </div>
       {newBelow && <button onClick={() => { setAtBottom(true); endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }}
         className="absolute right-3 bottom-[84px] z-20 h-10 w-10 rounded-full bg-white wa-bubble flex items-center justify-center" style={kb ? { bottom: 64 } : undefined} aria-label="Jump to latest" data-testid="jump-latest"><ChevronDown className="h-6 w-6 text-[#54656f]" /></button>}
-      <div className={`shrink-0 bg-[#f8f7f2] border-t border-[#e2e4dc] px-2 pt-2 ${kb ? "pb-1.5" : "pb-[max(env(safe-area-inset-bottom),8px)]"}`} data-testid="composer-bar">
+      {sel ? (
+        <div className="shrink-0 bg-[#f8f7f2] border-t border-[#e2e4dc] px-4 pt-2 pb-[max(env(safe-area-inset-bottom),8px)] flex items-center justify-between" data-testid="select-actions">
+          <span className="text-[14px] text-[#56625a]">Tap messages to tick them</span>
+          <button disabled={!sel.size} onClick={() => setSheet({ type: "delete", ms: selMs })} className="h-11 px-4 rounded-[12px] bg-[#e5484d] text-white text-[15px] font-semibold flex items-center gap-1.5 disabled:opacity-40 active:scale-95 transition-transform" data-testid="select-delete"><Trash2 className="h-[18px] w-[18px]" />Delete</button>
+        </div>
+      ) : <div className={`shrink-0 bg-[#f8f7f2] border-t border-[#e2e4dc] px-2 pt-2 ${kb ? "pb-1.5" : "pb-[max(env(safe-area-inset-bottom),8px)]"}`} data-testid="composer-bar">
         {mentionQ !== undefined && members.length > 0 && <MentionPicker members={members} q={mentionQ.toLowerCase()} onPick={pickMention} />}
         {(reply || editing) && <div className="mx-1 mb-1.5 rounded-[10px] bg-white border-l-4 px-2.5 py-1.5 flex justify-between gap-2 text-[13px]" style={{ borderColor: editing ? "#25d366" : colourFor(reply.author_name) }} data-testid={editing ? "composer-editing" : "composer-reply"}>
           <span className="min-w-0">{editing ? <span className="font-semibold block text-[#1f8a5a] flex items-center gap-1"><Pencil className="h-3.5 w-3.5" />Editing message</span>
@@ -528,13 +550,14 @@ export function ChatThreadInner() {
             </button>
           )}
         </div>
-      </div>
+      </div>}
       {createPortal(<div className="wa-thread">
       {menu && <MessageMenu m={menu} mine={menu.author_id === me.user_id} canEdit={canEdit(menu)} onAction={onAction} onClose={() => setMenu(null)}>
         <div className={`rounded-[16px] px-[11px] pt-[6px] pb-[7px] ${menu.kind === "structured" && menu.structured?.entries?.length ? "bg-white border border-[#e0e4db]" : menu.author_id === me.user_id ? "bg-[#dbe7d5]" : "bg-white"}`}><Body m={menu} names={names} /></div>
       </MessageMenu>}
-      {sheet?.type === "delete" && <DeleteSheet m={sheet.m} canEveryone={canDeleteAll(sheet.m)} onDone={reloadAll} onClose={() => setSheet(null)}
-        onOptimistic={(scope) => msgs.setData((d) => (d || []).flatMap((x) => (x.id !== sheet.m.id ? [x] : scope === "me" ? [] : [{ ...x, deleted: true, text: "", attachments: [], structured: null, reactions: {} }])))} />}
+      {sheet?.type === "delete" && <DeleteSheet ms={sheet.ms} canEveryone={sheet.ms.every(canDeleteAll)} onClose={() => setSheet(null)}
+        onOptimistic={(scope) => { setGone((g) => ({ ...g, ...Object.fromEntries(sheet.ms.map((x) => [x.id, scope])) })); setSel(null); }}
+        onDone={(scope, failed) => { if (failed.length) setGone((g) => { const n = { ...g }; failed.forEach((f) => delete n[f]); return n; }); reloadAll(); }} />}
       {sheet?.type === "forward" && <ForwardSheet m={sheet.m} currentId={id} onClose={() => { setSheet(null); msgs.reload(); }} />}
       {sheet?.type === "info" && <InfoSheet m={sheet.m} onClose={() => setSheet(null)} />}
       {sheet?.type === "reactions" && all.find((x) => x.id === sheet.id) && (() => {
