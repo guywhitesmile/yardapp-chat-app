@@ -4,7 +4,7 @@ import { useLayoutEffect } from "react";
 // so moving between screens never flashes white in between.
 const GREEN = "#1f3a2e";
 export function themeFor(p) {
-  if (p.startsWith("/chat/")) return { c: GREEN, b: `linear-gradient(${GREEN} 50%, #f5f4ef 50%) fixed`, full: true };
+  if (p.startsWith("/chat/")) return { c: GREEN, b: "#f5f4ef" };
   if (p === "/" || p.startsWith("/horses")) return { c: GREEN, b: "#f8f7f2" };
   return { c: "", b: "" };
 }

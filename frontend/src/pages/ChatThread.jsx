@@ -51,7 +51,6 @@ function slideBack(go) {
     document.body.appendChild(under);
   }
   el.style.zIndex = "41";
-  el.style.boxShadow = "-8px 0 24px rgba(0,0,0,0.12)";
   el.style.transition = "transform 240ms cubic-bezier(.25,.8,.3,1), opacity 240ms";
   requestAnimationFrame(() => {
     el.style.transform = "translateX(100%)";
@@ -378,7 +377,7 @@ export function ChatThreadInner() {
     return () => clearInterval(t);
   }, [id]); // eslint-disable-line
   useEffect(() => { if (!divider) { const d = (msgs.data || []).find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data]); // eslint-disable-line
-  useEffect(() => { const l = listRef.current; if (atBottom && !sel && l) l.scrollTop = l.scrollHeight; }, [msgs.data?.length, pending.length, uploads.length, kb?.height, !!reply, !!editing, st.open]); // eslint-disable-line
+  useLayoutEffect(() => { const l = listRef.current; if (atBottom && !sel && l) l.scrollTop = l.scrollHeight; }, [msgs.data?.length, pending.length, uploads.length, kb?.height, !!reply, !!editing, st.open]); // eslint-disable-line
   // the message you held stays exactly where it was on screen while selection opens and the keyboard drops
   const anchor = useRef(null);
   const holdAnchor = () => {
@@ -523,7 +522,7 @@ export function ChatThreadInner() {
   const newBelow = !atBottom;
   return (
     <div className="wa-thread fixed inset-x-0 top-[var(--sat)] max-w-[760px] mx-auto h-[calc(100dvh-var(--sat))] flex flex-col overflow-hidden bg-[#f5f4ef]" data-testid="chat-thread"
-      style={kb ? { top: kb.top, height: kb.height, borderTop: "var(--sat) solid #1f3a2e" } : undefined}>
+      style={{ boxShadow: "0 -100vh 0 0 #1f3a2e, 0 100vh 0 0 #f8f7f2", ...(kb ? { top: kb.top, height: kb.height, borderTop: "var(--sat) solid #1f3a2e" } : {}) }}>
       {sel ? (
         <header className="shrink-0 z-30 bg-[#1f3a2e] text-white px-3 h-[60px] flex items-center justify-between" data-testid="select-bar">
           <button onClick={() => setSel(null)} className="h-11 px-2 text-[16px] font-semibold active:opacity-70" data-testid="select-cancel">Cancel</button>

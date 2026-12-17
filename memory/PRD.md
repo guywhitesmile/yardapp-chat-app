@@ -496,3 +496,8 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - The thread backdrop is a fixed full-height gradient.
   - Back now slides the thread right over a snapshot of the previous screen, using the router's location.key to decide where back goes, and restores the list scroll position.
   - iteration_24 passed.
+- **2026-12-17 Keyboard flash, attempt 3:**
+  - The thread body is a solid cream again (the gradient body caused a moving colour band).
+  - The thread container paints a green copy of itself above and a cream copy below using box-shadow, which its own overflow doesn't clip, so any gap iOS opens while moving the page for the keyboard is covered.
+  - Bottom-pinning now runs in useLayoutEffect, so there's no frame where the list sits at the wrong position.
+  - Frame-sampled in Chromium at 5 keyboard heights in each direction: header fixed at 12px and list pinned (gap 0). Real iOS is not verifiable here.
