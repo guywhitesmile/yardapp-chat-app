@@ -66,13 +66,13 @@ function StructuredTable({ s }) {
   const generic = !ft && !["peptizole", "antepsin", "oats_left", "temperatures"].includes(s.type);
   const line = (e) => (ft ? formSummary(ft, e.values || {}) : Object.entries(e.values || {}).filter(([k]) => k !== "kind" && k !== "note").map(([, v]) => v).join(" · "));
   if (ft?.fields === "form" || generic) return (
-    <div className="text-[17px] leading-[22px] text-[#111b21] min-w-[min(250px,66vw)]" data-testid="msg-structured">
-      <p className="font-semibold">{s.label}</p>
-      {s.entries.map((e) => (
-        <div key={e.id} className="mt-1.5" data-testid={`msg-structured-row-${e.horse_id}`}>
-          <p>{e.horse_name}</p>
-          <p className="text-[14px] leading-[19px] text-[#3b4a54]">{line(e)}</p>
-          {e.values?.note && <p className="text-[13px] leading-4 text-[#667781]">{e.values.note}</p>}
+    <div className="text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]" data-testid="msg-structured">
+      <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}</p>
+      {s.entries.map((e, i) => (
+        <div key={e.id} className={i ? "mt-2 pt-2 border-t border-[#eceee8]" : "mt-1"} data-testid={`msg-structured-row-${e.horse_id}`}>
+          <p className="font-bold">{e.horse_name}</p>
+          <p className="text-[14px] leading-[19px] text-[#56625a]">{line(e)}</p>
+          {e.values?.note && <p className="text-[14px] leading-[19px] text-[#18261e]">{e.values.note}</p>}
         </div>
       ))}
     </div>
@@ -80,13 +80,13 @@ function StructuredTable({ s }) {
   const dates = s.type === "peptizole" || s.type === "antepsin", temp = s.type === "temperatures";
   const cols = dates ? "grid-cols-[1fr_auto_auto]" : temp ? "grid-cols-[1fr_auto]" : "grid-cols-1";
   return (
-    <div className={`grid ${cols} gap-x-3 gap-y-1.5 text-[17px] leading-[22px] text-[#111b21] min-w-[min(250px,66vw)]`} data-testid="msg-structured">
-      <p className="font-semibold">{s.label}</p>
+    <div className={`grid ${cols} gap-x-3 gap-y-1.5 text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]`} data-testid="msg-structured">
+      <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c] self-end"><FileText className="h-4 w-4 shrink-0" />{s.label}</p>
       {dates && <><p className="text-[12px] text-[#667781] self-end text-right">Start date</p><p className="text-[12px] font-bold text-[#b42318] self-end text-right">Last date</p></>}
       {temp && <p />}
       {s.entries.map((e) => (
         <div key={e.id} className="contents" data-testid={`msg-structured-row-${e.horse_id}`}>
-          <div className="min-w-0"><p>{e.horse_name}</p>{e.values?.note && <p className="text-[13px] leading-4 text-[#667781]">{e.values.note}</p>}</div>
+          <div className="min-w-0"><p className="font-bold">{e.horse_name}</p>{e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>
           {dates && <><p className="text-right tabular-nums">{dmy(e.values.start_date)}</p><p className="text-right tabular-nums font-bold text-[#b42318]">{dmy(e.values.last_date)}</p></>}
           {temp && <p className="text-right tabular-nums">{e.values.temperature_c}°</p>}
         </div>
@@ -117,9 +117,10 @@ function LinkCard({ p }) {
   );
 }
 
+const OUT_BG = "#dbe7d5", IN_BG = "#ffffff";
 const Tail = ({ mine }) => (
   <svg viewBox="0 0 8 13" width="8" height="13" className={`absolute bottom-0 ${mine ? "-right-[7px]" : "-left-[7px] -scale-x-100"}`} aria-hidden="true">
-    <path d="M0 13h8C4 13 1 10 0 4z" fill={mine ? "#d9fdd3" : "#ffffff"} />
+    <path d="M0 13h8C4 13 1 10 0 4z" fill={mine ? OUT_BG : IN_BG} />
   </svg>
 );
 
@@ -176,13 +177,14 @@ function useGestures(onReply, onMenu, disabled) {
 function Bubble({ m, mine, first, last, group, reload, staff, me, names, onMenu, onReply, onPhoto, onQuote, onReactions, flash }) {
   const reactions = Object.entries(m.reactions || {}).filter(([, u]) => u.length);
   const { dx, handlers } = useGestures(() => onReply(m), () => onMenu(m), m.pending);
+  const card = m.kind === "structured" && !m.deleted && m.structured?.entries?.length > 0;
   return (
     <div id={`msg-${m.id}`} className={`relative flex items-end gap-1.5 ${mine ? "justify-end pr-3 pl-12" : "justify-start pl-2 pr-10"} ${first ? "mt-2" : "mt-[3px]"} ${reactions.length ? "mb-3" : ""} ${flash ? "bg-[#25d366]/15 transition-colors" : ""}`} data-testid={`message-${m.id}`}>
       {dx > 10 && <span className="absolute left-3 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-white/80 flex items-center justify-center" style={{ opacity: dx / 70 }}><ChevronLeft className="h-4 w-4 rotate-180" /></span>}
       {group && !mine && (last ? <div className="h-8 w-8 rounded-full shrink-0 flex items-center justify-center text-[13px] font-semibold text-white" style={{ background: colourFor(m.author_name) }} data-testid="msg-avatar">{(m.author_name || "?")[0]}</div> : <div className="w-8 shrink-0" />)}
       <div {...handlers} style={{ transform: dx ? `translateX(${dx}px)` : undefined, WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
-        className={`group relative max-w-[88%] min-w-[84px] rounded-[18px] px-[11px] pt-[6px] pb-[7px] wa-bubble select-none sm:select-text ${mine ? "bg-[#d9fdd3]" : "bg-white"} ${last ? (mine ? "rounded-br-[4px]" : "rounded-bl-[4px]") : ""} ${m.pending ? "opacity-70" : ""}`}>
-        {last && <Tail mine={mine} />}
+        className={`group relative max-w-[88%] min-w-[84px] rounded-[16px] px-[11px] pt-[6px] pb-[7px] select-none sm:select-text ${card ? "bg-white border border-[#e0e4db] rounded-[14px] px-3 pt-2.5 pb-2" : mine ? "bg-[#dbe7d5]" : "bg-white border border-[#e9ebe5]"} ${last && !card ? (mine ? "rounded-br-[4px]" : "rounded-bl-[4px]") : ""} ${m.pending ? "opacity-70" : ""}`}>
+        {last && !card && <Tail mine={mine} />}
         {!m.pending && <button onClick={() => onMenu(m)} className="absolute top-1 right-1 h-6 w-6 rounded-full bg-inherit text-[#8696a0] hidden sm:flex items-center justify-center opacity-0 group-hover:opacity-100" aria-label="Message options" data-testid={`msg-menu-${m.id}`}><ChevronDown className="h-4 w-4" /></button>}
         <BubbleInner m={m} mine={mine} first={first} group={group} reload={reload} me={me} names={names} onPhoto={onPhoto} onQuote={onQuote} />
         {reactions.length > 0 && <button type="button" onTouchStart={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); onReactions(m); }}
@@ -198,14 +200,14 @@ function Header({ info, flag, onSearch }) {
   const nav = useNavigate();
   const names = [...new Set((info?.members || []).map((x) => x.name).filter(Boolean))].join(", ");
   return (
-    <header className="shrink-0 z-30 bg-[#f4f2ee] px-3 pb-2 pt-0 flex items-center gap-2.5">
-      <button onClick={() => (window.history.length > 1 ? nav(-1) : nav("/"))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-11 shrink-0 rounded-full bg-white border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.08)] flex items-center justify-center"><ChevronLeft className="h-6 w-6" strokeWidth={2.2} /></button>
-      {info?.photo ? <img src={info.photo} alt="" className="h-10 w-10 rounded-full object-cover shrink-0" /> : <div className="h-10 w-10 rounded-full bg-[#dfe5e7] shrink-0 flex items-center justify-center font-semibold text-[#54656f]">{(info?.name || "?")[0]}</div>}
+    <header className="shrink-0 z-30 bg-[#1f3a2e] text-white px-2 py-2 flex items-center gap-2">
+      <button onClick={() => (window.history.length > 1 ? nav(-1) : nav("/"))} aria-label="Back" data-testid="page-back-btn" className="h-11 w-9 shrink-0 rounded-full flex items-center justify-center active:bg-white/10"><ChevronLeft className="h-7 w-7" strokeWidth={2.2} /></button>
+      {info?.photo ? <img src={info.photo} alt="" className="h-10 w-10 rounded-full object-cover shrink-0" /> : <div className="h-10 w-10 rounded-full bg-[#e4eae0] shrink-0 flex items-center justify-center font-semibold text-[#1f3a2e]">{(info?.name || "?")[0]}</div>}
       <div className="flex-1 min-w-0">
-        <h1 className="text-[17px] font-semibold leading-[22px] text-black truncate" data-testid="page-title">{info?.name || "…"}</h1>
-        <p className="text-[13px] leading-4 text-[#667781] truncate" data-testid="thread-members">{info ? (info.type === "group" ? names : "tap here for contact info") : ""}</p>
+        <h1 className="text-[18px] font-bold leading-[22px] text-white truncate" data-testid="page-title">{info?.name || "…"}</h1>
+        <p className="text-[13px] leading-4 text-white/70 truncate" data-testid="thread-members">{info ? (info.type === "group" ? names : "tap here for contact info") : ""}</p>
       </div>
-      <DropdownMenu><DropdownMenuTrigger className="h-11 px-4 rounded-full bg-white border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.08)] flex items-center" aria-label="Chat options" data-testid="thread-options"><MoreHorizontal className="h-5 w-5" /></DropdownMenuTrigger>
+      <DropdownMenu><DropdownMenuTrigger className="h-11 w-11 shrink-0 rounded-full flex items-center justify-center active:bg-white/10" aria-label="Chat options" data-testid="thread-options"><MoreHorizontal className="h-6 w-6" /></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem onClick={onSearch} data-testid="thread-search"><Search className="h-4 w-4 mr-2" />Search</DropdownMenuItem>
           <DropdownMenuItem onClick={() => flag({ pinned: true })}><Pin className="h-4 w-4 mr-2" />Pin chat</DropdownMenuItem>
@@ -221,7 +223,7 @@ function SearchBar({ cid, onPick, onClose }) {
   const [res, setRes] = useState([]);
   useEffect(() => { const t = setTimeout(() => { if (q.trim().length > 1) api.get(`/channels/${cid}/search`, { params: { q } }).then((r) => setRes(r.data)).catch(() => {}); else setRes([]); }, 250); return () => clearTimeout(t); }, [q, cid]);
   return (
-    <div className="shrink-0 bg-[#f4f2ee] px-3 pb-2 relative z-20" data-testid="chat-search">
+    <div className="shrink-0 bg-[#f5f4ef] px-3 py-2 relative z-20 border-b border-[#e2e4dc]" data-testid="chat-search">
       <div className="flex items-center gap-2"><div className="flex-1 h-9 rounded-[10px] bg-white flex items-center gap-2 px-3"><Search className="h-4 w-4 text-[#667781]" />
         <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search" className="flex-1 bg-transparent text-[16px] focus:outline-none" data-testid="chat-search-input" /></div>
         <button onClick={onClose} className="text-[16px] text-[#027eb5]" data-testid="chat-search-cancel">Cancel</button></div>
@@ -255,8 +257,8 @@ function MentionPicker({ members, q, onPick }) {
   const list = members.filter((x) => (x.name || "").toLowerCase().split(/\s+/).some((w) => w.startsWith(q))).slice(0, 6);
   if (!list.length) return null;
   return (
-    <div className="mx-1 mb-1.5 bg-white rounded-[12px] shadow-md overflow-hidden" data-testid="mention-picker">
-      {list.map((x) => <button key={x.user_id} onClick={() => onPick(x)} className="flex items-center gap-2 w-full px-3 py-2 text-[16px] active:bg-black/5" data-testid={`mention-${x.user_id}`}>
+    <div className="mx-1 mb-1.5 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid="mention-picker">
+      {list.map((x) => <button key={x.user_id} onClick={() => onPick(x)} className="flex items-center gap-2 w-full px-3 py-2.5 text-[16px] font-semibold text-[#18261e] border-b border-[#eef0ea] last:border-0 active:bg-[#e4eae0]" data-testid={`mention-${x.user_id}`}>
         <span className="h-7 w-7 rounded-full text-white text-[12px] flex items-center justify-center" style={{ background: colourFor(x.name) }}>{x.name[0]}</span>{x.name}</button>)}
     </div>
   );
@@ -336,7 +338,7 @@ export function ChatThreadInner() {
   useEffect(() => { if (st.open && !horses.length) { api.get("/horses", { params: { status: "active" } }).then((r) => setHorses(r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {}); } }, [st.open]); // eslint-disable-line
   useEffect(() => {
     const r = document.documentElement.style, b = document.body.style;
-    r.setProperty("--ya-status", "#f4f2ee"); b.backgroundColor = "#f4f2ee";  // nothing white can show around the thread, even when iOS shifts the page for the keyboard
+    r.setProperty("--ya-status", "#f5f4ef"); b.backgroundColor = "#f5f4ef";  // nothing white can show around the thread, even when iOS shifts the page for the keyboard
     return () => { r.removeProperty("--ya-status"); b.backgroundColor = ""; };
   }, []);
   const dragY = useRef(0);
@@ -454,7 +456,7 @@ export function ChatThreadInner() {
   const canSend = sEntries.length > 0 || !!text.trim();
   const newBelow = !atBottom;
   return (
-    <div className="wa-thread fixed inset-x-0 top-[var(--sat)] max-w-[760px] mx-auto h-[calc(100dvh-var(--sat))] flex flex-col overflow-hidden wa-wallpaper" data-testid="chat-thread"
+    <div className="wa-thread fixed inset-x-0 top-[var(--sat)] max-w-[760px] mx-auto h-[calc(100dvh-var(--sat))] flex flex-col overflow-hidden bg-[#f5f4ef]" data-testid="chat-thread"
       style={kb ? { top: kb.top, height: kb.height, borderTop: "var(--sat) solid #f4f2ee" } : undefined}>
       <Header info={info.data} flag={flag} onSearch={() => setSearching(true)} />
       {searching && <SearchBar cid={id} onPick={jumpTo} onClose={() => setSearching(false)} />}
@@ -472,8 +474,8 @@ export function ChatThreadInner() {
           const unreadCount = m.id === divider ? all.slice(i).filter((x) => x.author_id !== me.user_id).length : 0;
           return (
             <div key={m.id}>
-              {newDay && <div className="flex justify-center my-2"><span className="px-3 py-1 rounded-lg bg-white/90 text-[12.5px] text-[#54656f] wa-bubble" data-testid="thread-day">{dayLabel(m.created_at)}</span></div>}
-              {m.id === divider && <div className="my-2 py-1 bg-white/70 text-center text-[13px] text-[#54656f]" data-testid="unread-divider">{unreadCount} unread message{unreadCount > 1 ? "s" : ""}</div>}
+              {newDay && <div className="flex justify-center my-3"><span className="px-2 text-[12.5px] font-medium text-[#6f7a72]" data-testid="thread-day">{dayLabel(m.created_at)}</span></div>}
+              {m.id === divider && <div className="my-2 py-1 bg-[#e4eae0] text-center text-[13px] text-[#2f4a3c]" data-testid="unread-divider">{unreadCount} unread message{unreadCount > 1 ? "s" : ""}</div>}
               <Bubble m={m} mine={m.author_id === me.user_id} first={first} last={last} group={isGroup} reload={msgs.reload} staff={staff} me={me} names={names}
                 onMenu={setMenu} onReply={(x) => { setReply(x); inputRef.current?.focus(); }} onPhoto={(imgs, idx, cap) => setViewer({ imgs, idx, cap })} onQuote={jumpTo} onReactions={(x) => setSheet({ type: "reactions", id: x.id })} flash={flash === m.id} />
             </div>
@@ -483,7 +485,7 @@ export function ChatThreadInner() {
       </div>
       {newBelow && <button onClick={() => { setAtBottom(true); endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }}
         className="absolute right-3 bottom-[84px] z-20 h-10 w-10 rounded-full bg-white wa-bubble flex items-center justify-center" style={kb ? { bottom: 64 } : undefined} aria-label="Jump to latest" data-testid="jump-latest"><ChevronDown className="h-6 w-6 text-[#54656f]" /></button>}
-      <div className={`shrink-0 bg-[#f6f6f6] px-2 pt-2 ${kb ? "pb-1.5" : "pb-[max(env(safe-area-inset-bottom),8px)]"}`} data-testid="composer-bar">
+      <div className={`shrink-0 bg-[#f8f7f2] border-t border-[#e2e4dc] px-2 pt-2 ${kb ? "pb-1.5" : "pb-[max(env(safe-area-inset-bottom),8px)]"}`} data-testid="composer-bar">
         {mentionQ !== undefined && members.length > 0 && <MentionPicker members={members} q={mentionQ.toLowerCase()} onPick={pickMention} />}
         {(reply || editing) && <div className="mx-1 mb-1.5 rounded-[10px] bg-white border-l-4 px-2.5 py-1.5 flex justify-between gap-2 text-[13px]" style={{ borderColor: editing ? "#25d366" : colourFor(reply.author_name) }} data-testid={editing ? "composer-editing" : "composer-reply"}>
           <span className="min-w-0">{editing ? <span className="font-semibold block text-[#1f8a5a] flex items-center gap-1"><Pencil className="h-3.5 w-3.5" />Editing message</span>
@@ -501,24 +503,24 @@ export function ChatThreadInner() {
               {!rec.st.locked && <Lock className="h-4 w-4 text-[#8696a0]" />}
             </div>
           ) : <>
-            <button aria-label="Attach file" onClick={() => fileRef.current.click()} className="h-9 w-9 shrink-0 flex items-center justify-center text-[#111b21]" data-testid="composer-attach-btn"><Plus className="h-7 w-7" strokeWidth={1.5} /></button>
+            <button aria-label="Attach file" onClick={() => fileRef.current.click()} className="h-10 w-9 shrink-0 flex items-center justify-center text-[#1f3a2e]" data-testid="composer-attach-btn"><Plus className="h-7 w-7" strokeWidth={1.5} /></button>
             {sEntries.length > 0 ? (
-              <div className="flex-1 min-h-[36px] rounded-full bg-white border border-black/[0.12] px-3.5 flex items-center text-[15px] text-[#54656f]" data-testid="composer-structured-summary">
+              <div className="flex-1 min-h-[40px] rounded-[14px] bg-white border-[1.5px] border-[#9fb3a2] px-3.5 flex items-center text-[15px] text-[#2f4a3c]" data-testid="composer-structured-summary">
                 <Paperclip className="h-4 w-4 mr-2 shrink-0" />{sEntries.length} horse{sEntries.length > 1 ? "s" : ""} ready to send</div>
             ) : (
               <textarea ref={inputRef} rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message" data-testid="composer-input"
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) { e.preventDefault(); send(); } }}
-                className="flex-1 resize-none rounded-[18px] bg-white border border-black/[0.12] px-3.5 py-[6px] min-h-[36px] text-[17px] leading-[22px] focus:outline-none max-h-32" />
+                className="flex-1 resize-none rounded-[14px] bg-white border-[1.5px] border-[#cfd6cc] focus:border-[#3d6b52] px-3.5 py-[8px] min-h-[40px] text-[17px] leading-[22px] focus:outline-none max-h-32 transition-colors" />
             )}
-            {!canSend && <button aria-label="Take photo" onClick={() => camRef.current.click()} className="h-9 w-9 shrink-0 flex items-center justify-center text-[#111b21]" data-testid="composer-camera-btn"><Camera className="h-[26px] w-[26px]" strokeWidth={1.5} /></button>}
+            {!canSend && <button aria-label="Take photo" onClick={() => camRef.current.click()} className="h-10 w-9 shrink-0 flex items-center justify-center text-[#1f3a2e]" data-testid="composer-camera-btn"><Camera className="h-[26px] w-[26px]" strokeWidth={1.5} /></button>}
           </>}
           {canSend && !rec.st ? (
-            <button aria-label={editing ? "Save edit" : "Send"} onClick={send} disabled={busy} className="h-9 w-9 rounded-full bg-[#5fb760] text-white flex items-center justify-center shrink-0" data-testid="composer-send-btn">{editing ? <Check className="h-5 w-5" /> : <SendHorizontal className="h-[18px] w-[18px]" />}</button>
+            <button aria-label={editing ? "Save edit" : "Send"} onClick={send} disabled={busy} className="h-10 w-10 rounded-[12px] bg-[#1f3a2e] text-white flex items-center justify-center shrink-0 active:scale-95 transition-transform" data-testid="composer-send-btn">{editing ? <Check className="h-5 w-5" /> : <SendHorizontal className="h-[18px] w-[18px]" />}</button>
           ) : rec.st?.locked ? (
-            <button aria-label="Send voice note" onClick={rec.send} className="h-9 w-9 rounded-full bg-[#5fb760] text-white flex items-center justify-center shrink-0" data-testid="voice-send"><SendHorizontal className="h-[18px] w-[18px]" /></button>
+            <button aria-label="Send voice note" onClick={rec.send} className="h-10 w-10 rounded-[12px] bg-[#1f3a2e] text-white flex items-center justify-center shrink-0" data-testid="voice-send"><SendHorizontal className="h-[18px] w-[18px]" /></button>
           ) : (
             <button aria-label="Hold to record voice note" {...rec.bind} disabled={busy} style={{ touchAction: "none" }}
-              className={`h-9 w-9 rounded-full flex items-center justify-center shrink-0 text-white select-none ${rec.st ? "bg-[#e5484d] scale-125" : "bg-[#5fb760]"} transition-transform`} data-testid="composer-voice-btn">
+              className={`h-10 w-10 rounded-[12px] flex items-center justify-center shrink-0 text-white select-none ${rec.st ? "bg-[#e5484d] scale-125" : "bg-[#1f3a2e]"} transition-transform`} data-testid="composer-voice-btn">
               <Mic className="h-[19px] w-[19px]" />
             </button>
           )}
@@ -526,7 +528,7 @@ export function ChatThreadInner() {
       </div>
       {createPortal(<div className="wa-thread">
       {menu && <MessageMenu m={menu} mine={menu.author_id === me.user_id} canEdit={canEdit(menu)} onAction={onAction} onClose={() => setMenu(null)}>
-        <div className={`rounded-[18px] px-[11px] pt-[6px] pb-[7px] wa-bubble ${menu.author_id === me.user_id ? "bg-[#d9fdd3]" : "bg-white"}`}><Body m={menu} names={names} /></div>
+        <div className={`rounded-[16px] px-[11px] pt-[6px] pb-[7px] ${menu.kind === "structured" && menu.structured?.entries?.length ? "bg-white border border-[#e0e4db]" : menu.author_id === me.user_id ? "bg-[#dbe7d5]" : "bg-white"}`}><Body m={menu} names={names} /></div>
       </MessageMenu>}
       {sheet?.type === "delete" && <DeleteSheet m={sheet.m} canEveryone={canDeleteAll(sheet.m)} onDone={reloadAll} onClose={() => setSheet(null)} />}
       {sheet?.type === "forward" && <ForwardSheet m={sheet.m} currentId={id} onClose={() => { setSheet(null); msgs.reload(); }} />}

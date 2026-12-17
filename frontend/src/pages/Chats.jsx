@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Plus, Search, Archive, ShieldCheck, Pin, Star, Users, X, BellOff } from "lucide-react";
+import { Plus, Search, Archive, ShieldCheck, Pin, Star, Users, X, BellOff, ChevronLeft } from "lucide-react";
 import { Sheet } from "@/components/chat/ChatSheets";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
@@ -12,8 +12,8 @@ import AskPanel from "@/components/AskPanel";
 const Avatar = ({ c }) => c.photo ? (
   <img src={c.photo} alt="" className="h-[52px] w-[52px] rounded-full object-cover shrink-0" />
 ) : (
-  <div className="h-[52px] w-[52px] rounded-full bg-[#f1f3f4] flex items-center justify-center shrink-0">
-    {c.icon === "shield" ? <ShieldCheck className="h-6 w-6 text-[#374151]" /> : <span className="font-bold text-[#0a3b1e]">{(c.name || "?").slice(0, 2).toUpperCase()}</span>}
+  <div className="h-[52px] w-[52px] rounded-full bg-[#e9ede5] flex items-center justify-center shrink-0">
+    {c.icon === "shield" ? <ShieldCheck className="h-6 w-6 text-[#2f4a3c]" /> : <span className="font-bold text-[#1f3a2e]">{(c.name || "?").slice(0, 2).toUpperCase()}</span>}
   </div>
 );
 
@@ -27,18 +27,18 @@ function ChatRow({ c, onHold }) {
       onTouchEnd={(e) => { clearTimeout(t.current.timer); if (t.current.long && e.cancelable) e.preventDefault(); }}
       onContextMenu={(e) => { e.preventDefault(); if (!t.current.long) onHold(c); }}>
       <Link to={`/chat/${c.id}`} onClick={(e) => { if (t.current.long) { e.preventDefault(); t.current.long = false; } }} draggable={false}
-        className="flex items-center gap-3 flex-1 min-w-0" data-testid={`chat-row-${c.name.replace(/\W+/g, "-").toLowerCase()}`}>
+        className="flex items-center gap-3 flex-1 min-w-0 active:bg-[#eef1ea] transition-colors" data-testid={`chat-row-${c.name.replace(/\W+/g, "-").toLowerCase()}`}>
         <Avatar c={c} />
-        <div className="flex-1 min-w-0 py-3 pr-4 border-b border-[#eeeff1]">
+        <div className="flex-1 min-w-0 py-3 pr-4 border-b border-[#e7e8e1]">
           <div className="flex items-baseline justify-between gap-2">
-            <span className="font-bold text-[17px] truncate flex items-center gap-1">{c.name}{c.pinned && <Pin className="h-3.5 w-3.5 text-[#9ca3af]" />}</span>
-            <span className="flex items-center gap-1 shrink-0">{c.muted && <BellOff className="h-3.5 w-3.5 text-[#9ca3af]" data-testid={`muted-${c.id}`} />}<span className={`text-[13px] tnum ${unread ? "text-[#e5484d] font-semibold" : "text-[#6b7280]"}`}>{fmtTime(c.last_message?.created_at)}</span></span>
+            <span className="font-bold text-[17px] text-[#18261e] truncate flex items-center gap-1">{c.name}{c.pinned && <Pin className="h-3.5 w-3.5 text-[#8a948c]" />}</span>
+            <span className="flex items-center gap-1 shrink-0">{c.muted && <BellOff className="h-3.5 w-3.5 text-[#8a948c]" data-testid={`muted-${c.id}`} />}<span className={`text-[13px] tnum ${unread ? "text-[#1f3a2e] font-semibold" : "text-[#6f7a72]"}`}>{fmtTime(c.last_message?.created_at)}</span></span>
           </div>
           <div className="flex items-start justify-between gap-2 mt-0.5">
-            <p className="text-[15px] text-[#4b5563] line-clamp-2 leading-snug">
+            <p className="text-[15px] text-[#56625a] line-clamp-2 leading-snug">
               {c.last_message ? <>{c.last_message.author && c.type === "group" && c.name === "Work" ? `${c.last_message.author.split(" ")[0]}: ` : ""}{c.last_message.text}</> : <span className="italic">No messages yet</span>}
             </p>
-            {unread && <span data-testid={`unread-${c.id}`} className="mt-0.5 h-[22px] min-w-[22px] px-1.5 rounded-full bg-[#e5484d] text-white text-[12.5px] font-bold tnum flex items-center justify-center shrink-0">{c.unread > 99 ? "99+" : c.unread}</span>}
+            {unread && <span data-testid={`unread-${c.id}`} className="mt-0.5 h-[22px] min-w-[22px] px-1.5 rounded-full bg-[#1f3a2e] text-white text-[12.5px] font-bold tnum flex items-center justify-center shrink-0">{c.unread > 99 ? "99+" : c.unread}</span>}
           </div>
         </div>
       </Link>
@@ -119,49 +119,54 @@ export default function Chats() {
   const onFlag = async (c, f) => {
     try { await api.post(`/channels/${c.id}/flags`, f); setData(chans.map((x) => (x.id === c.id ? { ...x, ...f } : x))); } catch (e) { toast.error(errMsg(e)); }
   };
+  useEffect(() => {
+    const r = document.documentElement.style, b = document.body.style;
+    r.setProperty("--ya-status", "#f8f7f2"); b.backgroundColor = "#f8f7f2";
+    return () => { r.removeProperty("--ya-status"); b.backgroundColor = ""; };
+  }, []);
   const chips = [["all", "All"], ["unread", `Unread${unreadTotal ? " " + unreadTotal : ""}`], ["favorites", "Favorites"], ["groups", "Groups"]];
   return (
     <>
-    <div className="max-w-[560px] mx-auto pb-safe" data-testid="chats-page">
-      <div className="px-4 pt-3.5 flex items-center justify-between gap-3" data-testid="brand-bar">
-        <div className="flex items-center min-w-0">
-          <h1 className="text-[30px] leading-none font-extrabold tracking-tight text-[#111b21]" data-testid="chats-heading">{showArchived ? "Archived" : "Chats"}</h1>
-          <span className="mx-2.5 h-8 w-px bg-[#d9dce0] shrink-0" />
-          <img src="/img/hdeb-logo.png" alt="" className="h-8 w-auto shrink-0" data-testid="brand-logo" />
-          <span className="ml-1.5 min-w-0 leading-tight">
-            <span className="block text-[18px] font-bold text-[#20173F] tracking-[-0.3px]">YardApp</span>
-            <span className="block text-[10.5px] text-[#20173F]/80 whitespace-nowrap">Henry de Bromhead Racing</span>
+    <div className="max-w-[560px] mx-auto pb-safe bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid="chats-page">
+      <div className="bg-[#1f3a2e] px-4 pt-3 pb-4 text-white" data-testid="brand-bar">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="h-10 w-10 rounded-[10px] bg-white flex items-center justify-center shrink-0"><img src="/img/hdeb-logo.png" alt="" className="h-7 w-auto" data-testid="brand-logo" /></span>
+          <span className="min-w-0 leading-tight">
+            <span className="block text-[18px] font-bold tracking-[-0.3px]">YardApp</span>
+            <span className="block text-[11.5px] text-white/75 truncate">Henry de Bromhead Racing</span>
           </span>
         </div>
-        <button aria-label="New chat" data-testid="chats-new-btn" onClick={() => setNewOpen(true)} className="h-11 w-11 shrink-0 rounded-full bg-[#1f8a44] text-white flex items-center justify-center hover:bg-[#187238]"><Plus className="h-6 w-6" /></button>
-      </div>
-      <div className="px-4 mt-4">
-        <div className="relative">
-          <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[#6b7280]" />
+        <div className="mt-3 flex items-center justify-between gap-3">
+          <h1 className="text-[32px] leading-none font-extrabold tracking-tight" data-testid="chats-heading">{showArchived ? "Archived" : "Chats"}</h1>
+          <button aria-label="New chat" data-testid="chats-new-btn" onClick={() => setNewOpen(true)} className="h-11 shrink-0 rounded-[12px] bg-[#e4eae0] text-[#1f3a2e] px-4 flex items-center gap-1.5 text-[15px] font-semibold active:scale-[0.97] transition-transform"><Plus className="h-5 w-5" strokeWidth={2.4} />New chat</button>
+        </div>
+        <div className="relative mt-3.5">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-5 w-5 text-[#6f7a72]" />
           <input value={q} onChange={(e) => { setQ(e.target.value); setAskOpen(!!e.target.value); }} onFocus={() => q && setAskOpen(true)}
             placeholder="Ask YardApp or Search" aria-label="Ask YardApp or Search" data-testid="ask-search-input"
-            className="w-full h-12 rounded-full bg-[#f1f3f4] pl-12 pr-10 text-[16px] placeholder:text-[#6b7280] focus:outline-none focus:ring-2 focus:ring-[#1f8a44]/30" />
-          {q && <button aria-label="Clear" onClick={() => { setQ(""); setAskOpen(false); }} className="absolute right-3 top-1/2 -translate-y-1/2" data-testid="ask-clear-btn"><X className="h-5 w-5 text-[#6b7280]" /></button>}
+            className="w-full h-12 rounded-[12px] bg-white pl-11 pr-10 text-[16px] text-[#18261e] placeholder:text-[#6f7a72] focus:outline-none focus:ring-2 focus:ring-[#a9bfa8]" />
+          {q && <button aria-label="Clear" onClick={() => { setQ(""); setAskOpen(false); }} className="absolute right-1 top-1/2 -translate-y-1/2 h-10 w-10 flex items-center justify-center" data-testid="ask-clear-btn"><X className="h-5 w-5 text-[#6f7a72]" /></button>}
         </div>
       </div>
       {askOpen ? <AskPanel q={q} setQ={setQ} /> : (
         <>
-          <div className="flex gap-2 px-4 mt-4 overflow-x-auto ya-scroll" role="tablist">
-            {chips.map(([k, l]) => (
-              <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} data-testid={`chip-${k}`}
-                className={`h-9 px-4 rounded-full text-[15px] font-medium whitespace-nowrap transition-colors ${filter === k ? "bg-[#d9f2e1] text-[#0e5226]" : "border border-[#e5e7eb] text-[#111827] hover:bg-[#f7f7f8]"}`}>{l}</button>
-            ))}
+          <div className="flex items-center gap-1 pl-3 pr-2 pt-3 pb-2 border-b border-[#e7e8e1]">
+            <div className="flex gap-1 flex-1 min-w-0 overflow-x-auto ya-scroll" role="tablist">
+              {chips.map(([k, l]) => (
+                <button key={k} role="tab" aria-selected={filter === k} onClick={() => setFilter(k)} data-testid={`chip-${k}`}
+                  className={`h-10 px-3 max-[360px]:px-2 rounded-[10px] text-[14.5px] max-[360px]:text-[13.5px] font-semibold whitespace-nowrap transition-colors ${filter === k ? "bg-[#e4eae0] text-[#1f3a2e]" : "text-[#56625a] active:bg-[#eef1ea]"}`}>{l}</button>
+              ))}
+            </div>
+            <button onClick={() => setShowArchived(!showArchived)} data-testid="archived-row" aria-label={showArchived ? "Back to chats" : "Archived"}
+              className={`h-10 shrink-0 rounded-[10px] flex items-center gap-1.5 px-2.5 text-[14px] font-semibold transition-colors ${showArchived ? "bg-[#e4eae0] text-[#1f3a2e]" : "text-[#56625a] active:bg-[#eef1ea]"}`}>
+              {showArchived ? <><ChevronLeft className="h-4 w-4" />Back to chats</> : <><Archive className="h-5 w-5" />{archived.length > 0 && <span className="tnum">{archived.length}</span>}</>}
+            </button>
           </div>
-          <button onClick={() => setShowArchived(!showArchived)} data-testid="archived-row" className="w-full flex items-center gap-6 px-7 py-4 border-b border-[#eeeff1] hover:bg-[#fafafa]">
-            <Archive className="h-5 w-5 text-[#4b5563]" />
-            <span className="text-[17px] font-semibold text-[#6b7280] flex-1 text-left">{showArchived ? "Back to chats" : "Archived"}</span>
-            {!showArchived && archived.length > 0 && <span className="text-sm text-[#6b7280]">{archived.length}</span>}
-          </button>
           {!data && <ErrorNote error={error} />}
           {loading && !data ? <Spinner /> : shown.map((c) => <ChatRow key={c.id} c={c} onHold={setHeld} />)}
           {held && <RowSheet c={held} onFlag={onFlag} onClose={() => setHeld(null)} />}
           {!loading && !shown.length && <p className="p-8 text-center text-sm text-[#6b7280]">No chats here.</p>}
-          <p className="px-4 pt-4 text-[11px] text-[#9ca3af] flex items-center gap-1"><Users className="h-3 w-3" /> Only groups you belong to are shown. <Star className="h-3 w-3 ml-1" /> Hold a chat to pin, favourite, mute or archive.</p>
+          <p className="px-4 pt-4 text-[11px] text-[#8a948c] flex items-center gap-1"><Users className="h-3 w-3" /> Only groups you belong to are shown. <Star className="h-3 w-3 ml-1" /> Hold a chat to pin, favourite, mute or archive.</p>
         </>
       )}
       <NewChat open={newOpen} onClose={() => setNewOpen(false)} />

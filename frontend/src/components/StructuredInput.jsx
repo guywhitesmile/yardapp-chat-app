@@ -11,7 +11,7 @@ export const STYPES = [
   { key: "oats_left", label: "Left their oats behind", fields: "none" },
   { key: "temperatures", label: "Temperatures", fields: "temperature" },
 ];
-const BLUE = "#1a73e8";
+const BLUE = "#2f6b4f";
 const todayISO = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
 // The chat categories beyond the first four come from the server (fields, search words, this person's most used), kept on the phone.
 let REG = (() => { try { return JSON.parse(localStorage.getItem("ya_stypes") || "null"); } catch { return null; } })() || { top: STYPES.map((t) => t.key), forms: {}, products: [] };
@@ -74,9 +74,9 @@ export const entryLine = (t, e) => (e.note ? `${baseLine(t, e)} — ${e.note}` :
 
 export function StructuredBar({ onOpen, open }) {
   return (
-    <button onClick={onOpen} className="shrink-0 w-full flex items-center gap-1.5 px-4 py-1.5 text-[14px] font-medium bg-white border-b border-black/5 active:bg-[#eef4fe]"
-      style={{ color: BLUE }} data-testid="structured-bar" aria-expanded={open}>
-      <Plus className="h-4 w-4" strokeWidth={2.5} />Add instruction or horse data
+    <button onClick={onOpen} className="shrink-0 w-full flex items-center gap-2 px-4 py-2.5 text-[15px] font-semibold bg-[#e4eae0] text-[#1f3a2e] border-b border-[#d5ddd1] active:bg-[#d7e0d2] transition-colors"
+      data-testid="structured-bar" aria-expanded={open}>
+      <Plus className="h-[18px] w-[18px]" strokeWidth={2.5} />Add instruction or horse data
     </button>
   );
 }
@@ -97,7 +97,7 @@ function rank(horses, q, skip) {
 function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef }) {
   const list = useMemo(() => rank(horses, draft.hq, skip), [horses, draft.hq, skip]);
   if (draft.horse) return (
-    <div className="flex items-center justify-between h-9 px-3 rounded-lg bg-[#eef4fe] text-[15px]" data-testid="structured-horse-selected">
+    <div className="flex items-center justify-between h-9 px-3 rounded-lg bg-[#e4eae0] text-[15px]" data-testid="structured-horse-selected">
       <span className="font-medium truncate">{draft.horse.name}</span>
       <button onClick={onClear} aria-label="Change horse" data-testid="structured-horse-clear"><X className="h-4 w-4 text-[#667781]" /></button>
     </div>
@@ -106,11 +106,11 @@ function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef }) {
     <div className="relative">
       <input ref={inputRef} value={draft.hq} onChange={(e) => onPick(null, e.target.value)} placeholder="Horse" autoComplete="off" autoCapitalize="words"
         onKeyDown={(e) => { if (e.key === "Enter" && list[0]) { e.preventDefault(); onPick(list[0]); } }}
-        className="w-full h-9 rounded-lg border border-[#d1d7db] px-3 text-[15px] focus:outline-none focus:border-[#1a73e8]" data-testid="structured-horse-input" />
+        className="w-full h-9 rounded-lg border border-[#d1d7db] px-3 text-[15px] focus:outline-none focus:border-[#3d6b52]" data-testid="structured-horse-input" />
       {draft.hq && (
-        <div className="relative z-30 mt-1 bg-white rounded-lg shadow-lg border border-black/5 overflow-hidden" data-testid="structured-horse-options">
+        <div className="relative z-30 mt-1 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid="structured-horse-options">
           {list.length ? list.map((h) => (
-            <button key={h.id} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h)} className="block w-full text-left px-3 py-2 text-[15px] active:bg-[#eef4fe] hover:bg-[#f5f6f6]"
+            <button key={h.id} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h)} className="block w-full text-left px-3.5 py-2.5 text-[16px] font-semibold text-[#18261e] border-b border-[#eef0ea] last:border-0 active:bg-[#e4eae0] hover:bg-[#f1f4ee]"
               data-testid={`structured-horse-option-${h.id}`}>{h.name}</button>
           )) : <p className="px-3 py-2 text-sm text-[#667781]" data-testid="structured-horse-none">No horse in the register matches</p>}
         </div>
@@ -140,7 +140,7 @@ function TypeSearch({ s, set }) {
       </div>
       <div className={`mt-1 ${s.all || n ? "max-h-[42dvh] overflow-y-auto overscroll-contain" : ""}`} data-testid="structured-type-list">
         {list.map((t) => (
-          <button key={t.key} onClick={() => choose(t)} className="block w-full text-left px-2 py-2 text-[15px] rounded-md active:bg-[#eef4fe] hover:bg-[#f5f6f6]"
+          <button key={t.key} onClick={() => choose(t)} className="block w-full text-left px-2 py-2 text-[15px] rounded-md active:bg-[#e4eae0] hover:bg-[#f5f6f6]"
             data-testid={`structured-type-${t.key}`}>{t.label}</button>
         ))}
         {n && !list.length && <p className="px-2 py-2 text-[14px] text-[#667781]" data-testid="structured-type-none">No category matches</p>}
@@ -157,7 +157,7 @@ function Chips({ f, value, onChange }) {
       <div className="flex flex-wrap gap-1.5">
         {f.options.map((o) => (
           <button key={o} type="button" onClick={() => onChange(value === o ? "" : o)} aria-pressed={value === o}
-            className={`h-8 px-3 rounded-full text-[14px] border transition-colors ${value === o ? "bg-[#1a73e8] border-[#1a73e8] text-white" : "bg-white border-[#d1d7db] text-[#111b21]"}`}
+            className={`h-8 px-3 rounded-full text-[14px] border transition-colors ${value === o ? "bg-[#3d6b52] border-[#3d6b52] text-white" : "bg-white border-[#d1d7db] text-[#111b21]"}`}
             data-testid={`structured-opt-${f.k}-${o.replace(/\W+/g, "-").toLowerCase()}`}>{o}</button>
         ))}
       </div>
@@ -204,7 +204,7 @@ function EntryList({ t, s, set, onEdit }) {
   );
 }
 
-const fieldCls = "h-9 rounded-lg border border-[#d1d7db] px-2 text-[15px] bg-white focus:outline-none focus:border-[#1a73e8] w-full";
+const fieldCls = "h-9 rounded-lg border border-[#d1d7db] px-2 text-[15px] bg-white focus:outline-none focus:border-[#3d6b52] w-full";
 
 function DateField({ label, value, onChange, min, strong, testid }) {
   const [open, setOpen] = useState(false);

@@ -45,20 +45,20 @@ export function BottomNav({ features = {} }) {
   const { pathname } = useLocation();
   const unread = useUnread();
   return (
-    <nav className="no-print fixed bottom-3 inset-x-0 z-40 flex justify-center px-3" aria-label="Main" data-testid="bottom-nav">
-      <div className="w-full max-w-[480px] rounded-full bg-white/80 backdrop-blur-2xl backdrop-saturate-150 border border-black/[0.06] shadow-[0_6px_24px_rgba(0,0,0,0.12)] px-1.5 py-1.5 flex justify-between">
+    <nav className="no-print fixed bottom-0 inset-x-0 z-40 bg-[#f8f7f2]/95 backdrop-blur-xl border-t border-[#e2e4dc] pb-[max(env(safe-area-inset-bottom),6px)]" aria-label="Main" data-testid="bottom-nav">
+      <div className="w-full max-w-[560px] mx-auto px-1 pt-1.5 flex justify-between">
         {TABS.filter((t) => !t.feature || features[t.feature]).map((t) => {
           const active = t.match ? t.match(pathname) : pathname.startsWith(t.to);
           const Icon = t.icon;
           return (
             <Link key={t.to} to={t.to} data-testid={t.testid || `nav-${t.label.toLowerCase()}`} aria-current={active ? "page" : undefined}
-              className={`flex-1 min-w-0 flex flex-col items-center gap-0.5 py-1.5 rounded-full transition-colors duration-200 ${active ? "bg-black/[0.07] text-[#1f8a44]" : "text-[#111111] hover:bg-black/[0.04]"}`}>
-              <span className="relative">
-                <Icon className="h-[25px] w-[25px]" strokeWidth={2.2} />
-                {t.to === "/" && unread > 0 && <span className="absolute -top-1.5 left-[15px] h-[18px] min-w-[18px] px-1 rounded-full bg-[#e5484d] text-white text-[11px] font-bold leading-none flex items-center justify-center ring-2 ring-white tnum" data-testid="nav-unread-badge">{unread > 99 ? "99+" : unread}</span>}
+              className={`flex-1 min-w-0 flex flex-col items-center gap-0.5 pb-1 transition-colors duration-200 ${active ? "text-[#1f3a2e]" : "text-[#56625a]"}`}>
+              <span className={`relative h-8 w-14 rounded-full flex items-center justify-center transition-colors duration-200 ${active ? "bg-[#dfe7da]" : ""}`}>
+                <Icon className="h-[23px] w-[23px]" strokeWidth={active ? 2.4 : 2} />
+                {t.to === "/" && unread > 0 && <span className="absolute -top-1 left-[30px] h-[18px] min-w-[18px] px-1 rounded-full bg-[#e5484d] text-white text-[11px] font-bold leading-none flex items-center justify-center ring-2 ring-[#f8f7f2] tnum" data-testid="nav-unread-badge">{unread > 99 ? "99+" : unread}</span>}
               </span>
-              {t.sub ? <span className="text-[10.5px] font-medium leading-[11px] text-center whitespace-nowrap">{t.label}<span className="block text-[9.5px]">{t.sub}</span></span>
-                : <span className="text-[12px] font-medium">{t.label}</span>}
+              {t.sub ? <span className={`text-[10.5px] leading-[11px] text-center whitespace-nowrap ${active ? "font-bold" : "font-medium"}`}>{t.label}<span className="block text-[9.5px]">{t.sub}</span></span>
+                : <span className={`text-[12px] ${active ? "font-bold" : "font-medium"}`}>{t.label}</span>}
             </Link>
           );
         })}
