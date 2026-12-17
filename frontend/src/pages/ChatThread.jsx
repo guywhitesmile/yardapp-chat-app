@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Plus, Camera, Mic, SendHorizontal, Trash2, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip, Search, X, Ban, Forward, Pencil, Lock } from "lucide-react";
@@ -332,7 +332,16 @@ export function ChatThreadInner() {
     return () => clearInterval(t);
   }, [id]); // eslint-disable-line
   useEffect(() => { if (!divider) { const d = (msgs.data || []).find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data]); // eslint-disable-line
-  useEffect(() => { if (atBottom) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length, kb?.height, !!reply, !!editing]); // eslint-disable-line
+  useEffect(() => { if (atBottom && !sel) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length, kb?.height, !!reply, !!editing]); // eslint-disable-line
+  // the message you held stays exactly where it was on screen while selection opens and the keyboard drops
+  const anchor = useRef(null);
+  const holdAnchor = () => {
+    const a = anchor.current, list = listRef.current, el = a && document.getElementById(`msg-${a.id}`);
+    if (!el || !list || Date.now() > a.until) return;
+    const d = el.getBoundingClientRect().top - list.getBoundingClientRect().top - a.top;
+    if (Math.abs(d) > 0.5) list.scrollTop += d;
+  };
+  useLayoutEffect(holdAnchor, [sel, kb?.height]); // eslint-disable-line
   useEffect(() => {
     // opening a chat clears its lock-screen notifications, like WhatsApp
     navigator.serviceWorker?.ready.then((r) => r.getNotifications()).then((ns) => ns.filter((n) => (n.data?.url || "") === `/chat/${id}`).forEach((n) => n.close())).catch(() => {});
@@ -455,7 +464,13 @@ export function ChatThreadInner() {
       if (a === "star") await api.post(`/messages/${m.id}/star`);
       if (a === "pin") { await api.post(`/messages/${m.id}/pin`); info.reload(); }
       if (a === "edit") { setEditing(m); setText(m.text); setReply(null); setTimeout(() => inputRef.current?.focus(), 50); return; }
-      if (a === "delete") { hideKeyboard(); setSel(new Set([m.id])); return; }
+      if (a === "delete") {
+        const el = document.getElementById(`msg-${m.id}`), list = listRef.current;
+        if (el && list) anchor.current = { id: m.id, top: el.getBoundingClientRect().top - list.getBoundingClientRect().top, until: Date.now() + 1200 };
+        hideKeyboard(); setSel(new Set([m.id]));
+        [60, 200, 400, 700, 1000].forEach((ms) => setTimeout(holdAnchor, ms));
+        return;
+      }
       if (["forward", "info"].includes(a)) { setSheet({ type: a, m }); return; }
       msgs.reload();
     } catch (e) { toast.error(errMsg(e)); }
@@ -468,7 +483,7 @@ export function ChatThreadInner() {
     <div className="wa-thread fixed inset-x-0 top-[var(--sat)] max-w-[760px] mx-auto h-[calc(100dvh-var(--sat))] flex flex-col overflow-hidden bg-[#f5f4ef]" data-testid="chat-thread"
       style={kb ? { top: kb.top, height: kb.height, borderTop: "var(--sat) solid #1f3a2e" } : undefined}>
       {sel ? (
-        <header className="shrink-0 z-30 bg-[#1f3a2e] text-white px-3 h-14 flex items-center justify-between" data-testid="select-bar">
+        <header className="shrink-0 z-30 bg-[#1f3a2e] text-white px-3 h-[60px] flex items-center justify-between" data-testid="select-bar">
           <button onClick={() => setSel(null)} className="h-11 px-2 text-[16px] font-semibold active:opacity-70" data-testid="select-cancel">Cancel</button>
           <span className="text-[17px] font-bold" data-testid="select-count">{sel.size} selected</span>
           <span className="w-[64px]" />
