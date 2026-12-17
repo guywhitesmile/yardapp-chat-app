@@ -69,7 +69,7 @@ function StructuredTable({ s }) {
     <div className="text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]" data-testid="msg-structured">
       <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}</p>
       {s.entries.map((e, i) => (
-        <div key={e.id} className={i ? "mt-2 pt-2 border-t border-[#e3e5e8]" : "mt-1"} data-testid={`msg-structured-row-${e.horse_id}`}>
+        <div key={e.id} className={i ? "mt-[13px] pt-[13px] border-t border-[#e3e5e8]" : "mt-1"} data-testid={`msg-structured-row-${e.horse_id}`}>
           <p className="font-bold">{e.horse_name}</p>
           <p className="text-[14px] leading-[19px] text-[#56625a]">{line(e)}</p>
           {e.values?.note && <p className="text-[14px] leading-[19px] text-[#18261e]">{e.values.note}</p>}
@@ -86,7 +86,7 @@ function StructuredTable({ s }) {
       {temp && <p />}
       {s.entries.map((e, i) => (
         <div key={e.id} className="contents" data-testid={`msg-structured-row-${e.horse_id}`}>
-          {i > 0 && <div className="col-span-full border-t border-[#e3e5e8]" />}
+          {i > 0 && <div className="col-span-full border-t border-[#e3e5e8] my-[5px]" />}
           <div className="min-w-0"><p className="font-bold">{e.horse_name}</p>{e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>
           {dates && <><p className="text-right tabular-nums">{dmy(e.values.start_date)}</p><p className="text-right tabular-nums font-bold text-[#b42318]">{dmy(e.values.last_date)}</p></>}
           {temp && <p className="text-right tabular-nums">{e.values.temperature_c}°</p>}
