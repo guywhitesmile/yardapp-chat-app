@@ -295,29 +295,41 @@ async def upload(file: UploadFile = File(...), channel_id: str = Form(""), scope
     return await save_upload(member, file, scope, channel_id or None)
 
 
-@router.post("/channels/{cid}/voice")
-async def voice(cid: str, file: UploadFile = File(...), client_id: str = Form(...), member: dict = Depends(active_member)):
-    await membership(member, cid)
-    att = await save_upload(member, file, "channel", cid)
+_bg_tasks: set = set()
+
+
+async def _transcribe_voice(mid: str, att_id: str):
     transcript, status = None, "failed"
     try:
         from emergentintegrations.llm.openai import OpenAISpeechToText
         stt = OpenAISpeechToText(api_key=__import__("ai").llm_key("openai"))
         import io
-        att_doc = await db.attachments.find_one({"id": att["id"]})
+        att_doc = await db.attachments.find_one({"id": att_id})
         f = io.BytesIO(await get_bytes(att_doc["path"]))
         f.name = att_doc["filename"] or "voice.webm"
-        if True:
-            r = await stt.transcribe(file=f, model="whisper-1", response_format="json", language="en",
-                                     prompt="Irish racing yard: horse names, trot, gallop, clipping, farrier, bute, temperatures.")
+        r = await stt.transcribe(file=f, model="whisper-1", response_format="json", language="en",
+                                 prompt="Irish racing yard: horse names, trot, gallop, clipping, farrier, bute, temperatures.")
         transcript, status = r.text, "done"
         await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": "transcription", "ok": True})
     except Exception as e:
         log.error("transcription failed: %s", e)
         await db.ai_usage.insert_one({"id": uid(), "at": now_iso(), "kind": "transcription", "ok": False, "error": str(e)[:200]})
-    msg = await post_message(member, cid, MsgIn(text="", client_id=client_id, attachment_ids=[att["id"]], kind="voice", analyse=False), transcript)
-    await db.messages.update_one({"id": msg["id"]}, {"$set": {"transcription_status": status, "original_transcript": transcript}})
-    return {**msg, "transcription_status": status, "transcript": transcript}
+    await db.messages.update_one({"id": mid, "transcript_edited": {"$ne": True}},
+                                 {"$set": {"transcription_status": status, "transcript": transcript, "original_transcript": transcript}})
+
+
+@router.post("/channels/{cid}/voice")
+async def voice(cid: str, file: UploadFile = File(...), client_id: str = Form(...), member: dict = Depends(active_member)):
+    await membership(member, cid)
+    att = await save_upload(member, file, "channel", cid)
+    # the voice note lands in the chat at once; the written transcript follows a few seconds later
+    msg = await post_message(member, cid, MsgIn(text="", client_id=client_id, attachment_ids=[att["id"]], kind="voice", analyse=False), None)
+    if not msg.get("transcription_status"):
+        await db.messages.update_one({"id": msg["id"]}, {"$set": {"transcription_status": "pending"}})
+        t = asyncio.create_task(_transcribe_voice(msg["id"], att["id"]))
+        _bg_tasks.add(t); t.add_done_callback(_bg_tasks.discard)
+        msg = {**msg, "transcription_status": "pending"}
+    return msg
 
 
 async def transcribe_bytes(raw: bytes, name: str, meta: dict | None = None) -> str:

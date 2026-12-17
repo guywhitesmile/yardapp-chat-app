@@ -12,7 +12,9 @@ import { MessageMenu, noteLongPressEnd } from "@/components/chat/MessageMenu";
 import { DeleteSheet, ForwardSheet, InfoSheet, ReactionsSheet, Sheet } from "@/components/chat/ChatSheets";
 import { haptic } from "@/lib/haptic";
 import { sent } from "@/lib/sounds";
-import { Album, Lightbox, PhotoSendPreview } from "@/components/chat/Media";
+import { Album, Lightbox, PhotoSendPreview, UploadRing, VideoAtt } from "@/components/chat/Media";
+import { useUploads, startUpload, retryUpload, dropUpload } from "@/lib/uploads";
+import { getMedia } from "@/lib/media";
 import { VoicePlayer, useHoldRecorder } from "@/components/chat/Voice";
 import { useMe, can } from "@/App";
 
@@ -29,17 +31,28 @@ const dayLabel = (iso) => {
 const ageMs = (m) => Date.now() - new Date(m.created_at).getTime();
 const isImg = (a) => a.mime.startsWith("image/");
 
-function FileAtt({ a }) {
-  const [url, setUrl] = useState(null);
-  useEffect(() => { if (a.mime.startsWith("video/")) openAttachment(a.id).then(setUrl).catch(() => {}); }, [a.id, a.mime]);
-  if (a.mime.startsWith("video/")) return url ? <video controls src={url} className="mt-1 rounded-[12px] max-h-72" /> : null;
-  return <button onClick={async () => window.open(await openAttachment(a.id), "_blank")} className="mt-1 flex items-center gap-2 rounded-lg bg-black/[0.05] px-3 py-2 text-[15px]" data-testid="msg-document"><FileText className="h-5 w-5 text-[#54656f]" />{a.filename}</button>;
+const fmtSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
+function FileAtt({ a, up, id }) {
+  if (a.mime.startsWith("video/")) return <div className="relative"><VideoAtt a={a} />{up && <span className="absolute inset-0 flex items-center justify-center"><UploadRing up={up} id={id} /></span>}</div>;
+  const open = () => {
+    if (up) return;
+    const w = window.open("about:blank", "_blank");  // opened inside the tap so the phone doesn't block it
+    openAttachment(a.id).then((u) => { if (w) w.location.href = u; else window.location.href = u; }).catch(() => w?.close());
+  };
+  const ext = (a.filename.split(".").pop() || "").toUpperCase().slice(0, 4);
+  return (
+    <button onClick={open} className="mt-1 w-[250px] max-w-full flex items-center gap-2.5 rounded-[10px] bg-black/[0.05] px-3 py-2.5 text-left" data-testid="msg-document">
+      {up ? <UploadRing up={up} id={id} size={36} /> : <FileText className="h-8 w-8 text-[#2f4a3c] shrink-0" strokeWidth={1.5} />}
+      <span className="min-w-0"><span className="block text-[15px] truncate">{a.filename}</span><span className="block text-[12px] text-[#667781]">{[ext, a.size && fmtSize(a.size)].filter(Boolean).join(" · ")}</span></span>
+    </button>
+  );
 }
 
 function Transcript({ m, mine, reload }) {
   const [edit, setEdit] = useState(false);
   const [t, setT] = useState(m.transcript || "");
   if (m.transcription_status === "failed" && !m.transcript) return <p className="text-xs text-[#991b1b] mt-1">Transcription unavailable — {mine ? "type the instruction instead" : "listen to audio"}.</p>;
+  if (m.transcription_status === "pending" && !m.transcript) return <p className="text-xs text-[#667781] mt-1" data-testid="transcript-pending">Writing out the voice note…</p>;
   if (!m.transcript && !edit) return null;
   return edit ? (
     <div className="mt-1 space-y-1">
@@ -141,9 +154,10 @@ function BubbleInner({ m, mine, first, group, reload, me, names, onPhoto, onQuot
         </button>
       )}
       {m.link_preview && !m.deleted && <LinkCard p={m.link_preview} />}
-      {images.length > 0 && <Album images={images} onOpen={(i) => onPhoto?.(images, i, m.text)} />}
-      {audio && <VoicePlayer a={audio} mine={mine} />}
-      {files.map((a) => <FileAtt key={a.id} a={a} />)}
+      {images.length > 0 && <div className="relative w-fit max-w-full"><Album images={images} onOpen={(i) => !m.upload && onPhoto?.(images, i, m.text)} />
+        {m.upload && <span className="absolute inset-0 top-1 flex items-center justify-center"><UploadRing up={m.upload} id={m.id} /></span>}</div>}
+      {audio && <div className="flex items-center gap-1">{m.upload && <UploadRing up={m.upload} id={m.id} size={34} />}<VoicePlayer a={audio} mine={mine} /></div>}
+      {files.map((a) => <FileAtt key={a.id} a={a} up={m.upload} id={m.id} />)}
       <div className={images.length ? "pt-1" : ""}><Body m={m} names={names} /></div>
       {m.kind === "voice" && !m.deleted && <Transcript m={m} mine={mine} reload={reload} />}
       {me.features?.tasks && m.acks?.length > 0 && <p className="text-[11px] text-[#2e8b57]">Acknowledged by {m.acks.map((a) => a.name.split(" ")[0]).join(", ")}</p>}
@@ -318,6 +332,7 @@ export function ChatThreadInner() {
   const [divider, setDivider] = useState(null);
   const fileRef = useRef(), camRef = useRef(), endRef = useRef(), listRef = useRef(), inputRef = useRef();
   const [pending, setPending] = useState(outbox.all().filter((o) => o.channel_id === id));
+  const uploads = useUploads(id);
   const isGroup = info.data?.type === "group";
   const kb = useKeyboardViewport();
   const members = (info.data?.members || []).filter((x) => x.user_id !== me.user_id && x.name);
@@ -332,7 +347,7 @@ export function ChatThreadInner() {
     return () => clearInterval(t);
   }, [id]); // eslint-disable-line
   useEffect(() => { if (!divider) { const d = (msgs.data || []).find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data]); // eslint-disable-line
-  useEffect(() => { if (atBottom && !sel) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length, kb?.height, !!reply, !!editing]); // eslint-disable-line
+  useEffect(() => { if (atBottom && !sel) endRef.current?.scrollIntoView({ block: "end" }); }, [msgs.data?.length, pending.length, uploads.length, kb?.height, !!reply, !!editing]); // eslint-disable-line
   // the message you held stays exactly where it was on screen while selection opens and the keyboard drops
   const anchor = useRef(null);
   const holdAnchor = () => {
@@ -358,7 +373,9 @@ export function ChatThreadInner() {
   const hideKeyboard = () => { const a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.blur(); };  // tap or drag down on the chat closes the keyboard, like WhatsApp
   const latest = msgs.data || [];
   const base = [...older.filter((o) => !latest.some((m) => m.id === o.id)), ...latest];
-  const all = [...base, ...pending.filter((p) => !base.some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true }))]
+  const all = [...base, ...pending.filter((p) => !base.some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true })),
+    ...uploads.filter((u) => !base.some((m) => m.client_id === u.client_id)).map((u) => ({ id: u.client_id, client_id: u.client_id, author_id: me.user_id, author_name: me.name, pending: true,
+      kind: u.kind, text: u.text, created_at: u.created_at, attachments: u.items, upload: { p: u.p, failed: u.failed } }))]
     .map((m) => ({ ...m, pinned: pinnedIds.has(m.id) }))
     .flatMap((m) => (gone[m.id] === "me" ? [] : gone[m.id] === "everyone" && !m.deleted ? [{ ...m, deleted: true, text: "", attachments: [], structured: null, reactions: {} }] : [m]));
   const toggleSel = (mid) => setSel((s) => { const n = new Set(s); if (n.has(mid)) n.delete(mid); else n.add(mid); return n; });
@@ -420,37 +437,36 @@ export function ChatThreadInner() {
       sync();
     }
   };
-  const uploadOne = async (file) => {
-    const fd = new FormData(); fd.append("file", file); fd.append("channel_id", id);
-    return (await api.post("/attachments", fd)).data;
-  };
-  const sendDocument = async (file) => {
-    setBusy(true);
-    try { const a = await uploadOne(file); await api.post(`/channels/${id}/messages`, { text: "", client_id: newId(), attachment_ids: [a.id], kind: "document", analyse: !a.duplicate }); msgs.reload(); }
-    catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
-  };
+  const sendDocument = (file) => startUpload({ channel_id: id, kind: "document", files: [file] });
   const pickFiles = (list) => {
     const fs = Array.from(list || []);
     if (!fs.length) return;
     const media = fs.filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/"));
     if (media.length) setPhotos((p) => [...p, ...media].slice(0, 10));
     fs.filter((f) => !media.includes(f)).forEach(sendDocument);
+    setAtBottom(true);
   };
-  const sendPhotos = async (caption) => {
-    setBusy(true);
-    try {
-      const ids = []; let dup = true;
-      for (const f of photos) { const a = await uploadOne(f); ids.push(a.id); dup = dup && a.duplicate; }
-      const kind = photos.every((f) => f.type.startsWith("video/")) ? "video" : "photo";
-      await api.post(`/channels/${id}/messages`, { text: caption, client_id: newId(), attachment_ids: ids, kind, analyse: !dup, reply_to: reply?.id });
-      setPhotos([]); setReply(null); setAtBottom(true); msgs.reload();
-    } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  const sendPhotos = (caption) => {
+    const vids = photos.filter((f) => f.type.startsWith("video/")), imgs = photos.filter((f) => !f.type.startsWith("video/"));
+    if (imgs.length) startUpload({ channel_id: id, kind: "photo", files: imgs, text: vids.length ? "" : caption, reply_to: reply?.id });
+    vids.forEach((v, i) => startUpload({ channel_id: id, kind: "video", files: [v], text: !imgs.length && i === 0 ? caption : "", reply_to: reply?.id }));
+    setPhotos([]); setReply(null); setAtBottom(true);
   };
-  const rec = useHoldRecorder(async (blob) => {
-    setBusy(true);
-    const fd = new FormData(); fd.append("file", new File([blob], "voice.webm", { type: blob.type.split(";")[0] })); fd.append("client_id", newId());
-    try { const r = await api.post(`/channels/${id}/voice`, fd); if (r.data.transcription_status === "failed") toast.warning("Transcription failed — voice note saved, please type the instruction"); setAtBottom(true); msgs.reload(); }
-    catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  useEffect(() => {
+    const done = (e) => { if (e.detail === id) msgs.reload(); };
+    const retry = (e) => retryUpload(e.detail);
+    window.addEventListener("ya:upload-done", done); window.addEventListener("ya:retry-upload", retry);
+    return () => { window.removeEventListener("ya:upload-done", done); window.removeEventListener("ya:retry-upload", retry); };
+  }, [id]); // eslint-disable-line
+  // a finished upload hands over to the real message only once it's in the list, so nothing blinks
+  useEffect(() => { uploads.filter((u) => u.server_id && base.some((m) => m.client_id === u.client_id)).forEach((u) => dropUpload(u.client_id)); }, [msgs.data, uploads]); // eslint-disable-line
+  // photos and voice notes from others are fetched before you reach them, so they're already there when you scroll
+  useEffect(() => {
+    (msgs.data || []).slice(-30).flatMap((m) => m.attachments || []).filter((a) => /^(image|audio)\//.test(a.mime)).forEach((a) => getMedia(a.id).catch(() => {}));
+  }, [msgs.data?.length]); // eslint-disable-line
+  const rec = useHoldRecorder((blob) => {
+    startUpload({ channel_id: id, kind: "voice", files: [new File([blob], "voice.webm", { type: blob.type.split(";")[0] })] });
+    setAtBottom(true);
   });
   const flag = (f) => api.post(`/channels/${id}/flags`, f).then(() => toast.success("Updated"));
   const canEdit = (m) => m.author_id === me.user_id && !m.deleted && !m.pending && (m.kind || "text") === "text" && !(m.attachments || []).length && ageMs(m) < 15 * 60e3;

@@ -12,8 +12,10 @@ function save() {
   html = html.replace(/src="blob:[^"]*"/g, 'src="data:,"').replace(/<script[\s\S]*?<\/script>/g, "");
   if (html.length > MAX || html.length < 200) return;
   try {
-    Object.keys(localStorage).filter((k) => k.startsWith("ya_snap:") && k !== "ya_snap:/" && k !== `ya_snap:${p}`).forEach((k) => localStorage.removeItem(k));
-    localStorage.setItem(`ya_snap:${p}`, JSON.stringify({ h: html, y: window.scrollY }));
+    const order = [p, ...JSON.parse(localStorage.getItem("ya_snap_order") || "[]").filter((x) => x !== p && x !== "/")];
+    order.slice(7).forEach((x) => localStorage.removeItem(`ya_snap:${x}`));  // the last few screens you used, plus Chats, are kept
+    localStorage.setItem("ya_snap_order", JSON.stringify(order.slice(0, 7)));
+    localStorage.setItem(`ya_snap:${p}`, JSON.stringify({ h: html, y: window.scrollY, c: document.documentElement.style.getPropertyValue("--ya-status"), b: document.body.style.background }));
   } catch { /* storage full: next open uses the plain skeleton */ }
 }
 

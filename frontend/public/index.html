@@ -1,16 +1,27 @@
 <!doctype html>
 <html lang="en">
     <head>
-        <style>html,body{margin:0}</style>
+        <style>html,body{margin:0}html{background:#f8f7f2}</style>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-        <meta name="theme-color" content="#ffffff" />
+        <meta name="theme-color" content="#1f3a2e" />
         <meta name="description" content="YardApp — Henry de Bromhead Racing operations" />
         <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
         <link rel="apple-touch-icon" sizes="180x180" href="%PUBLIC_URL%/apple-touch-icon.png" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-title" content="HdeB Racing" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1320x2868.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1206x2622.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1290x2796.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1179x2556.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1284x2778.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1170x2532.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1125x2436.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1242x2688.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2)" href="/splash/828x1792.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)" href="/splash/750x1334.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1242x2208.png" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
         <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -36,9 +47,10 @@
         <noscript>You need to enable JavaScript to run this app.</noscript>
         <div id="root" style="padding-top:calc(env(safe-area-inset-top) + 12px)"><div id="ya-boot" style="font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,sans-serif;background:#fff;min-height:100vh;max-width:560px;margin:0 auto;line-height:1.5"></div><script>
 (function(){var b=document.getElementById("ya-boot"),p=location.pathname;
-try{var s=localStorage.getItem("ya_me")&&JSON.parse(localStorage.getItem("ya_snap:"+p)||"null");if(s&&s.h){b.insertAdjacentHTML("beforebegin",s.h);b.parentNode.removeChild(b);
+try{var s=localStorage.getItem("ya_me")&&JSON.parse(localStorage.getItem("ya_snap:"+p)||"null");if(s&&s.h){if(s.c)document.documentElement.style.setProperty("--ya-status",s.c);if(s.b)document.body.style.background=s.b;b.insertAdjacentHTML("beforebegin",s.h);b.parentNode.removeChild(b);
 var r=document.getElementById("root"),ts=r.querySelectorAll("[data-snap-top]");for(var i=0;i<ts.length;i++){ts[i].scrollTop=+ts[i].getAttribute("data-snap-top");}if(s.y)window.scrollTo(0,s.y);return;}}catch(_){}
-if(p.indexOf("/chat/")===0){b.style.background="#f5f4ef";return;}if(p!=="/")return;
+if(p==="/"||p.indexOf("/chat/")===0||p.indexOf("/horses")===0){document.documentElement.style.setProperty("--ya-status","#1f3a2e");}
+if(p.indexOf("/chat/")===0){b.style.background="#f5f4ef";return;}if(p!=="/"){b.style.background="#f8f7f2";return;}
 var e=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});};
 var t=function(iso){if(!iso)return"";var d=new Date(iso),o={timeZone:"Europe/Dublin"};var a=d.toLocaleDateString("en-IE",o),n=new Date();if(a===n.toLocaleDateString("en-IE",o))return d.toLocaleTimeString("en-IE",{timeZone:"Europe/Dublin",hour:"2-digit",minute:"2-digit"});if(a===new Date(n-864e5).toLocaleDateString("en-IE",o))return"Yesterday";return d.toLocaleDateString("en-IE",{timeZone:"Europe/Dublin",day:"2-digit",month:"2-digit"});};
 var sv=function(d){return'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';};

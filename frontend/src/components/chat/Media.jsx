@@ -1,20 +1,52 @@
 import { useEffect, useRef, useState } from "react";
-import { X, ChevronLeft, ChevronRight, Download, SendHorizontal, Plus } from "lucide-react";
-import { openAttachment } from "@/lib/api";
+import { X, ChevronLeft, ChevronRight, Download, SendHorizontal, Plus, RotateCw, Play } from "lucide-react";
+import { getMedia, peekMedia } from "@/lib/media";
 
 export function useAttUrl(id) {
-  const [url, setUrl] = useState(null);
-  useEffect(() => { let live = true; openAttachment(id).then((u) => live && setUrl(u)).catch(() => {}); return () => { live = false; }; }, [id]);
+  const [url, setUrl] = useState(() => peekMedia(id));
+  useEffect(() => {
+    let live = true;
+    const hit = peekMedia(id);
+    if (hit) setUrl(hit); else getMedia(id).then((u) => live && setUrl(u)).catch(() => {});
+    return () => { live = false; };
+  }, [id]);
   return url;
+}
+
+// WhatsApp-style ring that fills to 100% while a photo, video, file or voice note goes up
+export function UploadRing({ up, id, size = 52 }) {
+  const r = size / 2 - 4, c = 2 * Math.PI * r, p = Math.max(0.04, up.p || 0);
+  const retry = (e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent("ya:retry-upload", { detail: id })); };
+  return (
+    <span role="button" tabIndex={0} onClick={up.failed ? retry : (e) => e.stopPropagation()} className="relative shrink-0 rounded-full bg-black/45 flex items-center justify-center cursor-pointer" style={{ height: size, width: size }}
+      aria-label={up.failed ? "Tap to retry sending" : `Sending ${Math.round(p * 100)}%`} data-testid={up.failed ? "upload-retry" : "upload-progress"} data-progress={Math.round(p * 100)}>
+      {up.failed ? <RotateCw className="h-1/2 w-1/2 text-white" /> : (
+        <svg width={size} height={size} className="-rotate-90">
+          <circle cx={size / 2} cy={size / 2} r={r} stroke="rgba(255,255,255,0.3)" strokeWidth="3" fill="none" />
+          <circle cx={size / 2} cy={size / 2} r={r} stroke="#fff" strokeWidth="3" fill="none" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - p)} style={{ transition: "stroke-dashoffset 0.25s linear" }} />
+        </svg>
+      )}
+    </span>
+  );
 }
 
 function Thumb({ a, onOpen, extra, cls }) {
   const url = useAttUrl(a.id);
   return (
     <button onClick={onOpen} className={`relative overflow-hidden bg-black/5 ${cls}`} data-testid="msg-image">
-      {url && <img src={url} alt={a.filename} className="h-full w-full object-cover" />}
+      {url && <img src={url} alt={a.filename} decoding="async" className="h-full w-full object-cover" />}
       {extra > 0 && <span className="absolute inset-0 bg-black/45 text-white text-[26px] font-semibold flex items-center justify-center">+{extra}</span>}
     </button>
+  );
+}
+
+export function VideoAtt({ a }) {
+  const url = useAttUrl(a.id);
+  return (
+    <div className="relative mt-1 w-[260px] max-w-full h-[200px] rounded-[12px] overflow-hidden bg-black/80" data-testid="msg-video">
+      {url ? <video controls playsInline preload="metadata" src={url} className="h-full w-full object-cover" />
+        : <span className="absolute inset-0 flex items-center justify-center"><Play className="h-10 w-10 text-white/80 fill-current" /></span>}
+    </div>
   );
 }
 
