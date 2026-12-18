@@ -132,6 +132,16 @@ function Signed() {
     return () => { stopSnap(); clearTimeout(timer); clearInterval(poll); document.removeEventListener("visibilitychange", syncChats); };
   }, [clerk]);
   useReliableSending(me);
+  // waiting for approval: keep checking, so the moment an administrator sets a role the app opens by itself
+  useEffect(() => {
+    if (me?.role !== "pending") return undefined;
+    const check = () => api.get("/me").then((r) => {
+      if (r.data.role !== "pending") { try { localStorage.setItem("ya_me", JSON.stringify(r.data)); } catch { /* full */ } setMe(r.data); }
+    }).catch(() => {});
+    const t = setInterval(check, 4000);
+    document.addEventListener("visibilitychange", check);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", check); };
+  }, [me?.role]);
   useEffect(() => {
     const nid = new URLSearchParams(loc.search).get("nid");
     if (nid && me) api.post(`/notifications/${nid}/opened`).catch(() => {});
