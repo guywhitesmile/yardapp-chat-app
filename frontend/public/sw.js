@@ -1,4 +1,5 @@
-const CACHE = "yardapp-shell-v18";
+const CACHE = "yardapp-shell-v19";
+const FONTS = "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap";
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/apple-touch-icon.png", "/img/hdeb-logo.png",
   "/img/work.jpg", "/img/racing.jpg", "/img/clipping.jpg", "/img/chiro.jpg", "/img/gallops.jpg", "/img/travel.jpg"];
 
@@ -29,9 +30,23 @@ const refreshShell = () => shellBusy || (shellBusy = (async () => {
     const html = await res.clone().text();
     const c = await caches.open(CACHE);
     const assets = [...new Set(html.match(/\/static\/[^"'\s>]+/g) || [])];
-    const missing = (await Promise.all(assets.map(async (a) => ((await c.match(a)) ? null : a)))).filter(Boolean);
+    // every page's code too (from the build's file list), so any screen opens offline and nothing downloads on first use
+    try {
+      const man = await (await fetch("/asset-manifest.json", { cache: "no-store" })).json();
+      Object.values(man.files || {}).forEach((f) => { if (/^\/static\/.+\.(js|css)$/.test(f)) assets.push(f); });
+    } catch (_) { /* development server: no file list */ }
+    const missing = (await Promise.all([...new Set(assets)].map(async (a) => ((await c.match(a)) ? null : a)))).filter(Boolean);
     await c.addAll(missing);
     await c.put("/", res);
+    // the font is on the phone too, so the first screen is drawn in its final type with no swap
+    if (!(await c.match(FONTS))) {
+      const css = await fetch(FONTS);
+      if (css.ok) {
+        const files = [...new Set((await css.clone().text()).match(/https:\/\/fonts\.gstatic\.com\/[^)\s]+/g) || [])];
+        await Promise.all(files.map((f) => fetch(f, { mode: "cors" }).then((r) => (r.ok ? c.put(f, r) : null)).catch(() => null)));
+        await c.put(FONTS, css);
+      }
+    }
   } catch (_) { /* offline: keep the current version */ } finally { shellBusy = null; }
 })());
 self.addEventListener("fetch", (e) => {

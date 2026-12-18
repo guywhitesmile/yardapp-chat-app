@@ -404,8 +404,24 @@ export function ChatThreadInner() {
     const t = setInterval(() => { msgs.reload(); sync(); }, 5000);
     return () => { clearInterval(t); window.removeEventListener("ya:outbox", sync); window.removeEventListener("ya:sent", got); };
   }, [id]); // eslint-disable-line
-  useEffect(() => { if (!divider) { const d = (msgs.data || []).find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data]); // eslint-disable-line
+  const dividerChecked = useRef(false);
+  // the "unread messages" line is only worked out when you open the chat, never for messages arriving while you're in it
+  useEffect(() => { if (!dividerChecked.current && msgs.data && !msgs.loading) { dividerChecked.current = true; const d = msgs.data.find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data, msgs.loading]); // eslint-disable-line
   useLayoutEffect(() => { const l = listRef.current; if (atBottom && !sel && l) l.scrollTop = l.scrollHeight; }, [msgs.data?.length, pending.length, uploads.length, kb?.height, !!reply, !!editing, st.open]); // eslint-disable-line
+  // at the bottom, stay at the bottom: anything that grows after a message lands (photos loading, a line appearing) keeps the newest message in full view
+  const stick = useRef(true);
+  stick.current = atBottom && !sel;
+  useEffect(() => {
+    const l = listRef.current;
+    if (!l) return undefined;
+    const pin = () => { if (stick.current) l.scrollTop = l.scrollHeight; };
+    const mo = new MutationObserver(pin);
+    mo.observe(l, { childList: true, subtree: true });
+    const ro = new ResizeObserver(pin);
+    ro.observe(l);
+    l.addEventListener("load", pin, true);
+    return () => { mo.disconnect(); ro.disconnect(); l.removeEventListener("load", pin, true); };
+  }, [!!msgs.data]); // eslint-disable-line
   // the message you held stays exactly where it was on screen while selection opens and the keyboard drops
   const anchor = useRef(null);
   const holdAnchor = () => {

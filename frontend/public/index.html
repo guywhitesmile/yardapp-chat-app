@@ -40,15 +40,22 @@
         -->
         <title>HdeB Racing</title>
         <script>window.addEventListener("error",function(e){if(e.error instanceof DOMException&&e.error.name==="DataCloneError"&&e.message&&e.message.includes("PerformanceServerTiming")){e.stopImmediatePropagation();e.preventDefault()}},true);</script>
-        <script defer src="https://assets.emergent.sh/scripts/emergent-main.js"></script>
+        <script async src="https://assets.emergent.sh/scripts/emergent-main.js"></script>
     </head>
     <body>
         <div id="ya-top-edge" aria-hidden="true" style="position:fixed;top:0;left:0;right:0;height:calc(env(safe-area-inset-top) + 12px);background-color:var(--ya-status,#fff);z-index:45;pointer-events:none"></div>
         <noscript>You need to enable JavaScript to run this app.</noscript>
         <div id="root" style="padding-top:calc(env(safe-area-inset-top) + 12px)"><div id="ya-boot" style="font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,sans-serif;background:#fff;min-height:100vh;max-width:560px;margin:0 auto;line-height:1.5"></div><script>
-(function(){var b=document.getElementById("ya-boot"),p=location.pathname;
-try{var s=localStorage.getItem("ya_me")&&JSON.parse(localStorage.getItem("ya_snap:"+p)||"null");if(s&&s.h){if(s.c)document.documentElement.style.setProperty("--ya-status",s.c);if(s.b)document.body.style.background=s.b;b.insertAdjacentHTML("beforebegin",s.h);b.parentNode.removeChild(b);
-var r=document.getElementById("root"),ts=r.querySelectorAll("[data-snap-top]");for(var i=0;i<ts.length;i++){ts[i].scrollTop=+ts[i].getAttribute("data-snap-top");}if(s.y)window.scrollTo(0,s.y);return;}}catch(_){}
+(function(){var b=document.getElementById("ya-boot"),p=location.pathname,ok=false;
+try{var who=JSON.parse(localStorage.getItem("ya_me")||"null"),ck=/(?:^|; )__client_uat[^=]*=([^;]*)/.exec(document.cookie);
+ok=!!(who&&who.user_id&&(localStorage.getItem("ya_auto")==="1"||(ck&&ck[1]&&ck[1]!=="0")));/* only a recognised, still signed-in user ever sees saved content */
+if(ok){var L=JSON.parse(localStorage.getItem("ya_last")||"null");if(p==="/"&&!location.search&&L&&L.u===who.user_id&&L.p&&L.p!=="/"&&Date.now()-L.at<864e5){history.replaceState(null,"",L.p);p=location.pathname;}
+var s=JSON.parse(localStorage.getItem("ya_snap:"+p)||"null");if(s&&s.h&&s.u===who.user_id){if(s.c)document.documentElement.style.setProperty("--ya-status",s.c);if(s.b)document.body.style.background=s.b;
+var o=document.createElement("div");o.id="ya-snap";o.setAttribute("aria-hidden","true");o.setAttribute("data-path",p);o.setAttribute("data-y",String(s.y||0));
+o.style.cssText="position:fixed;inset:0;z-index:60;overflow:hidden;background:"+(s.b||"#f8f7f2")+";padding-top:calc(env(safe-area-inset-top) + 12px)";o.innerHTML=s.h;document.body.appendChild(o);
+for(var k=0;k<o.children.length;k++){if(s.y&&getComputedStyle(o.children[k]).position!=="fixed")o.children[k].style.marginTop="-"+s.y+"px";}
+var ts=o.querySelectorAll("[data-snap-top]");for(var i=0;i<ts.length;i++){ts[i].scrollTop=+ts[i].getAttribute("data-snap-top");}
+setTimeout(function(){var x=document.getElementById("ya-snap");if(x&&x.parentNode)x.parentNode.removeChild(x);},8000);}}}catch(_){}
 if(p==="/"||p.indexOf("/chat/")===0||p.indexOf("/horses")===0){document.documentElement.style.setProperty("--ya-status","#1f3a2e");}
 if(p.indexOf("/chat/")===0){b.style.background="#f5f4ef";return;}if(p!=="/"){b.style.background="#f8f7f2";return;}b.style.background="#f8f7f2";
 var e=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});};
@@ -64,7 +71,7 @@ var h='<div style="background:#1f3a2e;color:#fff;padding:12px 16px 16px"><div st
 +'<div style="margin-top:14px;display:flex;gap:10px"><div style="flex:1;height:48px;border-radius:12px;background:#fff;padding-left:40px;display:flex;align-items:center;font-size:16px;color:#6f7a72">Search chats</div><span style="height:48px;width:'+(innerWidth<=360?112:140)+'px;border-radius:12px;border:1px solid rgba(255,255,255,.8);font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center">Ask YardApp</span></div></div>'
 +'<div style="display:flex;gap:4px;padding:12px 12px 8px;border-bottom:1px solid #e7e8e1">'+["All","Unread","Favorites","Groups"].map(function(l,i){return'<span style="height:40px;padding:0 12px;border-radius:10px;font-size:14.5px;font-weight:600;display:flex;align-items:center;'+(i?"color:#56625a":"background:#e4eae0;color:#1f3a2e")+'">'+l+'</span>';}).join("")+'</div>'
 +'<div style="display:flex;align-items:center;gap:24px;padding:16px 28px;border-bottom:1px solid #eeeff1;font-size:17px;font-weight:600;color:#6b7280"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4b5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></svg>Archived</div>';
-try{var c=JSON.parse(localStorage.getItem("ya_cache:/channels")||"null");(c&&c.data||[]).filter(function(x){return!x.archived;}).forEach(function(x){var m=x.last_message,pre=m?((m.author&&x.type==="group"&&x.name==="Work"?m.author.split(" ")[0]+": ":"")+m.text):"<i>No messages yet</i>";
+try{var c=ok&&JSON.parse(localStorage.getItem("ya_cache:/channels")||"null");(c&&c.data||[]).filter(function(x){return!x.archived;}).forEach(function(x){var m=x.last_message,pre=m?((m.author&&x.type==="group"&&x.name==="Work"?m.author.split(" ")[0]+": ":"")+m.text):"<i>No messages yet</i>";
 h+='<div style="display:flex;align-items:center;gap:12px;padding-left:16px;padding-right:0">'+(x.photo?'<img src="'+e(x.photo)+'" alt="" style="height:52px;width:52px;border-radius:50%;object-fit:cover;flex-shrink:0">':'<span style="height:52px;width:52px;border-radius:50%;background:#f1f3f4;flex-shrink:0"></span>')
 +'<div style="flex:1;min-width:0;padding:12px 16px 12px 0;border-bottom:1px solid #eeeff1"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+e(x.name)+'</b><span style="font-size:13px;'+(x.unread>0?"color:#e5484d;font-weight:600":"color:#6b7280")+'">'+e(t(m&&m.created_at))+'</span></div><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-top:2px"><p style="margin:0;font-size:15px;color:#4b5563;line-height:1.375;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">'+(m?e(pre):pre)+'</p>'+(x.unread>0?'<span style="margin-top:2px;height:22px;min-width:22px;padding:0 6px;box-sizing:border-box;border-radius:999px;background:#e5484d;color:#fff;font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">'+(x.unread>99?"99+":x.unread)+'</span>':'')+'</div></div></div>';});}catch(_){}
 b.innerHTML=h+nav;})();

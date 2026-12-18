@@ -102,7 +102,7 @@ export const Badge = ({ status, children, tone, testid }) => (
 );
 
 export const Spinner = ({ label = "Loading" }) => (
-  <div className="flex items-center gap-2 text-sm text-[#6b7280] p-6" role="status"><Loader2 className="h-4 w-4 animate-spin" />{label}…</div>
+  <div className="flex items-center gap-2 text-sm text-[#6b7280] p-6" role="status" data-ya-loading=""><Loader2 className="h-4 w-4 animate-spin" />{label}…</div>
 );
 
 export const Empty = ({ children }) => <div className="text-sm text-[#6b7280] p-6 text-center">{children}</div>;

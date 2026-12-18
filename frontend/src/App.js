@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
@@ -29,28 +29,21 @@ import { PhoneSignIn } from "@/components/PhoneSignIn";
 import { toast } from "sonner";
 import Chats from "@/pages/Chats";
 import ChatThread from "@/pages/ChatThread";
-import { startSnapshots } from "@/lib/snapshot";
+import { startSnapshots, setSnapOwner, revealWhenReady } from "@/lib/snapshot";
 import { useRouteTheme } from "@/lib/theme";
-import Tasks from "@/pages/Tasks";
-import Dailies from "@/pages/Dailies";
-import HorseDailiesDemo from "@/pages/HorseDailiesDemo";
-import DailyCategory from "@/pages/DailyCategory";
-import AccountsDaily from "@/pages/AccountsDaily";
-import ChargeDetail from "@/pages/ChargeDetail";
-import AttentionPage from "@/pages/AttentionPage";
-import Horses from "@/pages/Horses";
-import HorseDetail from "@/pages/HorseDetail";
-import You from "@/pages/You";
-import Treatments from "@/pages/Treatments";
-import Services from "@/pages/Services";
-import Racing from "@/pages/Racing";
-import Travel from "@/pages/Travel";
-import Incidents from "@/pages/Incidents";
-import Accounts from "@/pages/Accounts";
-import Invoices from "@/pages/Invoices";
-import Admin from "@/pages/Admin";
-import Imports from "@/pages/Imports";
-import Replay from "@/pages/Replay";
+// Chats and chat threads are in the first download; everything else loads on first use (and quietly in the background
+// right after opening), so the app starts executing far less code
+const PAGES = {
+  Tasks: () => import("@/pages/Tasks"), Dailies: () => import("@/pages/Dailies"), HorseDailiesDemo: () => import("@/pages/HorseDailiesDemo"),
+  DailyCategory: () => import("@/pages/DailyCategory"), AccountsDaily: () => import("@/pages/AccountsDaily"), ChargeDetail: () => import("@/pages/ChargeDetail"),
+  AttentionPage: () => import("@/pages/AttentionPage"), Horses: () => import("@/pages/Horses"), HorseDetail: () => import("@/pages/HorseDetail"),
+  You: () => import("@/pages/You"), Treatments: () => import("@/pages/Treatments"), Services: () => import("@/pages/Services"), Racing: () => import("@/pages/Racing"),
+  Travel: () => import("@/pages/Travel"), Incidents: () => import("@/pages/Incidents"), Accounts: () => import("@/pages/Accounts"), Invoices: () => import("@/pages/Invoices"),
+  Admin: () => import("@/pages/Admin"), Imports: () => import("@/pages/Imports"), Replay: () => import("@/pages/Replay"),
+};
+const [Tasks, Dailies, HorseDailiesDemo, DailyCategory, AccountsDaily, ChargeDetail, AttentionPage, Horses, HorseDetail, You, Treatments, Services, Racing, Travel,
+  Incidents, Accounts, Invoices, Admin, Imports, Replay] = Object.values(PAGES).map((f) => lazy(f));
+const preloadPages = () => Object.values(PAGES).forEach((f) => f().catch(() => {}));
 
 const MeCtx = createContext(null);
 export const useMe = () => useContext(MeCtx);
@@ -115,11 +108,24 @@ function Signed() {
     // requests wait for sign-in to finish loading instead of failing, so the saved screen can show immediately
     setTokenGetter(async (opts) => { for (let i = 0; i < 200 && !clerk.loaded; i++) await new Promise((r) => setTimeout(r, 50)); return clerk.session ? clerk.session.getToken(opts) : null; });
     let timer;
-    const loadMe = () => api.get("/me").then((r) => { setMe(r.data); setErr(null); try { localStorage.setItem("ya_me", JSON.stringify(r.data)); } catch { /* full */ } }).catch((e) => {
+    const loadMe = () => api.get("/me").then((r) => {
+      let prev = null;
+      try { prev = JSON.parse(localStorage.getItem("ya_me") || "null")?.user_id; } catch { /* none */ }
+      if (prev && prev !== r.data.user_id) {
+        // a different person on this phone: nothing saved for the previous one may ever be shown
+        Object.keys(localStorage).filter((k) => /^ya_(snap|cache|last|me)/.test(k)).forEach((k) => localStorage.removeItem(k));
+        localStorage.setItem("ya_me", JSON.stringify(r.data));
+        window.location.replace("/");
+        return;
+      }
+      setSnapOwner(r.data.user_id);
+      setMe(r.data); setErr(null); try { localStorage.setItem("ya_me", JSON.stringify(r.data)); } catch { /* full */ }
+    }).catch((e) => {
       if (!e.response || e.response.status >= 500) timer = setTimeout(loadMe, 4000);
       setErr(e?.response?.data?.detail || "Can't reach YardApp — retrying. You're still signed in.");
     });
     loadMe();
+    setSnapOwner(me?.user_id);
     // keep the saved Chats list fresh on every page, so the next open already shows the latest messages
     const syncChats = () => {
       if (document.visibilityState === "visible") api.get("/channels").then((r) => writeCache("/channels", r.data)).catch(() => {});
@@ -154,6 +160,7 @@ function Signed() {
       <div className="min-h-[calc(100dvh-var(--sat))] bg-white">
         {viewingReplay() && <ReplayBanner />}
         {!viewingReplay() && <InAppBanner me={me} />}
+        <Suspense fallback={<Spinner />}>
         <Routes>
           <Route path="/" element={<Chats />} />
           <Route path="/chat/:id" element={<ChatThread />} />
@@ -179,6 +186,7 @@ function Signed() {
           <Route path="/replay" element={<Replay />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
         {!loc.pathname.startsWith("/chat/") && <BottomNav features={me.features} />}
       </div>
     </MeCtx.Provider>
@@ -194,11 +202,14 @@ function Gate() {
 function App() {
   const [auto, setAuto] = useState(() => { const v = localStorage.getItem("ya_auto"); return v === null ? null : v === "1"; });
   useEffect(() => {
+    revealWhenReady();  // the saved screen stays on top until the live one underneath has drawn its content
+    const idle = setTimeout(preloadPages, 2500);
     if ("serviceWorker" in navigator) {
       // a new version installs quietly and shows the next time the app opens (no visible reload)
       navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});
     }
     api.get("/preview-login").then((r) => { setAuto(!!r.data.enabled); localStorage.setItem("ya_auto", r.data.enabled ? "1" : "0"); }).catch(() => setAuto((a) => a ?? false));
+    return () => clearTimeout(idle);
   }, []);
   if (auto === null) return <div className="min-h-screen grid place-items-center"><Spinner /></div>;
   return (
