@@ -202,7 +202,7 @@ async def messages(cid: str, before: str = "", limit: int = 60, member: dict = D
     return rows
 
 
-async def post_message(member, cid, body: MsgIn, transcript: str | None = None):
+async def post_message(member, cid, body: MsgIn, transcript: str | None = None, extra: dict | None = None):
     await membership(member, cid)
     ex = await db.messages.find_one({"client_id": body.client_id, "author_id": member["user_id"]}, {"_id": 0})
     if ex:
@@ -214,7 +214,8 @@ async def post_message(member, cid, body: MsgIn, transcript: str | None = None):
     body.attachment_ids = [a for a in dict.fromkeys(body.attachment_ids or []) if a in allowed]  # keeps the order the user picked
     msg = {"id": uid(), "channel_id": cid, "author_id": member["user_id"], "text": body.text, "kind": body.kind, "client_id": body.client_id,
            "reply_to": body.reply_to, "attachment_ids": body.attachment_ids, "mentions": mentions, "reactions": {}, "acks": [],
-           "transcript": transcript, "transcript_edited": False, "created_at": now_iso(), "server_received_at": now_iso(), "yard_id": "knockeen"}
+           "transcript": transcript, "transcript_edited": False, "created_at": now_iso(), "server_received_at": now_iso(), "yard_id": "knockeen",
+           "push_pending": True, **(extra or {})}
     # reporting authority at posting time, kept apart from the message so it is never sent to readers
     await db.message_identity.update_one({"message_id": msg["id"]}, {"$setOnInsert": {"message_id": msg["id"], "at": msg["created_at"],
                                          "snapshot": {k: v for k, v in member.items() if k != "_id"}}}, upsert=True)

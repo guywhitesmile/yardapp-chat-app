@@ -13,7 +13,7 @@ import os
 
 from core import db, client, log
 from clerk_auth import clerk_router
-import notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext
+import notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
@@ -38,6 +38,8 @@ INDEXES = {
     "replay_items": [U("key"), I("status", "occurred_at"), I("local_date", "group"), I("run_id", "status")], "replay_files": [U("hash")],
     "replay_runs": [I("status")], "processing_recovery_runs": [I("started_at")], "write_journal": [I("status", "at"), I("collection", "record_id")],
     "plans": [U("id")], "observations": [U("id")], "ai_cache": [U("key")],
+    "structured_entries": [U("id"), I("message_id")], "system_events": [I("at"), I("type", "at")], "reliability_alerts": [U("key")],
+    "client_reports": [U("device_id")],
 }
 DEC = {"bsonType": ["string", "null"], "pattern": r"^-?\d+(\.\d{1,2})?$"}
 VALIDATORS = {
@@ -114,7 +116,7 @@ async def health():
 
 
 app.include_router(clerk_router)
-for m in (notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext):
+for m in (notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability):
     app.include_router(m.router)
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
@@ -143,6 +145,10 @@ async def startup():
     for env in (ENVS if env_switch_allowed() else ["main"]):
         app.state.bg.append(asyncio.create_task(per_env(env)))
     app.state.index_task = app.state.bg[0]
+    CURRENT_ENV.set("main")
+    with suppress(Exception):
+        await reliability.record_boot()
+    app.state.bg.append(asyncio.create_task(reliability.monitor_loop(app.state.stop)))
     app.state.worker = asyncio.create_task(notify.run_worker())
     await notify.schedule_job("materialize", time.strftime("%Y-%m-%dT%H:00:00+00:00", time.gmtime()), {}, f"mat:boot:{time.strftime('%Y%m%d%H', time.gmtime())}")
     with suppress(Exception):

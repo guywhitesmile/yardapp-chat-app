@@ -1,16 +1,30 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, errMsg, newId } from "@/lib/api";
+import { api, errMsg, newId, retryable } from "@/lib/api";
 import { rememberMedia, shrinkImage, peekMedia, showLocal } from "@/lib/media";
 import { sent } from "@/lib/sounds";
 
 // Photos, videos, files and voice notes appear in the chat the instant you send them and fill a ring while they go up.
-// Uploads live outside the screen, so leaving the chat doesn't stop them.
+// Each one is also kept on the phone (IndexedDB) until the server has it, so closing the app or losing signal never loses it.
 let jobs = [];
 const subs = new Set();
 const emit = () => subs.forEach((f) => f(jobs));
 const patch = (cid, p) => { jobs = jobs.map((j) => (j.client_id === cid ? { ...j, ...p } : j)); emit(); };
-export const dropUpload = (cid) => { jobs = jobs.filter((j) => j.client_id !== cid); emit(); };
+
+const idb = () => new Promise((res, rej) => {
+  const r = indexedDB.open("ya_uploads", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("jobs", { keyPath: "client_id" });
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+const store = async (mode, fn) => {
+  const d = await idb();
+  return new Promise((res, rej) => { const t = d.transaction("jobs", mode); const q = fn(t.objectStore("jobs")); t.oncomplete = () => res(q?.result); t.onerror = () => rej(t.error); });
+};
+const keep = (j) => store("readwrite", (s) => s.put({ client_id: j.client_id, channel_id: j.channel_id, user_id: j.user_id, kind: j.kind, files: j.files, text: j.text,
+  reply_to: j.reply_to, items: j.items, created_at: j.created_at, atts: j.atts || [], analyse: j.analyse })).catch(() => {});
+const forget = (cid) => store("readwrite", (s) => s.delete(cid)).catch(() => {});
+export const dropUpload = (cid) => { jobs = jobs.filter((j) => j.client_id !== cid); forget(cid); emit(); };
+export const unsentUploads = () => jobs.filter((j) => !j.server_id);
 
 export function useUploads(channelId) {
   const [list, setList] = useState(jobs);
@@ -18,46 +32,76 @@ export function useUploads(channelId) {
   return list.filter((j) => j.channel_id === channelId);
 }
 
+const timers = {};
 async function run(job) {
-  patch(job.client_id, { failed: false, p: 0.03 });
+  if (job.running) return;
+  clearTimeout(timers[job.client_id]);
+  patch(job.client_id, { failed: false, running: true, p: Math.max(0.03, job.p || 0) });
   try {
     const files = await Promise.all(job.files.map((f) => shrinkImage(f)));
-    const total = files.reduce((a, f) => a + f.size, 0) || 1, done = files.map(() => 0);
+    const total = files.reduce((a, f) => a + f.size, 0) || 1, done = files.map((_, i) => (job.atts?.[i] ? files[i].size : 0));
     const prog = (i) => (e) => { done[i] = e.loaded; patch(job.client_id, { p: Math.min(0.96, 0.03 + (done.reduce((a, b) => a + b, 0) / total) * 0.93) }); };
     let r;
     if (job.kind === "voice") {
       const fd = new FormData(); fd.append("file", files[0]); fd.append("client_id", job.client_id);
-      r = await api.post(`/channels/${job.channel_id}/voice`, fd, { timeout: 0, onUploadProgress: prog(0) });
+      r = await api.post(`/channels/${job.channel_id}/voice`, fd, { timeout: 0, onUploadProgress: prog(0) });  // the server keeps one voice note per client_id
       const aid = (r.data.attachment_ids || [])[0];
       if (aid) rememberMedia(aid, files[0], peekMedia(job.items[0].id));
     } else {
-      const atts = await Promise.all(files.map((f, i) => {
+      const atts = [...(job.atts || [])];
+      await Promise.all(files.map(async (f, i) => {
+        if (atts[i]) return;  // already on the server from an earlier try
         const fd = new FormData(); fd.append("file", f); fd.append("channel_id", job.channel_id);
-        return api.post("/attachments", fd, { timeout: 0, onUploadProgress: prog(i) }).then((x) => x.data);
+        atts[i] = (await api.post("/attachments", fd, { timeout: 0, onUploadProgress: prog(i) })).data;
+        rememberMedia(atts[i].id, f, peekMedia(job.items[i].id));
+        const cur = jobs.find((j) => j.client_id === job.client_id) || job;
+        const analyse = cur.analyse ?? null;
+        patch(job.client_id, { atts: [...atts], analyse: analyse === null ? !atts[i].duplicate : analyse || !atts[i].duplicate });
+        keep(jobs.find((j) => j.client_id === job.client_id));
       }));
-      atts.forEach((a, i) => rememberMedia(a.id, files[i], peekMedia(job.items[i].id)));
+      const cur = jobs.find((j) => j.client_id === job.client_id) || job;
       r = await api.post(`/channels/${job.channel_id}/messages`, { text: job.text, client_id: job.client_id, attachment_ids: atts.map((a) => a.id),
-        kind: job.kind, analyse: !atts.every((a) => a.duplicate), reply_to: job.reply_to });
+        kind: job.kind, analyse: cur.analyse ?? true, reply_to: job.reply_to }, { timeout: 30000 });
     }
-    patch(job.client_id, { p: 1, server_id: r.data.id });
+    patch(job.client_id, { p: 1, server_id: r.data.id, running: false });
+    forget(job.client_id);
     sent();
     window.dispatchEvent(new CustomEvent("ya:upload-done", { detail: job.channel_id }));
   } catch (e) {
-    if ([413, 415, 403, 404].includes(e.response?.status)) { toast.error(errMsg(e)); dropUpload(job.client_id); return; }
-    patch(job.client_id, { failed: true });  // weak signal: the ring turns into a retry button and nothing is lost
+    if (!retryable(e)) { toast.error(`Not sent: ${errMsg(e)}`); dropUpload(job.client_id); return; }
+    // weak signal or server restarting: nothing is lost, it tries again by itself (and the ring doubles as a retry button)
+    const cur = jobs.find((j) => j.client_id === job.client_id);
+    if (!cur) return;
+    const n = (cur.tries || 0) + 1;
+    patch(job.client_id, { failed: true, running: false, tries: n });
+    timers[job.client_id] = setTimeout(() => retryUpload(job.client_id), Math.min(60000, 2000 * 2 ** n));
   }
 }
 
-export function startUpload({ channel_id, kind, files, text = "", reply_to }) {
+export function startUpload({ channel_id, kind, files, text = "", reply_to, user_id }) {
   const client_id = newId();
   const items = files.map((f, i) => {
     const id = `local-${client_id}-${i}`;
     showLocal(id, f);
     return { id, mime: f.type || "application/octet-stream", filename: f.name || (kind === "voice" ? "voice.webm" : "file"), size: f.size };
   });
-  const job = { client_id, channel_id, kind, files, text, reply_to, items, created_at: new Date().toISOString(), p: 0.03, failed: false };
+  const job = { client_id, channel_id, user_id, kind, files, text, reply_to, items, created_at: new Date().toISOString(), p: 0.03, failed: false, atts: [] };
   jobs = [...jobs, job]; emit();
-  run(job);
+  keep(job).then(() => run(jobs.find((j) => j.client_id === client_id) || job));
 }
 
-export const retryUpload = (cid) => { const j = jobs.find((x) => x.client_id === cid); if (j && j.failed) run(j); };
+export const retryUpload = (cid) => { const j = jobs.find((x) => x.client_id === cid); if (j && !j.server_id && !j.running) run(j); };
+export const retryAllUploads = () => jobs.filter((j) => j.failed).forEach((j) => retryUpload(j.client_id));
+
+// after the app was closed: everything still on the phone goes back into its chat and carries on sending
+let resumed = false;
+export async function resumeUploads(user_id) {
+  if (resumed) return;
+  resumed = true;
+  const saved = await store("readonly", (s) => s.getAll()).catch(() => []);
+  const fresh = (saved || []).filter((s) => !jobs.some((j) => j.client_id === s.client_id) && (!s.user_id || !user_id || s.user_id === user_id));
+  fresh.forEach((s) => s.items.forEach((it, i) => showLocal(it.id, s.files[i])));
+  jobs = [...jobs, ...fresh.map((s) => ({ ...s, p: 0.03, failed: false }))]; emit();
+  fresh.forEach((s) => run(jobs.find((j) => j.client_id === s.client_id)));
+}
+export const clearUploads = () => store("readwrite", (s) => s.clear()).catch(() => {});

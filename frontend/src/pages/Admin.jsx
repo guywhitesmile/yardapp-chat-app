@@ -28,6 +28,21 @@ function Health() {
     <p>Dead letters: {data.dead_letters.length}</p><p className="text-xs text-[#6b7280]">{data.backup}</p></Card></Section>);
 }
 
+function Reliability() {
+  const { data, reload } = useFetch("/admin/reliability");
+  if (!data) return <Spinner />;
+  const checkNow = async () => { await api.post("/admin/reliability/check"); reload(); };
+  return (<Section title="Reliability monitor" right={<Btn variant="ghost" onClick={checkNow} data-testid="reliability-check-now">Check now</Btn>}><Card className="text-sm space-y-1" data-testid="reliability-card">
+    <p className="text-xs text-[#6b7280]">Checked every {data.interval_s}s. Last check: {fmtDT(data.last_check_at)}. Email alerts: {data.alert_email_set ? "on" : "off"}.</p>
+    {data.checks.map((c) => <p key={c.key} data-testid={`reliability-check-${c.key}`} className={c.ok ? "" : "text-[#991b1b] font-medium"}>{c.ok ? "OK" : "PROBLEM"} · {c.label}: {c.detail}</p>)}
+    <p className="pt-2 font-medium">Phones (last 24h)</p>
+    {data.phones.length === 0 && <p className="text-xs text-[#6b7280]">No reports yet</p>}
+    {data.phones.map((p) => <p key={p.device_id} className="text-xs" data-testid="reliability-phone">{p.user_name || "Unknown"}: {p.unsent} unsent{p.failed ? `, ${p.failed} refused` : ""} · seen {fmtDT(p.reported_at)}</p>)}
+    <p className="pt-2 font-medium">Recent events</p>
+    {data.events.map((e) => <p key={e.id} className="text-xs" data-testid="reliability-event">{fmtDT(e.at)} · {e.type} · {e.detail}</p>)}
+  </Card></Section>);
+}
+
 function Processing() {
   const { data, reload } = useFetch("/admin/processing");
   if (!data) return <Spinner />;
@@ -82,7 +97,7 @@ export default function Admin() {
     <div className="max-w-[900px] mx-auto pb-safe" data-testid="admin-page">
       <PageHeader title="Administration" subtitle="Technical admin rights do not include owner rates or confidential incidents." />
       <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{["users", "hri", "health", "config", "audit", "demo"].map((k) => <Btn key={k} variant={tab === k ? "primary" : "ghost"} onClick={() => setTab(k)} data-testid={`admin-tab-${k}`}>{k}</Btn>)}</div>
-      {tab === "users" && <Users />}{tab === "hri" && <Hri />}{tab === "health" && <><Health /><Processing /></>}{tab === "config" && <Config />}{tab === "audit" && <Audit />}
+      {tab === "users" && <Users />}{tab === "hri" && <Hri />}{tab === "health" && <><Reliability /><Health /><Processing /></>}{tab === "config" && <Config />}{tab === "audit" && <Audit />}
       {tab === "demo" && <Section title="Reset synthetic demo dataset"><Card className="space-y-2"><p className="text-sm">Deletes all operational demo records and recreates the fictional dataset. Your own account is kept.</p>
         <input className={inputCls} placeholder="Type RESET DEMO DATA" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="demo-reset-confirm" />
         <Btn variant="danger" disabled={confirm !== "RESET DEMO DATA"} onClick={async () => { try { await api.post("/admin/demo-reset", { confirm }); toast.success("Demo data reset"); } catch (e) { toast.error(errMsg(e)); } }} data-testid="demo-reset-btn">Reset</Btn></Card></Section>}

@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { useClerk } from "@clerk/react";
 import { Pill, Scissors, Trophy, Truck, ShieldAlert, Receipt, FileInput, Settings, Upload, Bell, LogOut, ChevronRight, History } from "lucide-react";
 import { toast } from "sonner";
-import { api, errMsg, useFetch, fmtDT, clearAppData } from "@/lib/api";
+import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
+import { signOutDevice } from "@/lib/reliability";
 import { Section, Btn, Badge, Card } from "@/components/Shell";
 import { useMe, can } from "@/App";
 
@@ -80,7 +81,7 @@ export default function You() {
       <Section title="Install">
         <p className="text-sm text-[#374151]">iPhone: Safari → Share → Add to Home Screen. Android: Chrome menu → Install app. Push on iPhone works only from the installed app.</p>
       </Section>
-      <div className="px-4 py-4"><Btn variant="danger" onClick={() => { if (window.confirm("Sign out of YardApp on this device? You'll need your email and password to get back in.")) { clearAppData(); signOut(); } }} data-testid="signout-btn"><LogOut className="h-4 w-4" />Sign out & clear this device</Btn></div>
+      <div className="px-4 py-4"><Btn variant="danger" onClick={() => signOutDevice(signOut, "Sign out of YardApp on this device? You'll need your email and password to get back in.")} data-testid="signout-btn"><LogOut className="h-4 w-4" />Sign out & clear this device</Btn></div>
     </div>
   );
 }

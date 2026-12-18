@@ -4,9 +4,10 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
-import { api, setTokenGetter, outbox, clearAppData, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache } from "@/lib/api";
+import { api, setTokenGetter, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache } from "@/lib/api";
 import { InAppBanner } from "@/components/InAppBanner";
 import { unlockSound } from "@/lib/sounds";
+import { useReliableSending, signOutDevice } from "@/lib/reliability";
 
 if (viewingReplay()) document.documentElement.classList.add("ya-ro"); // read-only view: write controls hidden (the server refuses writes anyway)
 
@@ -71,7 +72,7 @@ function Pending({ me }) {
       <div className="max-w-sm text-center space-y-3" data-testid="pending-approval">
         <h1 className="text-2xl font-bold">Awaiting approval</h1>
         <p className="text-sm text-[#6b7280]">Signed in as {me.email}. An administrator must approve your account and assign your role before you can see yard data.</p>
-        <Btn variant="ghost" onClick={() => { if (window.confirm("Sign out of YardApp on this device?")) { clearAppData(); signOut(); } }} data-testid="pending-signout">Sign out</Btn>
+        <Btn variant="ghost" onClick={() => signOutDevice(signOut, "Sign out of YardApp on this device?")} data-testid="pending-signout">Sign out</Btn>
       </div>
     </AuthPage>
   );
@@ -92,9 +93,6 @@ function Signed() {
       setErr(e?.response?.data?.detail || "Can't reach YardApp — retrying. You're still signed in.");
     });
     loadMe();
-    const flush = () => outbox.flush();
-    window.addEventListener("online", flush);
-    flush();
     // keep the saved Chats list fresh on every page, so the next open already shows the latest messages
     const syncChats = () => {
       if (document.visibilityState === "visible") api.get("/channels").then((r) => writeCache("/channels", r.data)).catch(() => {});
@@ -104,8 +102,9 @@ function Signed() {
     unlockSound();
     const stopSnap = startSnapshots();
     document.addEventListener("visibilitychange", syncChats);
-    return () => { stopSnap(); clearTimeout(timer); clearInterval(poll); window.removeEventListener("online", flush); document.removeEventListener("visibilitychange", syncChats); };
+    return () => { stopSnap(); clearTimeout(timer); clearInterval(poll); document.removeEventListener("visibilitychange", syncChats); };
   }, [clerk]);
+  useReliableSending(me);
   useEffect(() => {
     const nid = new URLSearchParams(loc.search).get("nid");
     if (nid && me) api.post(`/notifications/${nid}/opened`).catch(() => {});

@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import { Plus, Camera, Mic, SendHorizontal, Trash2, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip, Search, X, Ban, Forward, Pencil, Lock } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache } from "@/lib/api";
+import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache, retryable } from "@/lib/api";
 import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
 import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked, typeDef, formSummary, useStructuredTypes } from "@/components/StructuredInput";
@@ -92,6 +92,15 @@ function Transcript({ m, mine, reload }) {
 }
 
 function Ticks({ m }) {
+  if (m.failed) {
+    return (
+      <span className="flex items-center gap-1 text-[#b42318]" data-testid="msg-failed" title={m.failed}>
+        Not sent
+        <button className="underline" onClick={(e) => { e.stopPropagation(); outbox.retry(m.client_id); }} data-testid="msg-failed-retry">Retry</button>
+        <button className="underline" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Remove this unsent message?\n\n${m.failed}`)) outbox.remove(m.client_id); }} data-testid="msg-failed-remove">Remove</button>
+      </span>
+    );
+  }
   if (m.pending) {
     if (Date.now() - (m.sending_at || 0) < 20000) return <Clock className="h-3.5 w-3.5" aria-label="Sending" data-testid="msg-sending" />;  // shown instantly, like WhatsApp's clock
     return <span className="flex items-center gap-0.5" data-testid="msg-pending"><Clock className="h-3 w-3" />not yet sent</span>;
@@ -362,7 +371,7 @@ export function ChatThreadInner() {
   const [text, setText] = useState("");
   const [reply, setReply] = useState(null);
   const [editing, setEditing] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [busy] = useState(false);
   const [st, setSt] = useState(emptyStructured());
   const [horses, setHorses] = useState([]);
   const [menu, setMenu] = useState(null);
@@ -385,12 +394,10 @@ export function ChatThreadInner() {
   const names = new Set((info.data?.members || []).map((x) => (x.name || "").split(" ")[0].toLowerCase()));
   const pinnedIds = new Set((info.data?.pinned || []).map((p) => p.id));
   useEffect(() => {
-    const t = setInterval(() => {
-      msgs.reload();
-      if (outbox.all().some((o) => Date.now() - (o.sending_at || 0) > 20000)) outbox.flush().then(() => setPending(outbox.all().filter((o) => o.channel_id === id)));
-      else setPending(outbox.all().filter((o) => o.channel_id === id));
-    }, 5000);
-    return () => clearInterval(t);
+    const sync = () => setPending(outbox.all().filter((o) => o.channel_id === id));
+    window.addEventListener("ya:outbox", sync); sync();
+    const t = setInterval(() => { msgs.reload(); sync(); }, 5000);
+    return () => { clearInterval(t); window.removeEventListener("ya:outbox", sync); };
   }, [id]); // eslint-disable-line
   useEffect(() => { if (!divider) { const d = (msgs.data || []).find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data]); // eslint-disable-line
   useLayoutEffect(() => { const l = listRef.current; if (atBottom && !sel && l) l.scrollTop = l.scrollHeight; }, [msgs.data?.length, pending.length, uploads.length, kb?.height, !!reply, !!editing, st.open]); // eslint-disable-line
@@ -446,16 +453,33 @@ export function ChatThreadInner() {
     if (el.scrollTop < 40 && !busy && all.length >= 60) { const h = el.scrollHeight; loadOlder().then(() => requestAnimationFrame(() => { el.scrollTop = el.scrollHeight - h; })); }
   };
   const sEntries = st.open && st.type ? allEntries(st) : [];
+  // every send is kept on the phone first (with one id the server uses to refuse repeats), then sent; no signal just means it waits
+  const deliver = async (item, onRefused) => {
+    outbox.add(item);
+    if (outbox.all().filter((i) => !i.failed).length > 1) { outbox.flush(); return null; }  // earlier ones are still waiting: keep the order
+    try {
+      const data = await outbox.send(item);
+      sent();
+      return data;
+    } catch (e) {
+      if (!retryable(e)) onRefused(e);
+      else outbox.update(item.client_id, { attempts: 1, next_at: Date.now() + 2000 });
+      return null;
+    }
+  };
   const send = async () => {
     if (sEntries.length) {
       if (draftBlocked(st)) { toast.warning(`Finish ${st.draft.horse.name}'s details, or remove that horse, before sending`); return; }
-      setBusy(true);
-      try {
-        const r = await api.post(`/channels/${id}/structured`, { client_id: newId(), type: st.type, entries: sEntries.map(({ horse_name, ...e }) => e) });
-        const failed = (r.data.structured?.entries || []).filter((e) => e.status !== "saved").length;
+      const snap = st, label = typeDef(st.type)?.label || "Horse data";
+      const item = { type: "structured", channel_id: id, client_id: newId(), payload: { type: st.type, entries: sEntries.map(({ horse_name, ...e }) => e) },
+        text: [label, ...sEntries.map((e) => e.horse_name).filter(Boolean)].join("\n"), created_at: new Date().toISOString(), sending_at: Date.now() };
+      setSt(emptyStructured()); setAtBottom(true);
+      const r = await deliver(item, (e) => { outbox.remove(item.client_id); setSt(snap); toast.error(errMsg(e)); });  // refused (e.g. a horse not allowed): the form comes back as it was
+      if (r) {
+        const failed = (r.structured?.entries || []).filter((e) => e.status !== "saved").length;
         if (failed) toast.warning(`Sent, but ${failed} entr${failed > 1 ? "ies were" : "y was"} not saved to the horse record — please tell the office`);
-        setSt(emptyStructured()); msgs.reload(); sent();
-      } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+        msgs.reload();
+      }
       return;
     }
     if (!text.trim()) return;
@@ -464,21 +488,12 @@ export function ChatThreadInner() {
       return;
     }
     const item = { channel_id: id, text, client_id: newId(), reply_to: reply?.id, created_at: new Date().toISOString(), sending_at: Date.now() };
-    const sync = () => setPending(outbox.all().filter((o) => o.channel_id === id));
-    outbox.add(item); sync();  // the bubble appears the instant Send is tapped; the server catches up behind it
     setText(""); setReply(null); setAtBottom(true);
     inputRef.current?.focus({ preventScroll: true });  // keyboard stays up after sending, like WhatsApp
-    try {
-      const r = await api.post(`/channels/${id}/messages`, item);
-      outbox.remove(item.client_id); sent();
-      msgs.setData((d) => (d && !d.some((m) => m.id === r.data.id) ? [...d, r.data] : d));
-      sync(); msgs.reload();
-    } catch (e) {
-      if (e.response) { outbox.remove(item.client_id); toast.error(errMsg(e)); }  // rejected by the server; network failures stay queued and retry
-      sync();
-    }
+    const r = await deliver(item, (e) => { outbox.update(item.client_id, { failed: errMsg(e) }); toast.error(errMsg(e)); });  // refused: stays in the chat marked "Not sent"
+    if (r) { msgs.setData((d) => (d && !d.some((m) => m.id === r.id) ? [...d, r] : d)); msgs.reload(); }
   };
-  const sendDocument = (file) => startUpload({ channel_id: id, kind: "document", files: [file] });
+  const sendDocument = (file) => startUpload({ channel_id: id, kind: "document", files: [file], user_id: me.user_id });
   const pickFiles = (list) => {
     const fs = Array.from(list || []);
     if (!fs.length) return;
@@ -489,8 +504,8 @@ export function ChatThreadInner() {
   };
   const sendPhotos = (caption) => {
     const vids = photos.filter((f) => f.type.startsWith("video/")), imgs = photos.filter((f) => !f.type.startsWith("video/"));
-    if (imgs.length) startUpload({ channel_id: id, kind: "photo", files: imgs, text: vids.length ? "" : caption, reply_to: reply?.id });
-    vids.forEach((v, i) => startUpload({ channel_id: id, kind: "video", files: [v], text: !imgs.length && i === 0 ? caption : "", reply_to: reply?.id }));
+    if (imgs.length) startUpload({ channel_id: id, kind: "photo", files: imgs, text: vids.length ? "" : caption, reply_to: reply?.id, user_id: me.user_id });
+    vids.forEach((v, i) => startUpload({ channel_id: id, kind: "video", files: [v], text: !imgs.length && i === 0 ? caption : "", reply_to: reply?.id, user_id: me.user_id }));
     setPhotos([]); setReply(null); setAtBottom(true);
   };
   useEffect(() => {
@@ -506,7 +521,7 @@ export function ChatThreadInner() {
     (msgs.data || []).slice(-30).flatMap((m) => m.attachments || []).filter((a) => /^(image|audio)\//.test(a.mime)).forEach((a) => getMedia(a.id).catch(() => {}));
   }, [msgs.data?.length]); // eslint-disable-line
   const rec = useHoldRecorder((blob) => {
-    startUpload({ channel_id: id, kind: "voice", files: [new File([blob], "voice.webm", { type: blob.type.split(";")[0] })] });
+    startUpload({ channel_id: id, kind: "voice", files: [new File([blob], "voice.webm", { type: blob.type.split(";")[0] })], user_id: me.user_id });
     setAtBottom(true);
   });
   const flag = (f) => api.post(`/channels/${id}/flags`, f).then(() => toast.success("Updated"));

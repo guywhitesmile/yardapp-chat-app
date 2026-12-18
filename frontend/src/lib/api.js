@@ -87,19 +87,41 @@ export async function openAttachment(id) {
   return `${BACKEND}${r.data.url}`;
 }
 
-// ---- offline outbox for chat messages (local unique ids, retried on reconnect) ----
+// ---- offline outbox for chat messages and structured horse data (local unique ids, kept on the phone and retried until the server has them) ----
 const OBX = "ya_outbox";
+// worth trying again: no connection, server restarting or busy, or sign-in being refreshed
+export const retryable = (e) => !e?.response || [401, 408, 425, 429].includes(e.response.status) || e.response.status >= 500;
+const emitOutbox = () => window.dispatchEvent(new CustomEvent("ya:outbox"));
+const save = (list) => { localStorage.setItem(OBX, JSON.stringify(list)); emitOutbox(); };
+let owner = null, flushing = null;
 export const outbox = {
-  all: () => JSON.parse(localStorage.getItem(OBX) || "[]"),
-  add: (item) => localStorage.setItem(OBX, JSON.stringify([...outbox.all(), item])),
-  remove: (cid) => localStorage.setItem(OBX, JSON.stringify(outbox.all().filter((i) => i.client_id !== cid))),
-  async flush() {
-    for (const item of outbox.all()) {
-      try {
-        await api.post(`/channels/${item.channel_id}/messages`, { text: item.text, client_id: item.client_id, reply_to: item.reply_to });
-        outbox.remove(item.client_id);
-      } catch (e) { if (!e.response) return; outbox.remove(item.client_id); }
-    }
+  all: () => { try { return JSON.parse(localStorage.getItem(OBX) || "[]"); } catch { return []; } },
+  add: (item) => save([...outbox.all(), { ...item, user_id: owner, attempts: 0 }]),
+  remove: (cid) => save(outbox.all().filter((i) => i.client_id !== cid)),
+  update: (cid, p) => save(outbox.all().map((i) => (i.client_id === cid ? { ...i, ...p } : i))),
+  setOwner: (u) => { owner = u; },
+  // one attempt for one item; returns the saved message, or throws the server's refusal
+  async send(item) {
+    const r = item.type === "structured"
+      ? await api.post(`/channels/${item.channel_id}/structured`, { client_id: item.client_id, ...item.payload }, { timeout: 30000 })
+      : await api.post(`/channels/${item.channel_id}/messages`, { text: item.text, client_id: item.client_id, reply_to: item.reply_to }, { timeout: 30000 });
+    outbox.remove(item.client_id);
+    return r.data;
+  },
+  retry: (cid) => { outbox.update(cid, { failed: null, next_at: 0, sending_at: Date.now() }); outbox.flush(); },
+  flush() {
+    if (!flushing) flushing = (async () => {
+      for (const item of outbox.all()) {
+        if (item.failed || (item.user_id && owner && item.user_id !== owner) || (item.next_at || 0) > Date.now()) continue;
+        try { await outbox.send(item); } catch (e) {
+          if (!retryable(e)) { outbox.update(item.client_id, { failed: errMsg(e) }); continue; }  // refused: kept and shown, never dropped silently
+          const n = (item.attempts || 0) + 1;
+          outbox.update(item.client_id, { attempts: n, next_at: Date.now() + Math.min(60000, 1000 * 2 ** n) });
+          if (!e.response) break;  // no connection: the rest wait for it too
+        }
+      }
+    })().finally(() => { flushing = null; });
+    return flushing;
   },
 };
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);

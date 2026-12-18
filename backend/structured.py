@@ -100,6 +100,11 @@ def _form_values(t: str, name: str, raw: dict) -> dict:
     return vals
 
 
+async def _already(coll: str, src: dict, **extra) -> dict | None:
+    """A repeated save (retry after a crash) finds the record it already wrote instead of writing a second one."""
+    return await db[coll].find_one({"source.message_id": src["message_id"], "source.item_idx": src["item_idx"], **extra}, {"_id": 0, "id": 1})
+
+
 async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
     v, at, hid = entry["values"], src["at"], entry["horse_id"]
     day = v.get("date") or v.get("start") or local_date(at)
@@ -112,11 +117,13 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
         return {"collection": "measurements", "id": r["id"]}
     if t == "other_medication":
         from treatments import create_instruction
-        ins = await create_instruction(member, {"horse_id": hid, "product": v["product"], "start_date": v["start"], "end_date": v.get("last"), "dose": v.get("dose"),
+        ins = await _already("treatment_instructions", src) or await create_instruction(member, {"horse_id": hid, "product": v["product"], "start_date": v["start"], "end_date": v.get("last"), "dose": v.get("dose"),
                                                 "frequency": v.get("frequency"), "reported_status": v["status"], "notes": entry.get("note"),
                                                 "reason": f"Reported in chat as '{v['status']}' (structured message); not a record of administration"}, src)
         return {"collection": "treatment_instructions", "id": ins["id"]}
     # everything else is kept as the structured entry itself, shown in its horse record section (no tasks, no charges)
+    if await _already("events", src, type=f"structured.{t}"):
+        return {"collection": "structured_entries"}
     await record_event(member["user_id"], f"structured.{t}", [hid], when, line, ref={"collection": "structured_entries", "type": t}, source=src,
                        status={"instruction": "planned", "reported_completed": "completed"}.get(v["kind"], "observed"))
     return {"collection": "structured_entries"}
@@ -174,6 +181,9 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
         return {"collection": "measurements", "id": r["id"]}
     if t == "oats_left":
         import ledger
+        ex = await _already("observations", src)
+        if ex:
+            return {"collection": "observations", "id": ex["id"]}
         doc = {"id": uid(), "kind": "observations", "subtype": "observation", "horse_id": entry["horse_id"], "horse_ids": [entry["horse_id"]],
                "text": "Left their oats behind" + (f" — {entry['note']}" if entry.get("note") else ""), "notes": entry.get("note") or "Reported in chat", "category": "feeding", "status": "open", "occurred_at": at,
                "created_at": now_iso(), "occurred_precision": "reported", "occurred_date": local_date(at), "created_by": member["user_id"],
@@ -186,7 +196,7 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
     # medication: a reported instruction/treatment period (draft), never an administration
     from treatments import create_instruction
     from accounts import potential_charges
-    ins = await create_instruction(member, {"horse_id": entry["horse_id"], "product": label, "start_date": entry["start_date"], "end_date": entry["last_date"],
+    ins = await _already("treatment_instructions", src) or await create_instruction(member, {"horse_id": entry["horse_id"], "product": label, "start_date": entry["start_date"], "end_date": entry["last_date"],
                                             "reason": "Reported treatment period (structured chat message); not a record of administration"
                                                       + (f". Note: {entry['note']}" if entry.get("note") else ""), "notes": entry.get("note")}, src)
     desc = f"{label} course {_dm(entry['start_date'])}–{_dm(entry['last_date'])} (reported in chat, not confirmed as given)"
@@ -215,21 +225,41 @@ async def post_structured(cid: str, body: StructuredIn, member: dict = Depends(a
     entries = await _validate(member, body)
     label = TYPES[body.type]["label"]
     text = "\n".join([label] + [_line(body.type, e["horse_name"], e) for e in entries])
-    msg = await post_message(member, cid, MsgIn(text=text, client_id=body.client_id, kind="structured", analyse=False))
-    if msg.get("duplicate"):
+    # the entries travel inside the message itself, so a crash before the horse records are written is finished later, never lost
+    msg = await post_message(member, cid, MsgIn(text=text, client_id=body.client_id, kind="structured", analyse=False),
+                             extra={"structured_pending": {"type": body.type, "entries": entries}})
+    if msg.get("structured") or not msg.get("structured_pending"):
         return msg
-    source = {"message_id": msg["id"], "channel_id": cid, "author_id": member["user_id"], "at": msg["created_at"], "text": text, "structured": True}
-    rows = await _save(member, body.type, entries, source, {"message_id": msg["id"], "channel_id": cid})
-    st = {"type": body.type, "label": label, "entries": [{k: r[k] for k in ("id", "horse_id", "horse_name", "values", "status")} for r in rows]}
-    await db.messages.update_one({"id": msg["id"]}, {"$set": {"structured": st}})
-    return {**msg, "structured": st}
+    return await complete_structured(member, msg)
+
+
+async def complete_structured(member, msg: dict) -> dict:
+    """Writes the horse records for a structured message exactly once (safe to call again after a crash or a retry)."""
+    from datetime import timedelta
+    from core import now_dt
+    stale = (now_dt() - timedelta(seconds=60)).isoformat()
+    got = await db.messages.update_one({"id": msg["id"], "structured_pending": {"$exists": True}, "$or": [{"st_claim": {"$exists": False}}, {"st_claim": {"$lt": stale}}]},
+                                       {"$set": {"st_claim": now_iso()}})
+    if not got.modified_count:
+        return msg  # already finished, or being finished right now by another request
+    p = msg["structured_pending"]
+    label = TYPES[p["type"]]["label"]
+    source = {"message_id": msg["id"], "channel_id": msg["channel_id"], "author_id": msg["author_id"], "at": msg["created_at"], "text": msg["text"], "structured": True}
+    rows = await _save(member, p["type"], p["entries"], source, {"message_id": msg["id"], "channel_id": msg["channel_id"]})
+    st = {"type": p["type"], "label": label, "entries": [{k: r[k] for k in ("id", "horse_id", "horse_name", "values", "status")} for r in rows]}
+    await db.messages.update_one({"id": msg["id"]}, {"$set": {"structured": st}, "$unset": {"structured_pending": "", "st_claim": ""}})
+    return {**{k: v for k, v in msg.items() if k not in ("structured_pending", "st_claim")}, "structured": st}
 
 
 async def _save(member, t: str, entries: list[dict], source: dict, link: dict) -> list[dict]:
     label = TYPES[t]["label"]
     rows = []
     for i, e in enumerate(entries):
-        row = {"id": uid(), **link, "sender_id": member["user_id"], "sender_name": member.get("name"),
+        ex = await db.structured_entries.find_one({"id": f"{source['message_id']}:{i}"}, {"_id": 0})
+        if ex:  # written before an interruption: kept, never written twice
+            rows.append(ex)
+            continue
+        row = {"id": f"{source['message_id']}:{i}", **link, "sender_id": member["user_id"], "sender_name": member.get("name"),
                "reported_at": source["at"], "type": t, "type_label": label, "horse_id": e["horse_id"], "horse_name": e["horse_name"],
                "values": e["values"], "record": None, "status": "saved"}
         try:

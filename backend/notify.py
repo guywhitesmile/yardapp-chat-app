@@ -93,6 +93,7 @@ async def message_push(msg: dict, author: dict, cid: str):
     try:
         ch = await db.channels.find_one({"id": cid}, {"_id": 0, "name": 1, "type": 1})
         if not ch:
+            await db.messages.update_one({"id": msg["id"]}, {"$set": {"push_pending": False}})
             return
         others = [m for m in await find_all("memberships", {"channel_id": cid, "user_id": {"$ne": author["user_id"]}}) if not m.get("muted")]
         fresh = (now_dt() - timedelta(seconds=12)).isoformat()
@@ -112,6 +113,7 @@ async def message_push(msg: dict, author: dict, cid: str):
             mentioned = m["user_id"] in (msg.get("mentions") or [])
             await notify(m["user_id"], ch["name"] if group else who, f"{who}: {text}" if group else text, f"/chat/{cid}", urgent=True,
                          dedupe_key=f"msg:{msg['id']}:{m['user_id']}", kind="mention" if mentioned else "message")
+        await db.messages.update_one({"id": msg["id"]}, {"$set": {"push_pending": False}})  # unfinished ones are picked up by the reliability monitor
     except Exception as e:
         log.error("message push for %s failed: %s", msg.get("id"), e)
 
