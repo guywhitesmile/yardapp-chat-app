@@ -4,14 +4,14 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import { Plus, Camera, Mic, SendHorizontal, Trash2, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip, Search, X, Ban, Forward, Pencil, Lock } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache, retryable } from "@/lib/api";
+import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache, retryable, readCache } from "@/lib/api";
 import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
 import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked, typeDef, formSummary, useStructuredTypes } from "@/components/StructuredInput";
 import { MessageMenu, noteLongPressEnd } from "@/components/chat/MessageMenu";
 import { DeleteSheet, ForwardSheet, InfoSheet, ReactionsSheet, Sheet } from "@/components/chat/ChatSheets";
 import { haptic } from "@/lib/haptic";
-import { sent } from "@/lib/sounds";
+import { sent, pop } from "@/lib/sounds";
 import { Album, Lightbox, PhotoSendPreview, UploadRing, VideoAtt } from "@/components/chat/Media";
 import { useUploads, startUpload, retryUpload, dropUpload } from "@/lib/uploads";
 import { enterThread } from "@/lib/slide";
@@ -401,10 +401,33 @@ export function ChatThreadInner() {
     const sync = () => setPending(outbox.all().filter((o) => o.channel_id === id));
     const got = (e) => { const r = e.detail; if (r?.channel_id === id) msgs.setData((d) => (d && !d.some((m) => m.id === r.id) ? [...d, r] : d)); };
     window.addEventListener("ya:outbox", sync); window.addEventListener("ya:sent", got); sync();
-    const t = setInterval(() => { msgs.reload(); sync(); }, 5000);
-    return () => { clearInterval(t); window.removeEventListener("ya:outbox", sync); window.removeEventListener("ya:sent", got); };
+    const t = setInterval(() => { if (document.visibilityState === "visible") msgs.reload(); sync(); }, 3000);
+    const now = (e) => { if (e.detail === id) msgs.reload(); };  // the Chats check saw something new here: fetch it straight away
+    window.addEventListener("ya:incoming", now);
+    // a request held open by the server returns the moment a new message lands here, so it shows (and pops) straight away
+    let alive = true;
+    const wait = async () => {
+      while (alive) {
+        const last = (readCache(`/channels/${id}/messages`)?.data || []).reduce((a, m) => (m.created_at > a ? m.created_at : a), "");
+        if (document.visibilityState !== "visible" || !last) { await new Promise((r) => setTimeout(r, 1000)); continue; }
+        try {
+          const r = await api.get(`/channels/${id}/wait`, { params: { after: last }, timeout: 35000 });
+          if (alive && r.data.new) await msgs.reload();
+        } catch { await new Promise((r) => setTimeout(r, 2000)); }
+      }
+    };
+    wait();
+    return () => { alive = false; clearInterval(t); window.removeEventListener("ya:incoming", now); window.removeEventListener("ya:outbox", sync); window.removeEventListener("ya:sent", got); };
   }, [id]); // eslint-disable-line
   const dividerChecked = useRef(false);
+  // the incoming sound plays only once the new message is actually on screen
+  const heard = useRef(null);
+  useEffect(() => {
+    if (!msgs.data) return;
+    const ids = new Set(msgs.data.map((m) => m.id));
+    if (heard.current && !msgs.loading && !info.data?.muted && msgs.data.some((m) => !heard.current.has(m.id) && m.author_id !== me.user_id && !m.deleted)) pop();
+    if (!msgs.loading) heard.current = ids;
+  }, [msgs.data, msgs.loading]); // eslint-disable-line
   const [unreadAtOpen, setUnreadAtOpen] = useState(0);  // counted once when the chat opens, like WhatsApp
   // the "unread messages" line is only worked out when you open the chat, never for messages arriving while you're in it
   useEffect(() => { if (!dividerChecked.current && msgs.data && !msgs.loading) { dividerChecked.current = true; const i = msgs.data.findIndex((m) => m.unread_divider); if (i >= 0) { setDivider(msgs.data[i].id); setUnreadAtOpen(msgs.data.slice(i).filter((x) => x.author_id !== me.user_id).length); } } }, [msgs.data, msgs.loading]); // eslint-disable-line

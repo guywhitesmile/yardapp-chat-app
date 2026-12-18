@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { readCache } from "@/lib/api";
-import { chime, pop } from "@/lib/sounds";
+import { chime } from "@/lib/sounds";
 
 const KIND = { photo: "📷 Photo", voice: "🎤 Voice message", document: "📄 Document", video: "🎥 Video" };
 const preview = (lm) => (lm.kind === "structured" ? lm.text.split("\n").slice(0, 2).join(" — ") : KIND[lm.kind] ? `${KIND[lm.kind]}${lm.text && !lm.text.startsWith("[") ? `: ${lm.text}` : ""}` : lm.text);
@@ -35,7 +35,7 @@ export function InAppBanner({ me }) {
         const c = other[0], lm = c.last_message, group = c.type === "group";
         setB({ id: c.id, photo: c.photo, title: group ? c.name : lm.author || c.name, body: `${group ? `${(lm.author || "").split(" ")[0]}: ` : ""}${preview(lm)}`, key: Date.now() });
         chime();
-      } else if (here) pop();
+      } else if (here) window.dispatchEvent(new CustomEvent("ya:incoming", { detail: here.id }));  // the open chat fetches it now and pops as it appears
     };
     window.addEventListener("ya:cache", onCache);
     return () => { window.removeEventListener("ya:cache", onCache); document.removeEventListener("visibilitychange", rest); };

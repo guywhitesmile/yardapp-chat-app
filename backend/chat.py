@@ -181,6 +181,19 @@ async def mark_read(cid: str, member: dict = Depends(active_member)):
     return {"ok": True}
 
 
+@router.get("/channels/{cid}/wait")
+async def wait_for_message(cid: str, after: str, member: dict = Depends(active_member)):
+    """Held open until a newer message lands in this chat (or 25 s pass), so an open chat shows it within a fraction of a second."""
+    import asyncio
+    await membership(member, cid)
+    for _ in range(100):
+        if await db.messages.find_one({"channel_id": cid, "created_at": {"$gt": after}}, {"_id": 0, "id": 1}):
+            return {"new": True}
+        await asyncio.sleep(0.25)
+    return {"new": False}
+
+
+
 @router.get("/channels/{cid}/messages")
 async def messages(cid: str, before: str = "", limit: int = 60, member: dict = Depends(active_member)):
     await membership(member, cid)
