@@ -508,3 +508,12 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
     - The container top is now set directly on the element every animation frame for 900ms after focus/blur or a visual-viewport event, no longer through React state.
     - The html background is green on /chat/ routes, so any remaining gap blends with the header.
   - Browser sim: header steady at 12px over 3 open/close rounds.
+
+## 2026-12-18 Production reliability upgrade (tested: iterations 25-29; browser simulation only)
+- Full report: /app/memory/RELIABILITY_REPORT.md
+- On-phone outbox: text + structured, kept until sent, no time limit. Retries 401/5xx/offline; refusals shown as Not sent with Retry/Remove; per-chat order kept.
+- Uploads (photos/files/voice) persisted in IndexedDB, resumed after app close; stall watchdog 60s; no re-upload of files already sent.
+- Backend: structured_pending + complete_structured (idempotent), push_pending repair, entered_at (client time) used for horse records.
+- Monitoring: reliability.py (60s tick, crash-restart detection via boot/shutdown events, email alerts to RELIABILITY_ALERT_EMAIL=guydebrom@gmail.com), Admin > health Reliability monitor.
+- Isolated test env: scripts/reliability_env.py (db test_database_reliability, port 8002).
+- Not yet tested on a real iPhone. A false restart alert email (plus a recovered email) reached the admin during testing; the check was fixed.

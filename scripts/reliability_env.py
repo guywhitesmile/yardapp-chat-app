@@ -116,8 +116,11 @@ if __name__ == "__main__":
         os.environ.update(ENV)
         sys.path.insert(0, BACKEND)
         from core import client
-        for suffix in ("", "_autotest", "_replay", "_fictionaltest"):
-            asyncio.run(client.drop_database(TEST_DB + suffix))
+
+        async def _drop():
+            for suffix in ("", "_autotest", "_replay", "_fictionaltest"):
+                await client.drop_database(TEST_DB + suffix)  # isolated test databases only
+        asyncio.run(_drop())
         shutil.rmtree(FILES, ignore_errors=True)
         print("removed")
     else:
