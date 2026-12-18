@@ -93,11 +93,13 @@ function Transcript({ m, mine, reload }) {
 
 function Ticks({ m }) {
   if (m.failed) {
+    const retry = () => (m.upload ? retryUpload(m.client_id) : outbox.retry(m.client_id));
+    const remove = () => (m.upload ? dropUpload(m.client_id) : outbox.remove(m.client_id));
     return (
       <span className="flex items-center gap-1 text-[#b42318]" data-testid="msg-failed" title={m.failed}>
         Not sent
-        <button className="underline" onClick={(e) => { e.stopPropagation(); outbox.retry(m.client_id); }} data-testid="msg-failed-retry">Retry</button>
-        <button className="underline" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Remove this unsent message?\n\n${m.failed}`)) outbox.remove(m.client_id); }} data-testid="msg-failed-remove">Remove</button>
+        <button className="underline" onClick={(e) => { e.stopPropagation(); retry(); }} data-testid="msg-failed-retry">Retry</button>
+        <button className="underline" onClick={(e) => { e.stopPropagation(); if (window.confirm(`Remove this unsent message?\n\n${m.failed}`)) remove(); }} data-testid="msg-failed-remove">Remove</button>
       </span>
     );
   }
@@ -395,9 +397,10 @@ export function ChatThreadInner() {
   const pinnedIds = new Set((info.data?.pinned || []).map((p) => p.id));
   useEffect(() => {
     const sync = () => setPending(outbox.all().filter((o) => o.channel_id === id));
-    window.addEventListener("ya:outbox", sync); sync();
+    const got = (e) => { const r = e.detail; if (r?.channel_id === id) msgs.setData((d) => (d && !d.some((m) => m.id === r.id) ? [...d, r] : d)); };
+    window.addEventListener("ya:outbox", sync); window.addEventListener("ya:sent", got); sync();
     const t = setInterval(() => { msgs.reload(); sync(); }, 5000);
-    return () => { clearInterval(t); window.removeEventListener("ya:outbox", sync); };
+    return () => { clearInterval(t); window.removeEventListener("ya:outbox", sync); window.removeEventListener("ya:sent", got); };
   }, [id]); // eslint-disable-line
   useEffect(() => { if (!divider) { const d = (msgs.data || []).find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data]); // eslint-disable-line
   useLayoutEffect(() => { const l = listRef.current; if (atBottom && !sel && l) l.scrollTop = l.scrollHeight; }, [msgs.data?.length, pending.length, uploads.length, kb?.height, !!reply, !!editing, st.open]); // eslint-disable-line
@@ -423,7 +426,7 @@ export function ChatThreadInner() {
   const base = [...older.filter((o) => !latest.some((m) => m.id === o.id)), ...latest];
   const all = [...base, ...pending.filter((p) => !base.some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true })),
     ...uploads.filter((u) => !base.some((m) => m.client_id === u.client_id)).map((u) => ({ id: u.client_id, client_id: u.client_id, author_id: me.user_id, author_name: me.name, pending: true,
-      kind: u.kind, text: u.text, created_at: u.created_at, attachments: u.items, upload: { p: u.p, failed: u.failed } }))]
+      kind: u.kind, text: u.text, created_at: u.created_at, attachments: u.items, failed: u.refused || null, upload: { p: u.p, failed: u.failed } }))]
     .map((m) => ({ ...m, pinned: pinnedIds.has(m.id) }))
     .flatMap((m) => (gone[m.id] === "me" ? [] : gone[m.id] === "everyone" && !m.deleted ? [{ ...m, deleted: true, text: "", attachments: [], structured: null, reactions: {} }] : [m]));
   const toggleSel = (mid) => setSel((s) => { const n = new Set(s); if (n.has(mid)) n.delete(mid); else n.add(mid); return n; });

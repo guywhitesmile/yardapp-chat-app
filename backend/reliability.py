@@ -30,7 +30,14 @@ async def event(etype: str, detail: str = "", **data):
 
 
 async def record_boot():
-    await event("boot", "Server started")
+    """A start with no clean stop before it (on this server) means the previous run crashed; reloads and deploys stop cleanly."""
+    prev = await db.system_events.find_one({"host": HOST, "type": {"$in": ["boot", "shutdown"]}}, {"_id": 0, "type": 1}, sort=[("at", -1)])
+    crashed = bool(prev and prev["type"] == "boot")
+    await event("boot", "Server started after a crash" if crashed else "Server started", crashed=crashed)
+
+
+async def record_shutdown():
+    await event("shutdown", "Server stopped cleanly")
 
 
 async def repair() -> dict:
@@ -66,8 +73,8 @@ async def checks() -> dict:
     except Exception as e:
         out["database"] = (False, f"Not responding: {str(e)[:120]}")
         return out
-    boots = await db.system_events.count_documents({"type": "boot", "at": {"$gt": ago(900)}})
-    out["restarts"] = (boots < 3, f"{boots} start(s) in the last 15 minutes")
+    boots = await db.system_events.count_documents({"type": "boot", "crashed": True, "at": {"$gt": ago(900)}})
+    out["restarts"] = (boots < 3, f"{boots} crash restart(s) in the last 15 minutes")
     st = await db.messages.count_documents({"structured_pending": {"$exists": True}, "created_at": {"$lt": ago(300)}})
     out["structured_records"] = (st == 0, f"{st} structured message(s) still waiting for their horse records after 5 minutes" if st else "All saved")
     late_push = await db.messages.count_documents({"push_pending": True, "created_at": {"$lt": ago(600), "$gt": ago(86400)}})

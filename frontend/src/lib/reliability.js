@@ -16,7 +16,7 @@ export function useReliableSending(me) {
     if (!me?.user_id) return undefined;
     outbox.setOwner(me.user_id);
     resumeUploads(me.user_id);
-    const kick = () => { outbox.flush(); retryAllUploads(); };
+    const kick = () => { outbox.wake(); retryAllUploads(); };
     let last = "";
     const report = (force) => {
       const u = unsent(), oldest = u.map((x) => x.created_at).filter(Boolean).sort()[0] || null;

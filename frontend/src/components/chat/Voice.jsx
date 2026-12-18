@@ -9,7 +9,7 @@ async function peaks(url) {
   const buf = await (await fetch(url)).arrayBuffer();
   const Ctx = window.AudioContext || window.webkitAudioContext;
   const ctx = new Ctx();
-  const audio = await new Promise((res, rej) => ctx.decodeAudioData(buf, res, rej));
+  const audio = await new Promise((res, rej) => ctx.decodeAudioData(buf, res, rej)?.catch?.(() => {}));
   const ch = audio.getChannelData(0), step = Math.floor(ch.length / BARS), out = [];
   for (let i = 0; i < BARS; i++) { let m = 0; for (let j = i * step; j < (i + 1) * step; j += 64) m = Math.max(m, Math.abs(ch[j] || 0)); out.push(m); }
   ctx.close?.();

@@ -102,21 +102,28 @@ export const outbox = {
   setOwner: (u) => { owner = u; },
   // one attempt for one item; returns the saved message, or throws the server's refusal
   async send(item) {
+    const at = { client_created_at: item.created_at };
     const r = item.type === "structured"
-      ? await api.post(`/channels/${item.channel_id}/structured`, { client_id: item.client_id, ...item.payload }, { timeout: 30000 })
-      : await api.post(`/channels/${item.channel_id}/messages`, { text: item.text, client_id: item.client_id, reply_to: item.reply_to }, { timeout: 30000 });
+      ? await api.post(`/channels/${item.channel_id}/structured`, { client_id: item.client_id, ...item.payload, ...at }, { timeout: 30000 })
+      : await api.post(`/channels/${item.channel_id}/messages`, { text: item.text, client_id: item.client_id, reply_to: item.reply_to, ...at }, { timeout: 30000 });
+    window.dispatchEvent(new CustomEvent("ya:sent", { detail: r.data }));  // the chat shows the saved copy before the waiting one goes, so nothing blinks
     outbox.remove(item.client_id);
     return r.data;
   },
   retry: (cid) => { outbox.update(cid, { failed: null, next_at: 0, sending_at: Date.now() }); outbox.flush(); },
+  // signal is back or the app was reopened: everything waiting goes straight away
+  wake: () => { if (outbox.all().some((i) => i.next_at)) save(outbox.all().map((i) => ({ ...i, next_at: 0 }))); return outbox.flush(); },
   flush() {
     if (!flushing) flushing = (async () => {
+      const held = new Set();  // a chat whose earlier message is still waiting: later ones wait behind it, so the order never changes
       for (const item of outbox.all()) {
-        if (item.failed || (item.user_id && owner && item.user_id !== owner) || (item.next_at || 0) > Date.now()) continue;
+        if (item.failed || (item.user_id && owner && item.user_id !== owner) || held.has(item.channel_id)) continue;
+        if ((item.next_at || 0) > Date.now()) { held.add(item.channel_id); continue; }
         try { await outbox.send(item); } catch (e) {
           if (!retryable(e)) { outbox.update(item.client_id, { failed: errMsg(e) }); continue; }  // refused: kept and shown, never dropped silently
           const n = (item.attempts || 0) + 1;
-          outbox.update(item.client_id, { attempts: n, next_at: Date.now() + Math.min(60000, 1000 * 2 ** n) });
+          outbox.update(item.client_id, { attempts: n, next_at: Date.now() + Math.min(30000, 1000 * 2 ** n) });
+          held.add(item.channel_id);
           if (!e.response) break;  // no connection: the rest wait for it too
         }
       }

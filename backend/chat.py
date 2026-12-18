@@ -80,6 +80,20 @@ class MsgIn(BaseModel):
     attachment_ids: list[str] = []
     kind: str = "text"
     analyse: bool = True
+    client_created_at: Optional[str] = None
+
+
+def entered_at(client_at: str | None, server_at: str) -> str:
+    """When the person actually entered it on the phone (kept while offline); only trusted if it is in the past 30 days."""
+    from datetime import datetime, timedelta, timezone
+    try:
+        t = datetime.fromisoformat((client_at or "").replace("Z", "+00:00"))
+        s = datetime.fromisoformat(server_at)
+        if t.tzinfo and s - timedelta(days=30) < t <= s + timedelta(minutes=2):
+            return min(t, s).astimezone(timezone.utc).isoformat()
+    except ValueError:
+        pass
+    return server_at
 
 
 @router.get("/channels")
@@ -216,6 +230,7 @@ async def post_message(member, cid, body: MsgIn, transcript: str | None = None, 
            "reply_to": body.reply_to, "attachment_ids": body.attachment_ids, "mentions": mentions, "reactions": {}, "acks": [],
            "transcript": transcript, "transcript_edited": False, "created_at": now_iso(), "server_received_at": now_iso(), "yard_id": "knockeen",
            "push_pending": True, **(extra or {})}
+    msg["entered_at"] = entered_at(body.client_created_at, msg["created_at"])
     # reporting authority at posting time, kept apart from the message so it is never sent to readers
     await db.message_identity.update_one({"message_id": msg["id"]}, {"$setOnInsert": {"message_id": msg["id"], "at": msg["created_at"],
                                          "snapshot": {k: v for k, v in member.items() if k != "_id"}}}, upsert=True)
@@ -320,14 +335,14 @@ async def _transcribe_voice(mid: str, att_id: str):
 
 
 @router.post("/channels/{cid}/voice")
-async def voice(cid: str, file: UploadFile = File(...), client_id: str = Form(...), member: dict = Depends(active_member)):
+async def voice(cid: str, file: UploadFile = File(...), client_id: str = Form(...), client_created_at: str = Form(""), member: dict = Depends(active_member)):
     await membership(member, cid)
     ex = await db.messages.find_one({"client_id": client_id, "author_id": member["user_id"]}, {"_id": 0})
     if ex:
         return {**ex, "duplicate": True}
     att = await save_upload(member, file, "channel", cid)
     # the voice note lands in the chat at once; the written transcript follows a few seconds later
-    msg = await post_message(member, cid, MsgIn(text="", client_id=client_id, attachment_ids=[att["id"]], kind="voice", analyse=False), None)
+    msg = await post_message(member, cid, MsgIn(text="", client_id=client_id, attachment_ids=[att["id"]], kind="voice", analyse=False, client_created_at=client_created_at or None), None)
     if not msg.get("transcription_status"):
         await db.messages.update_one({"id": msg["id"]}, {"$set": {"transcription_status": "pending"}})
         t = asyncio.create_task(_transcribe_voice(msg["id"], att["id"]))

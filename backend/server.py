@@ -171,6 +171,10 @@ async def startup():
 @app.on_event("shutdown")
 async def shutdown():
     app.state.stop.set()
+    with suppress(Exception):
+        from core import CURRENT_ENV
+        CURRENT_ENV.set("main")
+        await reliability.record_shutdown()
     hri_routes.shutdown()
     for t in (*app.state.bg, app.state.worker):
         t.cancel()

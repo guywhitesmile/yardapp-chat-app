@@ -43,7 +43,7 @@ async function run(job) {
     const prog = (i) => (e) => { done[i] = e.loaded; patch(job.client_id, { p: Math.min(0.96, 0.03 + (done.reduce((a, b) => a + b, 0) / total) * 0.93) }); };
     let r;
     if (job.kind === "voice") {
-      const fd = new FormData(); fd.append("file", files[0]); fd.append("client_id", job.client_id);
+      const fd = new FormData(); fd.append("file", files[0]); fd.append("client_id", job.client_id); fd.append("client_created_at", job.created_at);
       r = await api.post(`/channels/${job.channel_id}/voice`, fd, { timeout: 0, onUploadProgress: prog(0) });  // the server keeps one voice note per client_id
       const aid = (r.data.attachment_ids || [])[0];
       if (aid) rememberMedia(aid, files[0], peekMedia(job.items[0].id));
@@ -61,14 +61,15 @@ async function run(job) {
       }));
       const cur = jobs.find((j) => j.client_id === job.client_id) || job;
       r = await api.post(`/channels/${job.channel_id}/messages`, { text: job.text, client_id: job.client_id, attachment_ids: atts.map((a) => a.id),
-        kind: job.kind, analyse: cur.analyse ?? true, reply_to: job.reply_to }, { timeout: 30000 });
+        kind: job.kind, analyse: cur.analyse ?? true, reply_to: job.reply_to, client_created_at: job.created_at }, { timeout: 30000 });
     }
     patch(job.client_id, { p: 1, server_id: r.data.id, running: false });
     forget(job.client_id);
     sent();
     window.dispatchEvent(new CustomEvent("ya:upload-done", { detail: job.channel_id }));
   } catch (e) {
-    if (!retryable(e)) { toast.error(`Not sent: ${errMsg(e)}`); dropUpload(job.client_id); return; }
+    // refused (too big, wrong type, no longer in the chat): stays in the chat as "Not sent" with Retry and Remove, kept on the phone
+    if (!retryable(e)) { toast.error(`Not sent: ${errMsg(e)}`); patch(job.client_id, { failed: true, refused: errMsg(e), running: false }); return; }
     // weak signal or server restarting: nothing is lost, it tries again by itself (and the ring doubles as a retry button)
     const cur = jobs.find((j) => j.client_id === job.client_id);
     if (!cur) return;
@@ -90,8 +91,8 @@ export function startUpload({ channel_id, kind, files, text = "", reply_to, user
   keep(job).then(() => run(jobs.find((j) => j.client_id === client_id) || job));
 }
 
-export const retryUpload = (cid) => { const j = jobs.find((x) => x.client_id === cid); if (j && !j.server_id && !j.running) run(j); };
-export const retryAllUploads = () => jobs.filter((j) => j.failed).forEach((j) => retryUpload(j.client_id));
+export const retryUpload = (cid) => { const j = jobs.find((x) => x.client_id === cid); if (j && !j.server_id && !j.running) { patch(cid, { refused: null }); run({ ...j, refused: null }); } };
+export const retryAllUploads = () => jobs.filter((j) => j.failed && !j.refused).forEach((j) => retryUpload(j.client_id));
 
 // after the app was closed: everything still on the phone goes back into its chat and carries on sending
 let resumed = false;
