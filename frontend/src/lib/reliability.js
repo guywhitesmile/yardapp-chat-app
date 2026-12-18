@@ -40,7 +40,7 @@ export function useReliableSending(me) {
       clearInterval(t1); clearInterval(t2); clearInterval(t3); clearTimeout(soon); window.removeEventListener("online", kick); document.removeEventListener("visibilitychange", onShow);
       window.removeEventListener("ya:outbox", changed); window.removeEventListener("ya:upload-done", changed); window.removeEventListener("pagehide", bye);
     };
-  }, [me?.user_id]);
+  }, [me?.user_id]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
 export function signOutDevice(signOut, question) {

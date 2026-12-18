@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { Plus, Camera, Mic, SendHorizontal, Trash2, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip, Search, X, Ban, Forward, Pencil, Lock } from "lucide-react";
+import { Plus, Camera, Mic, SendHorizontal, Trash2, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip, Search, X, Ban, Forward, Pencil } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache, retryable, readCache } from "@/lib/api";
@@ -16,7 +16,7 @@ import { Album, Lightbox, PhotoSendPreview, UploadRing, VideoAtt } from "@/compo
 import { useUploads, startUpload, retryUpload, dropUpload } from "@/lib/uploads";
 import { enterThread } from "@/lib/slide";
 import { getMedia } from "@/lib/media";
-import { VoicePlayer, useHoldRecorder } from "@/components/chat/Voice";
+import { VoicePlayer, useVoiceRecorder, VoiceRecorderBar } from "@/components/chat/Voice";
 import { useMe, can } from "@/App";
 
 const NAME_COLOURS = ["#1f7aec", "#2e8b57", "#c2185b", "#e65100", "#6a1b9a", "#00838f", "#b7472a", "#558b2f"];
@@ -572,10 +572,10 @@ export function ChatThreadInner() {
   useEffect(() => {
     (msgs.data || []).slice(-30).flatMap((m) => m.attachments || []).filter((a) => /^(image|audio)\//.test(a.mime)).forEach((a) => getMedia(a.id).catch(() => {}));
   }, [msgs.data?.length]); // eslint-disable-line
-  const rec = useHoldRecorder((blob) => {
+  const rec = useVoiceRecorder((blob) => {
     startUpload({ channel_id: id, kind: "voice", files: [new File([blob], "voice.webm", { type: blob.type.split(";")[0] })], user_id: me.user_id });
     setAtBottom(true);
-  });
+  }, () => toast("Swipe up on the mic to record a voice note", { id: "voice-hint" }));
   const flag = (f) => api.post(`/channels/${id}/flags`, f).then(() => toast.success("Updated"));
   const canEdit = (m) => m.author_id === me.user_id && !m.deleted && !m.pending && (m.kind || "text") === "text" && !(m.attachments || []).length && ageMs(m) < 15 * 60e3;
   const canDeleteAll = (m) => !m.deleted && (can(me, "users.manage") || (m.author_id === me.user_id && ageMs(m) < 2 * 864e5));
@@ -659,14 +659,7 @@ export function ChatThreadInner() {
         <div className="flex items-end gap-2">
           <input ref={fileRef} type="file" hidden multiple onChange={(e) => { pickFiles(e.target.files); e.target.value = ""; }} accept="image/*,video/*,application/pdf,.csv,.xlsx,.docx,.txt" data-testid="composer-file-input" />
           <input ref={camRef} type="file" hidden accept="image/*" capture="environment" onChange={(e) => { pickFiles(e.target.files); e.target.value = ""; }} data-testid="composer-camera-input" />
-          {rec.st ? (
-            <div className="flex-1 h-9 flex items-center gap-3 px-2" data-testid="voice-recording">
-              {rec.st.locked ? <button onClick={rec.cancel} aria-label="Discard recording" data-testid="voice-discard"><Trash2 className="h-6 w-6 text-[#54656f]" /></button> : <span className="h-2.5 w-2.5 rounded-full bg-[#e5484d] animate-pulse" />}
-              <span className="text-[17px] tabular-nums">{rec.fmt(rec.st.secs)}</span>
-              {!rec.st.locked && <span className="flex-1 text-center text-[15px] text-[#667781]" style={{ transform: `translateX(${rec.st.dx / 2}px)` }}>‹ Slide to cancel</span>}
-              {!rec.st.locked && <Lock className="h-4 w-4 text-[#8696a0]" />}
-            </div>
-          ) : <>
+          {rec.st ? <VoiceRecorderBar rec={rec} /> : <>
             <button aria-label="Attach file" onClick={() => fileRef.current.click()} className="h-10 w-9 shrink-0 flex items-center justify-center text-[#1f3a2e]" data-testid="composer-attach-btn"><Plus className="h-7 w-7" strokeWidth={1.5} /></button>
             {sEntries.length > 0 ? (
               <div className="flex-1 min-h-[40px] rounded-[14px] bg-white border-[1.5px] border-[#9fb3a2] px-3.5 flex items-center text-[15px] text-[#2f4a3c]" data-testid="composer-structured-summary">
@@ -681,13 +674,15 @@ export function ChatThreadInner() {
           </>}
           {canSend && !rec.st ? (
             <button aria-label={editing ? "Save edit" : "Send"} onMouseDown={(e) => e.preventDefault()} onClick={send} disabled={busy} className="h-10 w-10 rounded-[12px] bg-[#1f3a2e] text-white flex items-center justify-center shrink-0 active:scale-95 transition-transform" data-testid="composer-send-btn">{editing ? <Check className="h-5 w-5" /> : <SendHorizontal className="h-[18px] w-[18px]" />}</button>
-          ) : rec.st?.locked ? (
-            <button aria-label="Send voice note" onClick={rec.send} className="h-10 w-10 rounded-[12px] bg-[#1f3a2e] text-white flex items-center justify-center shrink-0" data-testid="voice-send"><SendHorizontal className="h-[18px] w-[18px]" /></button>
-          ) : (
-            <button aria-label="Hold to record voice note" {...rec.bind} disabled={busy} style={{ touchAction: "none" }}
-              className={`h-10 w-10 rounded-[12px] flex items-center justify-center shrink-0 text-white select-none ${rec.st ? "bg-[#e5484d] scale-125" : "bg-[#1f3a2e]"} transition-transform`} data-testid="composer-voice-btn">
-              <Mic className="h-[19px] w-[19px]" />
-            </button>
+          ) : rec.st ? null : (
+            <div className="relative shrink-0">
+              {rec.lift != null && <div className="absolute bottom-12 left-1/2 -translate-x-1/2 flex flex-col items-center text-[#54656f] pointer-events-none" data-testid="voice-swipe-hint">
+                <ChevronDown className="h-5 w-5 rotate-180 animate-bounce" style={{ opacity: rec.lift > 45 ? 0.3 : 1 }} /></div>}
+              <button aria-label="Swipe up to record voice note" {...rec.bind} disabled={busy} style={{ touchAction: "none", transform: `translateY(${-(rec.lift || 0)}px)` }}
+                className={`h-10 w-10 rounded-[12px] flex items-center justify-center text-white select-none ${rec.lift > 45 ? "bg-[#e5484d]" : "bg-[#1f3a2e]"} transition-colors`} data-testid="composer-voice-btn">
+                <Mic className="h-[19px] w-[19px]" />
+              </button>
+            </div>
           )}
         </div>
       </div>}

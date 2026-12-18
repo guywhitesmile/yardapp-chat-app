@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Play, Pause } from "lucide-react";
+import { Play, Pause, Trash2, SendHorizontal, Mic } from "lucide-react";
 import { useAttUrl } from "@/components/chat/Media";
 
 const BARS = 36;
@@ -48,45 +48,87 @@ export function VoicePlayer({ a, mine }) {
   );
 }
 
-export function useHoldRecorder(onSend) {
+const LIVE = 48;
+// swipe up on the mic to start; the recording then stays on with bin, pause and send, like WhatsApp
+export function useVoiceRecorder(onSend, onHint) {
   const [st, setSt] = useState(null);
+  const [lift, setLift] = useState(null);
   const r = useRef({});
-  useEffect(() => () => { clearInterval(r.current.timer); r.current.stream?.getTracks().forEach((t) => t.stop()); }, []);
-  const finish = (send) => {
+  const stopAll = () => {
     const x = r.current;
     clearInterval(x.timer);
+    x.stream?.getTracks().forEach((t) => t.stop());
+    x.ctx?.close?.().catch(() => {});
+  };
+  useEffect(() => () => { r.current.send = false; r.current.mr?.state !== "inactive" && r.current.mr?.stop(); stopAll(); }, []); // eslint-disable-line
+  const elapsed = () => { const x = r.current; return (x.acc || 0) + (x.paused ? 0 : Date.now() - x.since); };
+  const finish = (send) => {
+    const x = r.current;
     if (!x.mr) return;
-    x.send = send && (Date.now() - x.t0) > 700;
-    x.mr.stop();
+    x.send = send && elapsed() > 500;
+    if (x.mr.state !== "inactive") x.mr.stop();
     x.mr = null;
+    clearInterval(x.timer);
     setSt(null);
   };
-  const start = async (e) => {
-    e.preventDefault();
-    r.current.x0 = e.clientX; r.current.y0 = e.clientY;
+  const start = async () => {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = Ctx ? new Ctx() : null;  // made inside the swipe so the phone allows it
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mr = new MediaRecorder(stream), chunks = [];
-      mr.ondataavailable = (ev) => chunks.push(ev.data);
-      mr.onstop = () => { stream.getTracks().forEach((t) => t.stop()); if (r.current.send) onSend(new Blob(chunks, { type: mr.mimeType || "audio/webm" })); };
-      mr.start();
-      Object.assign(r.current, { mr, stream, t0: Date.now(), locked: false, timer: setInterval(() => setSt((s) => s && { ...s, secs: (Date.now() - r.current.t0) / 1000 }), 250) });
-      setSt({ secs: 0, locked: false, dx: 0 });
-      if (r.current.released) finish(false);
-    } catch { alert("Microphone permission denied — you can type instead."); }
+      mr.ondataavailable = (ev) => ev.data?.size && chunks.push(ev.data);
+      mr.onstop = () => { stopAll(); if (r.current.send) onSend(new Blob(chunks, { type: mr.mimeType || "audio/webm" })); };
+      let an = null, buf = null;
+      if (ctx) { an = ctx.createAnalyser(); an.fftSize = 512; buf = new Uint8Array(an.fftSize); ctx.createMediaStreamSource(stream).connect(an); ctx.resume?.(); }
+      mr.start(1000);
+      Object.assign(r.current, { mr, stream, ctx, acc: 0, since: Date.now(), paused: false, send: false });
+      r.current.timer = setInterval(() => {
+        const x = r.current;
+        let lvl = 0;
+        if (an && !x.paused) { an.getByteTimeDomainData(buf); let s = 0; for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; s += v * v; } lvl = Math.min(1, Math.sqrt(s / buf.length) * 4.5); }
+        setSt((p) => p && { ...p, secs: elapsed() / 1000, bars: x.paused ? p.bars : [...p.bars, Math.max(0.08, lvl)].slice(-LIVE) });
+      }, 100);
+      setSt({ secs: 0, paused: false, bars: [] });
+    } catch { ctx?.close?.(); alert("Microphone permission denied — you can type instead."); }
+  };
+  const togglePause = () => {
+    const x = r.current;
+    if (!x.mr) return;
+    if (x.paused) { x.mr.resume?.(); x.since = Date.now(); x.paused = false; } else { x.mr.pause?.(); x.acc = elapsed(); x.paused = true; }
+    setSt((p) => p && { ...p, paused: x.paused });
   };
   const bind = {
-    onPointerDown: (e) => { r.current.released = false; e.currentTarget.setPointerCapture?.(e.pointerId); start(e); },
-    onPointerMove: (e) => {
-      const x = r.current;
-      if (!x.mr || x.locked) return;
-      const dx = Math.min(0, e.clientX - x.x0), dy = e.clientY - x.y0;
-      if (dx < -110) return finish(false);
-      if (dy < -70) { x.locked = true; setSt((s) => s && { ...s, locked: true, dx: 0 }); return; }
-      setSt((s) => s && { ...s, dx });
+    onPointerDown: (e) => { e.preventDefault(); e.currentTarget.setPointerCapture?.(e.pointerId); r.current.y0 = e.clientY; setLift(0); },
+    onPointerMove: (e) => { if (r.current.y0 != null) setLift(Math.max(0, Math.min(80, r.current.y0 - e.clientY))); },
+    onPointerUp: (e) => {
+      const up = r.current.y0 != null && r.current.y0 - e.clientY;
+      r.current.y0 = null; setLift(null);
+      if (up > 45) start(); else onHint?.();
     },
-    onPointerUp: () => { r.current.released = true; if (!r.current.locked) finish(true); },
-    onPointerCancel: () => { r.current.released = true; if (!r.current.locked) finish(false); },
+    onPointerCancel: () => { r.current.y0 = null; setLift(null); },
   };
-  return { st, bind, send: () => finish(true), cancel: () => finish(false), fmt };
+  return { st, lift, bind, send: () => finish(true), cancel: () => finish(false), togglePause };
+}
+
+export function VoiceRecorderBar({ rec }) {
+  const { st } = rec;
+  const bars = [...Array(Math.max(0, LIVE - st.bars.length)).fill(0), ...st.bars];
+  return (
+    <div className="w-full" data-testid="voice-recording">
+      <div className="flex items-center gap-3 px-1 h-10">
+        <span className={`text-[17px] tabular-nums w-12 shrink-0 ${st.paused ? "text-[#667781]" : "text-[#e5484d]"}`} data-testid="voice-timer">{fmt(st.secs)}</span>
+        <div className="flex-1 h-8 flex items-center justify-end gap-[2px] overflow-hidden" data-testid="voice-live-wave">
+          {bars.map((v, i) => <span key={i} className="flex-1 max-w-[4px] rounded-full transition-[height] duration-100" style={{ height: `${Math.max(v, 0.08) * 100}%`, background: v ? "#1f3a2e" : "#cfd6cc" }} />)}
+        </div>
+      </div>
+      <div className="flex items-center justify-between px-1 pt-1">
+        <button onClick={rec.cancel} aria-label="Delete recording" className="h-11 w-11 flex items-center justify-center text-[#54656f] active:scale-90 transition-transform" data-testid="voice-discard"><Trash2 className="h-6 w-6" /></button>
+        <button onClick={rec.togglePause} aria-label={st.paused ? "Carry on recording" : "Pause recording"} className="h-11 w-11 flex items-center justify-center text-[#e5484d] active:scale-90 transition-transform" data-testid="voice-pause">
+          {st.paused ? <Mic className="h-7 w-7" /> : <Pause className="h-7 w-7 fill-current" />}
+        </button>
+        <button onClick={rec.send} aria-label="Send voice note" className="h-11 w-11 rounded-full bg-[#1f3a2e] text-white flex items-center justify-center active:scale-90 transition-transform" data-testid="voice-send"><SendHorizontal className="h-5 w-5" /></button>
+      </div>
+    </div>
+  );
 }
