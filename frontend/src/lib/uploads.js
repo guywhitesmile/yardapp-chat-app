@@ -28,10 +28,11 @@ const unsentBefore = (j) => !j.server_id && !j.refused;
 outbox.setBlocker((item) => jobs.some((j) => j.channel_id === item.channel_id && unsentBefore(j) && j.created_at < item.created_at));
 const turnWaiting = (job) => jobs.some((j) => j.client_id !== job.client_id && j.channel_id === job.channel_id && unsentBefore(j) && j.created_at < job.created_at)
   || outbox.all().some((i) => !i.failed && i.channel_id === job.channel_id && i.created_at < job.created_at);
-async function waitTurn(job) {
-  while (turnWaiting(job)) { outbox.flush(); await new Promise((r) => setTimeout(r, 400)); }
+async function waitTurn(job, tick) {
+  while (turnWaiting(job)) { tick(); outbox.flush(); await new Promise((r) => setTimeout(r, 400)); }
+  tick();
 }
-export const dropUpload = (cid) => { jobs = jobs.filter((j) => j.client_id !== cid); forget(cid); emit(); outbox.flush(); window.dispatchEvent(new CustomEvent("ya:upload-done")); };
+export const dropUpload = (cid) => { jobs = jobs.filter((j) => j.client_id !== cid); stops[cid]?.abort(); clearTimeout(timers[cid]); forget(cid); emit(); outbox.flush(); window.dispatchEvent(new CustomEvent("ya:upload-done")); };
 export const unsentUploads = () => jobs.filter((j) => !j.server_id);
 
 export function useUploads(channelId) {
@@ -40,20 +41,30 @@ export function useUploads(channelId) {
   return list.filter((j) => j.channel_id === channelId);
 }
 
-const timers = {};
+const timers = {}, stops = {};
+const STALL_MS = 60000;  // no progress for a minute on a weak signal: stop that try and start a fresh one
 async function run(job) {
   if (job.running) return;
   clearTimeout(timers[job.client_id]);
   patch(job.client_id, { failed: false, running: true, p: Math.max(0.03, job.p || 0) });
+  const ctl = new AbortController();
+  stops[job.client_id] = ctl;
+  let moved = Date.now();
+  const dog = setInterval(() => { if (Date.now() - moved > STALL_MS) ctl.abort(); }, 5000);
+  const gone = () => !jobs.some((j) => j.client_id === job.client_id);
+  const alive = () => { moved = Date.now(); };
   try {
     const files = await Promise.all(job.files.map((f) => shrinkImage(f)));
     const total = files.reduce((a, f) => a + f.size, 0) || 1, done = files.map((_, i) => (job.atts?.[i] ? files[i].size : 0));
-    const prog = (i) => (e) => { done[i] = e.loaded; patch(job.client_id, { p: Math.min(0.96, 0.03 + (done.reduce((a, b) => a + b, 0) / total) * 0.93) }); };
+    const prog = (i) => (e) => { moved = Date.now(); done[i] = e.loaded; patch(job.client_id, { p: Math.min(0.96, 0.03 + (done.reduce((a, b) => a + b, 0) / total) * 0.93) }); };
+    const opts = (i) => ({ timeout: 0, onUploadProgress: prog(i), signal: ctl.signal });
     let r;
     if (job.kind === "voice") {
-      await waitTurn(job);
+      await waitTurn(job, alive);
+      if (gone()) return;
+      moved = Date.now();
       const fd = new FormData(); fd.append("file", files[0]); fd.append("client_id", job.client_id); fd.append("client_created_at", job.created_at);
-      r = await api.post(`/channels/${job.channel_id}/voice`, fd, { timeout: 0, onUploadProgress: prog(0) });  // the server keeps one voice note per client_id
+      r = await api.post(`/channels/${job.channel_id}/voice`, fd, opts(0));  // the server keeps one voice note per client_id
       const aid = (r.data.attachment_ids || [])[0];
       if (aid) rememberMedia(aid, files[0], peekMedia(job.items[0].id));
     } else {
@@ -61,7 +72,8 @@ async function run(job) {
       await Promise.all(files.map(async (f, i) => {
         if (atts[i]) return;  // already on the server from an earlier try
         const fd = new FormData(); fd.append("file", f); fd.append("channel_id", job.channel_id);
-        atts[i] = (await api.post("/attachments", fd, { timeout: 0, onUploadProgress: prog(i) })).data;
+        atts[i] = (await api.post("/attachments", fd, opts(i))).data;
+        if (gone()) return;
         rememberMedia(atts[i].id, f, peekMedia(job.items[i].id));
         const cur = jobs.find((j) => j.client_id === job.client_id) || job;
         const analyse = cur.analyse ?? null;
@@ -69,7 +81,8 @@ async function run(job) {
         keep(jobs.find((j) => j.client_id === job.client_id));
       }));
       const cur = jobs.find((j) => j.client_id === job.client_id) || job;
-      await waitTurn(job);
+      await waitTurn(job, alive);
+      if (gone()) return;  // removed by the person while it was going up: never posted
       r = await api.post(`/channels/${job.channel_id}/messages`, { text: job.text, client_id: job.client_id, attachment_ids: atts.map((a) => a.id),
         kind: job.kind, analyse: cur.analyse ?? true, reply_to: job.reply_to, client_created_at: job.created_at }, { timeout: 30000 });
     }
@@ -79,6 +92,7 @@ async function run(job) {
     sent();
     window.dispatchEvent(new CustomEvent("ya:upload-done", { detail: job.channel_id }));
   } catch (e) {
+    if (gone()) return;
     // refused (too big, wrong type, no longer in the chat): stays in the chat as "Not sent" with Retry and Remove, kept on the phone
     if (!retryable(e)) { toast.error(`Not sent: ${errMsg(e)}`); patch(job.client_id, { failed: true, refused: errMsg(e), running: false }); keep(jobs.find((j) => j.client_id === job.client_id)); outbox.flush(); return; }
     // weak signal or server restarting: nothing is lost, it tries again by itself (and the ring doubles as a retry button)
@@ -87,6 +101,9 @@ async function run(job) {
     const n = (cur.tries || 0) + 1;
     patch(job.client_id, { failed: true, running: false, tries: n });
     timers[job.client_id] = setTimeout(() => retryUpload(job.client_id), Math.min(30000, 2000 * 2 ** n));
+  } finally {
+    clearInterval(dog);
+    if (stops[job.client_id] === ctl) delete stops[job.client_id];
   }
 }
 

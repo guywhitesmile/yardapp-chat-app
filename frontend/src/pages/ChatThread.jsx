@@ -428,7 +428,7 @@ export function ChatThreadInner() {
     ...uploads.filter((u) => !base.some((m) => m.client_id === u.client_id)).map((u) => ({ id: u.client_id, client_id: u.client_id, author_id: me.user_id, author_name: me.name, pending: true,
       kind: u.kind, text: u.text, created_at: u.created_at, attachments: u.items, upload: { p: u.p, failed: u.failed },
       // still failing after a few tries: Retry/Remove shown, so one stuck file never holds up the chat for good
-      failed: u.refused || (u.failed && u.tries >= 3 ? "Still trying to send, the connection keeps dropping" : null) }))]
+      failed: u.refused || (u.tries >= 3 && !u.server_id ? "Still trying to send, the connection keeps dropping" : null) }))]
     .sort((a, b) => (a.created_at < b.created_at ? -1 : 1))]  // unsent items in the order they were entered, as they will arrive
     .map((m) => ({ ...m, pinned: pinnedIds.has(m.id) }))
     .flatMap((m) => (gone[m.id] === "me" ? [] : gone[m.id] === "everyone" && !m.deleted ? [{ ...m, deleted: true, text: "", attachments: [], structured: null, reactions: {} }] : [m]));
