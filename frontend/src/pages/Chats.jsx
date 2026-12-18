@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { api, useFetch, fmtTime, errMsg, readCache } from "@/lib/api";
 import { Spinner, ErrorNote, Btn, inputCls } from "@/components/Shell";
 import AskPanel from "@/components/AskPanel";
+import { slideInto } from "@/lib/slide";
 
 
 const Avatar = ({ c }) => c.photo ? (
@@ -20,13 +21,18 @@ const Avatar = ({ c }) => c.photo ? (
 function ChatRow({ c, onHold }) {
   const unread = c.unread > 0;
   const t = useRef({});
+  const nav = useNavigate();
   const hold = () => { t.current.long = true; onHold(c); };
   return (
     <div className="flex items-center pl-4 select-none" style={{ WebkitTouchCallout: "none" }}
       onTouchStart={() => { t.current = { timer: setTimeout(hold, 450) }; }} onTouchMove={() => clearTimeout(t.current.timer)}
       onTouchEnd={(e) => { clearTimeout(t.current.timer); if (t.current.long && e.cancelable) e.preventDefault(); }}
       onContextMenu={(e) => { e.preventDefault(); if (!t.current.long) onHold(c); }}>
-      <Link to={`/chat/${c.id}`} onClick={(e) => { if (t.current.long) { e.preventDefault(); t.current.long = false; } }} draggable={false}
+      <Link to={`/chat/${c.id}`} onClick={(e) => {
+        if (t.current.long) { e.preventDefault(); t.current.long = false; return; }
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault(); slideInto(() => nav(`/chat/${c.id}`));
+      }} draggable={false}
         className="flex items-center gap-3 flex-1 min-w-0 active:bg-[#eef1ea] transition-colors" data-testid={`chat-row-${c.name.replace(/\W+/g, "-").toLowerCase()}`}>
         <Avatar c={c} />
         <div className="flex-1 min-w-0 py-3 pr-4 border-b border-[#e7e8e1]">

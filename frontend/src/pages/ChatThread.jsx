@@ -14,6 +14,7 @@ import { haptic } from "@/lib/haptic";
 import { sent } from "@/lib/sounds";
 import { Album, Lightbox, PhotoSendPreview, UploadRing, VideoAtt } from "@/components/chat/Media";
 import { useUploads, startUpload, retryUpload, dropUpload } from "@/lib/uploads";
+import { enterThread } from "@/lib/slide";
 import { getMedia } from "@/lib/media";
 import { VoicePlayer, useHoldRecorder } from "@/components/chat/Voice";
 import { useMe, can } from "@/App";
@@ -374,6 +375,7 @@ export function ChatThreadInner() {
   const [reply, setReply] = useState(null);
   const [editing, setEditing] = useState(null);
   const [busy] = useState(false);
+  useLayoutEffect(() => { enterThread(document.querySelector('[data-testid="chat-thread"]')); }, []);  // slide in from the right, like WhatsApp
   const [st, setSt] = useState(emptyStructured());
   const [horses, setHorses] = useState([]);
   const [menu, setMenu] = useState(null);
