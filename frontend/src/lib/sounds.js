@@ -40,8 +40,16 @@ export function pop() {
   drop(c, 0, 420, 980, 0.05, 0.22);
 }
 
-// your own message going out
+// your own message going out: a short, crisp pop (quick downward pitch snap plus a tiny click of air)
 export function sent() {
   const c = ac(); if (!c || c.state !== "running") return;
-  drop(c, 0, 600, 1500, 0.035, 0.2);
+  const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+  o.type = "sine"; o.frequency.setValueAtTime(1100, t); o.frequency.exponentialRampToValueAtTime(320, t + 0.03);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.26, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.07);
+  const n = c.createBuffer(1, Math.floor(c.sampleRate * 0.012), c.sampleRate), d = n.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+  const s = c.createBufferSource(), bp = c.createBiquadFilter(), ng = c.createGain();
+  s.buffer = n; bp.type = "bandpass"; bp.frequency.value = 1800; bp.Q.value = 1.2; ng.gain.value = 0.12;
+  s.connect(bp); bp.connect(ng); ng.connect(c.destination); s.start(t);
 }
