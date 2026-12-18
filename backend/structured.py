@@ -246,7 +246,8 @@ async def complete_structured(member, msg: dict) -> dict:
     p = msg["structured_pending"]
     label = TYPES[p["type"]]["label"]
     # horse records carry the time it was entered on the phone, even if it reached the server later
-    source = {"message_id": msg["id"], "channel_id": msg["channel_id"], "author_id": msg["author_id"], "at": msg.get("entered_at") or msg["created_at"], "text": msg["text"], "structured": True}
+    source = {"message_id": msg["id"], "channel_id": msg["channel_id"], "author_id": msg["author_id"], "author_name": msg.get("author_name"),
+              "at": msg.get("entered_at") or msg["created_at"], "submitted_at": msg["created_at"], "text": msg["text"], "structured": True}
     rows = await _save(member, p["type"], p["entries"], source, {"message_id": msg["id"], "channel_id": msg["channel_id"]})
     st = {"type": p["type"], "label": label, "entries": [{k: r[k] for k in ("id", "horse_id", "horse_name", "values", "status")} for r in rows]}
     await db.messages.update_one({"id": msg["id"]}, {"$set": {"structured": st}, "$unset": {"structured_pending": "", "st_claim": ""}})
@@ -262,7 +263,7 @@ async def _save(member, t: str, entries: list[dict], source: dict, link: dict) -
             rows.append(ex)
             continue
         row = {"id": f"{source['message_id']}:{i}", **link, "sender_id": member["user_id"], "sender_name": member.get("name"),
-               "reported_at": source["at"], "type": t, "type_label": label, "horse_id": e["horse_id"], "horse_name": e["horse_name"],
+               "reported_at": source["at"], "submitted_at": source.get("submitted_at") or source["at"], "type": t, "type_label": label, "horse_id": e["horse_id"], "horse_name": e["horse_name"],
                "values": e["values"], "record": None, "status": "saved"}
         try:
             row["record"] = await _record(member, t, e, i, source)

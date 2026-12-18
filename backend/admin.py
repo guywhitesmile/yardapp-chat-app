@@ -21,6 +21,24 @@ class ViewAsIn(BaseModel):
     role: str
 
 
+class ProfileIn(BaseModel):
+    first_name: str
+    last_name: str
+
+
+@router.post("/me/profile")
+async def set_profile(body: ProfileIn, member: dict = Depends(current_member)):
+    """New staff give their first and last name once, while waiting for approval; after that only an administrator changes names."""
+    first, last = body.first_name.strip()[:60], body.last_name.strip()[:60]
+    if not first or not last:
+        raise HTTPException(422, "First name and last name are both required")
+    if member["role"] != "pending" and member.get("first_name") and member.get("last_name"):
+        raise HTTPException(409, "Ask an administrator to change your name")
+    await db.users.update_one({"user_id": member["user_id"]}, {"$set": {"first_name": first, "last_name": last, "name": f"{first} {last}"}})
+    await audit(member["user_id"], "user.profile", "user", member["user_id"], {"name": f"{first} {last}"})
+    return {"ok": True, "name": f"{first} {last}"}
+
+
 @router.post("/preview-role")
 async def preview_role(body: ViewAsIn, member: dict = Depends(current_member)):
     if not member.get("preview_auto"):

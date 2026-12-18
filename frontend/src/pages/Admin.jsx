@@ -3,16 +3,29 @@ import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
 import { PageHeader, Spinner, Section, Btn, Card, inputCls } from "@/components/Shell";
 
+function Groups({ u }) {
+  const { data, reload } = useFetch("/admin/channels");
+  if (!data) return <Spinner />;
+  const toggle = async (c, on) => {
+    try { await api.post(`/channels/${c.id}/members`, on ? { add: [u.user_id] } : { remove: [u.user_id] }); toast.success(on ? `Added to ${c.name}` : `Removed from ${c.name}`); reload(); } catch (e) { toast.error(errMsg(e)); }
+  };
+  return (<div className="w-full flex flex-wrap gap-x-4 gap-y-1 pl-1 pb-1" data-testid={`user-groups-${u.user_id}`}>{data.map((c) => (
+    <label key={c.id} className="text-xs flex gap-1 items-center"><input type="checkbox" checked={c.member_ids.includes(u.user_id)} onChange={(e) => toggle(c, e.target.checked)} data-testid={`user-group-${u.user_id}-${c.id}`} />{c.name}</label>))}</div>);
+}
+
 function Users() {
   const { data, reload } = useFetch("/users");
+  const [open, setOpen] = useState(null);
   const set = async (u, body, path = "") => { try { path ? await api.patch(`/users/${u}/role`, body) : await api.patch(`/users/${u}`, body); toast.success("Saved"); reload(); } catch (e) { toast.error(errMsg(e)); } };
   if (!data) return <Spinner />;
   return (<Section title="People & roles">{data.users.map((u) => (
     <div key={u.user_id} className="py-2 border-b text-sm flex flex-wrap items-center gap-2" data-testid={`user-row-${u.user_id}`}>
-      <span className="flex-1 min-w-[160px]"><b>{u.name}</b> {u.demo && <span className="text-[10px] text-[#92400e]">DEMO</span>}<br /><span className="text-xs text-[#6b7280]">{u.email || "no login"}</span></span>
+      <span className="flex-1 min-w-[160px]"><b>{u.name}</b> {u.demo && <span className="text-[10px] text-[#92400e]">DEMO</span>}<br /><span className="text-xs text-[#6b7280]">{[u.email, u.phone].filter(Boolean).join(" · ") || "no login"}</span></span>
       <select className={`${inputCls} w-44`} value={u.role} onChange={(e) => set(u.user_id, { role: e.target.value }, "role")} data-testid={`user-role-${u.user_id}`}>{data.roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>
       <label className="text-xs flex gap-1"><input type="checkbox" checked={!!u.incident_access} onChange={(e) => set(u.user_id, { incident_access: e.target.checked })} />incidents</label>
+      <Btn variant="ghost" onClick={() => setOpen(open === u.user_id ? null : u.user_id)} data-testid={`user-groups-btn-${u.user_id}`}>Groups</Btn>
       <Btn variant={u.active === false ? "primary" : "danger"} onClick={() => set(u.user_id, { active: u.active === false })} data-testid={`user-active-${u.user_id}`}>{u.active === false ? "Restore" : "Revoke"}</Btn>
+      {open === u.user_id && <Groups u={u} />}
     </div>))}<p className="text-xs text-[#6b7280] mt-2">New sign-ups wait as “Awaiting approval” until given a role. Invite people from Manage → Users & Auth.</p></Section>);
 }
 

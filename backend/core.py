@@ -322,11 +322,16 @@ async def current_member(user: dict = Depends(resolve_user)) -> dict:
         is_admin = any(e["email_address"].lower() in admins and (e.get("verification") or {}).get("status") == "verified" for e in emails)
         role = "admin" if is_admin else DEFAULT_ROLE
         email = emails[0]["email_address"] if emails else ""
-        name = " ".join(x for x in [cu.get("first_name"), cu.get("last_name")] if x) or email.split("@")[0]
+        phones = [p["phone_number"] for p in cu.get("phone_numbers", []) if (p.get("verification") or {}).get("status") == "verified"]
+        meta = cu.get("unsafe_metadata") or {}
+        first = (cu.get("first_name") or meta.get("first_name") or "").strip()[:60]
+        last = (cu.get("last_name") or meta.get("last_name") or "").strip()[:60]
+        name = " ".join(x for x in [first, last] if x) or email.split("@")[0] or (phones[0] if phones else "New user")
         await db.users.update_one({"user_id": uid_, "role": {"$in": [None, ""]}}, {"$set": {"role": role}})
         member = await db.users.find_one_and_update(
             {"user_id": uid_},
             {"$setOnInsert": {"user_id": uid_, "id": uid_, "role": role, "name": name, "email": email, "barn_ids": [],
+                              "first_name": first, "last_name": last, "phone": phones[0] if phones else "", "auth_method": "email" if email else "phone",
                               "active": True, "created_at": now_iso(), "yard_id": YARD_ID}},
             upsert=True, projection={"_id": 0}, return_document=ReturnDocument.AFTER)
         if role == "admin":

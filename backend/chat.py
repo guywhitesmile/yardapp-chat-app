@@ -61,7 +61,7 @@ async def save_upload(member, file: UploadFile, scope: str, channel_id: str | No
     aid = uid()
     path = await put_bytes(f"{scope}/{aid}", raw, mime)
     att = {"id": aid, "filename": file.filename, "mime": mime, "size": len(raw), "hash": h, "path": path, "scope": scope,
-           "channel_id": channel_id, "uploader_id": member["user_id"], "created_at": now_iso(), "horse_ids": []}
+           "channel_id": channel_id, "uploader_id": member["user_id"], "uploader_name": member.get("name"), "created_at": now_iso(), "horse_ids": []}
     await db.attachments.insert_one(att)
     att.pop("path")
     return clean(att)
@@ -114,7 +114,7 @@ async def channels(member: dict = Depends(active_member)):
         if c["type"] == "direct":
             others = [x["user_id"] for x in await find_all("memberships", {"channel_id": c["id"]}) if x["user_id"] != member["user_id"]]
             name = (await users_by_id(others)).get(others[0], {}).get("name", "Direct message") if others else "Notes to self"
-        author = (await users_by_id([last["author_id"]])).get(last["author_id"], {}).get("name") if last else None
+        author = (last.get("author_name") or (await users_by_id([last["author_id"]])).get(last["author_id"], {}).get("name")) if last else None
         out.append({**c, "name": name, "pinned": m.get("pinned"), "archived": m.get("archived"), "favorite": m.get("favorite"), "muted": m.get("muted"),
                     "unread": unread, "last_message": {"text": last.get("text") or f"[{last['kind']}]", "author": author, "author_id": last["author_id"], "id": last["id"],
                                                        "created_at": last["created_at"], "kind": last["kind"]} if last else None})
@@ -153,9 +153,9 @@ async def channel_info(cid: str, member: dict = Depends(active_member)):
     ms = await find_all("memberships", {"channel_id": cid})
     us = await users_by_id([m["user_id"] for m in ms])
     c["members"] = [{"user_id": m["user_id"], "name": us.get(m["user_id"], {}).get("name"), "role": us.get(m["user_id"], {}).get("role")} for m in ms]
-    pins = await find_all("messages", {"id": {"$in": c.get("pinned_message_ids") or []}, "deleted": {"$ne": True}}, proj={"_id": 0, "id": 1, "text": 1, "kind": 1, "author_id": 1})
+    pins = await find_all("messages", {"id": {"$in": c.get("pinned_message_ids") or []}, "deleted": {"$ne": True}}, proj={"_id": 0, "id": 1, "text": 1, "kind": 1, "author_id": 1, "author_name": 1})
     order = {p: i for i, p in enumerate(c.get("pinned_message_ids") or [])}
-    c["pinned"] = sorted([{**p, "author_name": us.get(p["author_id"], {}).get("name")} for p in pins], key=lambda p: order.get(p["id"], 9))
+    c["pinned"] = sorted([{**p, "author_name": p.get("author_name") or us.get(p["author_id"], {}).get("name")} for p in pins], key=lambda p: order.get(p["id"], 9))
     return c
 
 
@@ -202,7 +202,7 @@ async def messages(cid: str, before: str = "", limit: int = 60, member: dict = D
         r["starred"] = member["user_id"] in (r.pop("starred_by", None) or [])
         r.pop("hidden_for", None)
         r.pop("edit_history", None)
-        r["author_name"] = us.get(r["author_id"], {}).get("name", "YardApp")
+        r["author_name"] = r.get("author_name") or us.get(r["author_id"], {}).get("name", "YardApp")  # the name as it was when sent
         r["attachments"] = [atts[a] for a in r.get("attachment_ids", []) if a in atts]
         r["read_by"] = sum(1 for m in ms if m["user_id"] != r["author_id"] and (m.get("last_read_at") or "") >= r["created_at"])
         r["member_count"] = len(ms) - 1
@@ -226,7 +226,7 @@ async def post_message(member, cid, body: MsgIn, transcript: str | None = None, 
     # only files uploaded to THIS group can be attached (a file id from another group is ignored, never re-linked)
     allowed = {a["id"] for a in await find_all("attachments", {"id": {"$in": body.attachment_ids or []}, "channel_id": cid}, proj={"_id": 0, "id": 1})}
     body.attachment_ids = [a for a in dict.fromkeys(body.attachment_ids or []) if a in allowed]  # keeps the order the user picked
-    msg = {"id": uid(), "channel_id": cid, "author_id": member["user_id"], "text": body.text, "kind": body.kind, "client_id": body.client_id,
+    msg = {"id": uid(), "channel_id": cid, "author_id": member["user_id"], "author_name": member.get("name"), "text": body.text, "kind": body.kind, "client_id": body.client_id,
            "reply_to": body.reply_to, "attachment_ids": body.attachment_ids, "mentions": mentions, "reactions": {}, "acks": [],
            "transcript": transcript, "transcript_edited": False, "created_at": now_iso(), "server_received_at": now_iso(), "yard_id": "knockeen",
            "push_pending": True, **(extra or {})}

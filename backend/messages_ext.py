@@ -185,7 +185,7 @@ async def search(cid: str, q: str, member: dict = Depends(active_member)):
                                        "$or": [{"text": {"$regex": re.escape(q), "$options": "i"}}, {"transcript": {"$regex": re.escape(q), "$options": "i"}}]},
                           proj={"_id": 0, "id": 1, "text": 1, "transcript": 1, "author_id": 1, "created_at": 1}, sort=[("created_at", -1)], limit=50)
     us = await users_by_id({r["author_id"] for r in rows})
-    return [{**r, "author_name": us.get(r["author_id"], {}).get("name")} for r in rows]
+    return [{**r, "author_name": r.get("author_name") or us.get(r["author_id"], {}).get("name")} for r in rows]
 
 
 def _spawn(coro):

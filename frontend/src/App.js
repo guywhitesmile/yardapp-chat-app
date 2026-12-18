@@ -4,7 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
-import { api, setTokenGetter, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache } from "@/lib/api";
+import { api, errMsg, setTokenGetter, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache } from "@/lib/api";
 import { InAppBanner } from "@/components/InAppBanner";
 import { unlockSound } from "@/lib/sounds";
 import { useReliableSending, signOutDevice } from "@/lib/reliability";
@@ -24,7 +24,9 @@ function ReplayBanner() {
     </div>
   );
 }
-import { BottomNav, Logo, Spinner, Btn } from "@/components/Shell";
+import { BottomNav, Logo, Spinner, Btn, inputCls } from "@/components/Shell";
+import { PhoneSignIn } from "@/components/PhoneSignIn";
+import { toast } from "sonner";
 import Chats from "@/pages/Chats";
 import ChatThread from "@/pages/ChatThread";
 import { startSnapshots } from "@/lib/snapshot";
@@ -71,11 +73,36 @@ function Pending({ me }) {
     <AuthPage>
       <div className="max-w-sm text-center space-y-3" data-testid="pending-approval">
         <h1 className="text-2xl font-bold">Awaiting approval</h1>
-        <p className="text-sm text-[#6b7280]">Signed in as {me.email}. An administrator must approve your account and assign your role before you can see yard data.</p>
+        {!(me.first_name && me.last_name) && me.phone ? <NameForm /> : <>
+          <p className="text-sm text-[#6b7280]">Signed in as {me.name}{me.email || me.phone ? ` (${me.email || me.phone})` : ""}. An administrator must approve your account and assign your role before you can see yard data.</p>
+        </>}
         <Btn variant="ghost" onClick={() => signOutDevice(signOut, "Sign out of YardApp on this device?")} data-testid="pending-signout">Sign out</Btn>
       </div>
     </AuthPage>
   );
+}
+
+// a new staff member without a name on record (e.g. registered before names were asked) gives it once
+function NameForm() {
+  const [f, setF] = useState(""), [l, setL] = useState("");
+  const save = async (e) => {
+    e.preventDefault();
+    try { await api.post("/me/profile", { first_name: f, last_name: l }); window.location.reload(); } catch (er) { toast.error(errMsg(er)); }
+  };
+  return (
+    <form className="space-y-2 text-left" onSubmit={save} data-testid="pending-name-form">
+      <p className="text-sm text-[#6b7280]">Please add your name so the office knows who you are.</p>
+      <input className={inputCls} placeholder="First name" value={f} onChange={(e) => setF(e.target.value)} data-testid="pending-first-name" />
+      <input className={inputCls} placeholder="Last name" value={l} onChange={(e) => setL(e.target.value)} data-testid="pending-last-name" />
+      <Btn className="w-full" disabled={!f.trim() || !l.trim()} data-testid="pending-name-save">Save</Btn>
+    </form>
+  );
+}
+
+function PhoneRoute() {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (isLoaded && isSignedIn) return <Navigate to="/" replace />;
+  return <AuthPage><PhoneSignIn /></AuthPage>;
 }
 
 function Signed() {
@@ -151,7 +178,7 @@ function Signed() {
 function Gate() {
   const { isLoaded, isSignedIn } = useAuth();
   if (!isLoaded) return localStorage.getItem("ya_me") ? <Signed /> : <Spinner label="Opening YardApp" />;
-  return isSignedIn ? <Signed /> : <Navigate to="/sign-in" replace />;
+  return isSignedIn ? <Signed /> : <Navigate to="/phone" replace />;
 }
 
 function App() {
@@ -169,6 +196,7 @@ function App() {
       <ClerkAuthProvider>
         <Toaster position="top-center" richColors offset={{ top: "calc(var(--sat) + 16px)" }} mobileOffset={{ top: "calc(var(--sat) + 12px)" }} />
         <Routes>
+          <Route path="/phone" element={<PhoneRoute />} />
           <Route path="/sign-in/*" element={auto ? <Navigate to="/" replace /> : <AuthPage><SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" withSignUp /></AuthPage>} />
           <Route path="/sign-up/*" element={auto ? <Navigate to="/" replace /> : <AuthPage><SignUp routing="path" path="/sign-up" signInUrl="/sign-in" /></AuthPage>} />
           <Route path="*" element={auto ? <Signed /> : <Gate />} />
