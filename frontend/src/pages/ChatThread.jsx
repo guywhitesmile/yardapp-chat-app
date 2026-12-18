@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import { Plus, Camera, Mic, SendHorizontal, Trash2, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip, Search, X, Ban, Forward, Pencil } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache, retryable, readCache } from "@/lib/api";
+import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache, retryable, readCache, refreshChatsCopy } from "@/lib/api";
 import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
 import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked, typeDef, formSummary, useStructuredTypes } from "@/components/StructuredInput";
@@ -47,6 +47,7 @@ function slideBack(go) {
     under.setAttribute("aria-hidden", "true");
     under.style.cssText = "position:fixed;inset:0;z-index:40;overflow:hidden;pointer-events:none;background:#f8f7f2;padding-top:var(--sat);transform:translateX(-28%);transition:transform 240ms cubic-bezier(.25,.8,.3,1)";
     under.innerHTML = snap.h;
+    refreshChatsCopy(under);
     const y = +(sessionStorage.getItem(`ya_y:${prev}`) || 0);
     [...under.children].forEach((c) => { if (getComputedStyle(c).position !== "fixed") c.style.marginTop = `-${y}px`; });
     document.body.appendChild(under);

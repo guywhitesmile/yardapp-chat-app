@@ -4,7 +4,7 @@ import { Plus, Search, Archive, ShieldCheck, Pin, Star, Users, X, BellOff, Chevr
 import { Sheet } from "@/components/chat/ChatSheets";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { api, useFetch, fmtTime, errMsg, readCache } from "@/lib/api";
+import { api, useFetch, fmtTime, errMsg, readCache, previewText } from "@/lib/api";
 import { Spinner, ErrorNote, Btn, inputCls } from "@/components/Shell";
 import AskPanel from "@/components/AskPanel";
 import { slideInto } from "@/lib/slide";
@@ -42,7 +42,7 @@ function ChatRow({ c, onHold }) {
           </div>
           <div className="flex items-start justify-between gap-2 mt-0.5">
             <p className="text-[15px] text-[#56625a] line-clamp-2 leading-5 h-10" data-testid={`chat-preview-${c.id}`}>{/* always two lines tall, so rows never change height */}
-              {c.last_message ? <>{c.last_message.author && c.type === "group" && c.name === "Work" ? `${c.last_message.author.split(" ")[0]}: ` : ""}{c.last_message.text}</> : <span className="italic">No messages yet</span>}
+              {c.last_message ? previewText(c) : <span className="italic">No messages yet</span>}
             </p>
             {unread && <span data-testid={`unread-${c.id}`} className="mt-0.5 h-[22px] min-w-[22px] px-1.5 rounded-full bg-[#1f3a2e] text-white text-[12.5px] font-bold tnum flex items-center justify-center shrink-0">{c.unread > 99 ? "99+" : c.unread}</span>}
           </div>

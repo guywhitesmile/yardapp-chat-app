@@ -40,16 +40,17 @@ export function pop() {
   drop(c, 0, 420, 980, 0.05, 0.22);
 }
 
-// your own message going out: a short, crisp pop (quick downward pitch snap plus a tiny click of air)
+// your own message going out: a percussive "pop" (a burst of air through a hollow body, plus a tiny low thump), no pitch slide
 export function sent() {
   const c = ac(); if (!c || c.state !== "running") return;
-  const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
-  o.type = "sine"; o.frequency.setValueAtTime(1100, t); o.frequency.exponentialRampToValueAtTime(320, t + 0.03);
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.26, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
-  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.07);
-  const n = c.createBuffer(1, Math.floor(c.sampleRate * 0.012), c.sampleRate), d = n.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
-  const s = c.createBufferSource(), bp = c.createBiquadFilter(), ng = c.createGain();
-  s.buffer = n; bp.type = "bandpass"; bp.frequency.value = 1800; bp.Q.value = 1.2; ng.gain.value = 0.12;
-  s.connect(bp); bp.connect(ng); ng.connect(c.destination); s.start(t);
+  const t = c.currentTime;
+  const len = Math.floor(c.sampleRate * 0.03), n = c.createBuffer(1, len, c.sampleRate), d = n.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.12));
+  const s = c.createBufferSource(), body = c.createBiquadFilter(), ng = c.createGain();
+  s.buffer = n; body.type = "bandpass"; body.frequency.value = 700; body.Q.value = 4; ng.gain.value = 1.4;
+  s.connect(body); body.connect(ng); ng.connect(c.destination); s.start(t);
+  const o = c.createOscillator(), g = c.createGain();
+  o.type = "sine"; o.frequency.setValueAtTime(240, t);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.28, t + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.035);
+  o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.045);
 }

@@ -4,7 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
-import { api, errMsg, setTokenGetter, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache } from "@/lib/api";
+import { api, errMsg, setTokenGetter, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache, freshChannels } from "@/lib/api";
 import { InAppBanner } from "@/components/InAppBanner";
 import { unlockSound } from "@/lib/sounds";
 import { useReliableSending, signOutDevice } from "@/lib/reliability";
@@ -129,7 +129,7 @@ function Signed() {
     setSnapOwner(me?.user_id);
     // keep the saved Chats list fresh on every page, so the next open already shows the latest messages
     const syncChats = () => {
-      if (document.visibilityState === "visible") api.get("/channels").then((r) => writeCache("/channels", r.data)).catch(() => {});
+      if (document.visibilityState === "visible") api.get("/channels").then((r) => writeCache("/channels", freshChannels(r.data))).catch(() => {});
       else api.post("/presence", { active: false }).catch(() => {});  // left the app: lock-screen notifications take over
     };
     const poll = setInterval(() => { if (document.visibilityState === "visible") syncChats(); }, 4000);

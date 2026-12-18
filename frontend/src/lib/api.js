@@ -64,7 +64,7 @@ export function useFetch(path, deps = []) {
     setLoading(true);
     try {
       const r = await api.get(path);
-      const fresh = path === "/channels" ? withPending(r.data) : r.data;
+      const fresh = path === "/channels" ? freshChannels(r.data) : r.data;
       if (path.startsWith("/")) writeCache(path, fresh);
       if (shown.current !== path) return;
       setData(fresh);
@@ -157,6 +157,18 @@ function withPending(list) {
     return { ...ch, last_message: { id: p.client_id, author_id: owner, text: p.text, author: ownerName || ch.last_message?.author, created_at: p.created_at, kind: "text" } };
   }));
 }
+// what the open chat last showed: a server answer that left before it was saved can't put an older message back
+const seen = {};
+export function freshChannels(list) {
+  if (!Array.isArray(list)) return list;
+  const now = Date.now();
+  const merged = list.map((ch) => {
+    const s = seen[ch.id];
+    if (!s || s.until < now || (s.lm?.created_at || "") <= (ch.last_message?.created_at || "")) return ch;
+    return { ...ch, last_message: s.lm, unread: s.read ? 0 : ch.unread };
+  });
+  return withPending(sortChannels(merged));
+}
 const sortChannels = (data) => {
   const pinned = (x) => (x.pinned ? 0 : 1), at = (x) => x.last_message?.created_at || "";
   return data.sort((a, b) => pinned(a) - pinned(b) || (at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0));
@@ -169,6 +181,7 @@ export function patchChannelCache(cid, last, { read, exact } = {}) {
     if (ch.id !== cid) return ch;
     const cur = ch.last_message?.created_at || "";
     const lm = !last ? null : exact || last.created_at >= cur ? { id: last.id, author_id: last.author_id, text: last.text || `[${last.kind || "text"}]`, author: last.author_name || last.author || ch.last_message?.author, created_at: last.created_at, kind: last.kind || "text" } : ch.last_message;
+    if (lm) seen[cid] = { lm, read, until: Date.now() + 20000 };
     return { ...ch, last_message: lm, unread: read ? 0 : ch.unread };
   });
   writeCache("/channels", withPending(sortChannels(data)));
@@ -184,6 +197,25 @@ export const fmtTime = (iso) => {
   if (d.toLocaleDateString("en-IE", opts) === y.toLocaleDateString("en-IE", opts)) return "Yesterday";
   return d.toLocaleDateString("en-IE", { ...opts, day: "2-digit", month: "2-digit" });
 };
+export const previewText = (c) => `${c.last_message.author && c.type === "group" && c.name === "Work" ? `${c.last_message.author.split(" ")[0]}: ` : ""}${c.last_message.text}`;
+// the saved picture of the Chats screen shown while a chat slides away: bring its rows up to date first, so nothing changes once it's live
+export function refreshChatsCopy(root) {
+  const list = readCache("/channels")?.data || [];
+  const rows = [];
+  list.forEach((c) => {
+    const a = root.querySelector(`a[href="/chat/${c.id}"]`);
+    if (!a) return;
+    const p = a.querySelector(`[data-testid="chat-preview-${c.id}"]`);
+    if (p && c.last_message) p.textContent = previewText(c);
+    const tm = a.querySelector("span.tnum:not([data-testid])");
+    if (tm) tm.textContent = fmtTime(c.last_message?.created_at);
+    if (!c.unread) a.querySelector(`[data-testid="unread-${c.id}"]`)?.remove();
+    rows.push(a.parentElement);
+  });
+  const box = rows[0]?.parentElement;
+  if (box && rows.every((r) => r.parentElement === box)) rows.forEach((r) => box.appendChild(r));
+}
+
 export const fmtDT = (iso) => iso ? new Date(iso).toLocaleString("en-IE", { timeZone: "Europe/Dublin", weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
 export const eur = (v) => (v === null || v === undefined ? "Unknown" : `€${Number(v).toFixed(2)}`);
 export const todayDublin = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
