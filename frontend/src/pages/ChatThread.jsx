@@ -405,8 +405,9 @@ export function ChatThreadInner() {
     return () => { clearInterval(t); window.removeEventListener("ya:outbox", sync); window.removeEventListener("ya:sent", got); };
   }, [id]); // eslint-disable-line
   const dividerChecked = useRef(false);
+  const [unreadAtOpen, setUnreadAtOpen] = useState(0);  // counted once when the chat opens, like WhatsApp
   // the "unread messages" line is only worked out when you open the chat, never for messages arriving while you're in it
-  useEffect(() => { if (!dividerChecked.current && msgs.data && !msgs.loading) { dividerChecked.current = true; const d = msgs.data.find((m) => m.unread_divider); if (d) setDivider(d.id); } }, [msgs.data, msgs.loading]); // eslint-disable-line
+  useEffect(() => { if (!dividerChecked.current && msgs.data && !msgs.loading) { dividerChecked.current = true; const i = msgs.data.findIndex((m) => m.unread_divider); if (i >= 0) { setDivider(msgs.data[i].id); setUnreadAtOpen(msgs.data.slice(i).filter((x) => x.author_id !== me.user_id).length); } } }, [msgs.data, msgs.loading]); // eslint-disable-line
   useLayoutEffect(() => { const l = listRef.current; if (atBottom && !sel && l) l.scrollTop = l.scrollHeight; }, [msgs.data?.length, pending.length, uploads.length, kb?.height, !!reply, !!editing, st.open]); // eslint-disable-line
   // at the bottom, stay at the bottom: anything that grows after a message lands (photos loading, a line appearing) keeps the newest message in full view
   const stick = useRef(true);
@@ -601,7 +602,7 @@ export function ChatThreadInner() {
           const newDay = !prev || dayKey(prev.created_at) !== dayKey(m.created_at);
           const first = newDay || prev.author_id !== m.author_id || m.id === divider;
           const last = !next || next.author_id !== m.author_id || dayKey(next.created_at) !== dayKey(m.created_at) || next.id === divider;
-          const unreadCount = m.id === divider ? all.slice(i).filter((x) => x.author_id !== me.user_id).length : 0;
+          const unreadCount = m.id === divider ? unreadAtOpen : 0;
           return (
             <div key={m.id} className="relative">
               {newDay && <div className="flex justify-center my-3"><span className="px-2 text-[12.5px] font-medium text-[#6f7a72]" data-testid="thread-day">{dayLabel(m.created_at)}</span></div>}

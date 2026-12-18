@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { api, outbox, newId, clearAppData, sendNow } from "@/lib/api";
 import { resumeUploads, retryAllUploads, unsentUploads, clearUploads } from "@/lib/uploads";
+import { setSnapOwner } from "@/lib/snapshot";
 
 const deviceId = () => {
   let d = localStorage.getItem("ya_device_id");
@@ -46,5 +47,6 @@ export function signOutDevice(signOut, question) {
   const n = unsent().length;
   const warn = n ? `\n\n${n} message${n > 1 ? "s" : ""} or file${n > 1 ? "s" : ""} on this phone have not reached the server yet and will be lost.` : "";
   if (!window.confirm(question + warn)) return;
+  setSnapOwner(null);  // nothing more is saved for this person on this phone
   clearUploads(); clearAppData(); signOut();
 }

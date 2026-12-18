@@ -529,3 +529,8 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - 2026-12-18 Opening a chat from the Chats list now slides it in from the right over the list (300ms; the list drifts 28% left and dims), mirroring the existing back slide. lib/slide.js (slideInto/enterThread). Checked in a browser at phone size.
 - 2026-12-18 Fix: the Awaiting approval screen now checks every 4s (and when the app comes back to the screen), so the app opens by itself the moment an admin sets a role. Verified on preview. The missing approval push in production is being diagnosed (deployer debug requested).
 - 2026-12-18 Fix: Yard staff saw no horses (horses were barn-scoped but no barns exist). yard_staff now has horses.read_all; travel stays own-trips-only for staff. Verified on preview: a test yard staff account loads 161 horses.
+
+## 2026-12-18 Startup performance and screen restoration (iteration_31 pass; report: memory/STARTUP_REPORT.md)
+- The last screen is restored from the start URL; a user-gated saved-screen overlay stays until the live screen is ready; saves on change; pages lazy-loaded and preloaded (main JS 1.34 to 0.83 MB); SW v19 precaches all chunks and fonts; emergent-main.js async; user-switch and sign-out clearing.
+- Chat thread: stays pinned to the bottom as content grows (MutationObserver/ResizeObserver/img load); the unread divider and its count are fixed when the chat opens.
+- Benchmarks: scripts/startup_bench.py + scripts/serve_build.py. Not yet verified on a real iPhone.

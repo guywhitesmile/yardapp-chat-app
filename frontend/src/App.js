@@ -111,6 +111,7 @@ function Signed() {
     const loadMe = () => api.get("/me").then((r) => {
       let prev = null;
       try { prev = JSON.parse(localStorage.getItem("ya_me") || "null")?.user_id; } catch { /* none */ }
+      if (!prev) Object.keys(localStorage).filter((k) => /^ya_(snap|cache|last)/.test(k)).forEach((k) => localStorage.removeItem(k));  // leftovers from before signing in are never shown
       if (prev && prev !== r.data.user_id) {
         // a different person on this phone: nothing saved for the previous one may ever be shown
         Object.keys(localStorage).filter((k) => /^ya_(snap|cache|last|me)/.test(k)).forEach((k) => localStorage.removeItem(k));
