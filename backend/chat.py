@@ -107,7 +107,7 @@ async def channels(member: dict = Depends(active_member)):
         c = chans.get(m["channel_id"])
         if not c:
             continue
-        last = await db.messages.find_one({"channel_id": c["id"], "deleted": {"$ne": True}}, {"_id": 0}, sort=[("created_at", -1)])
+        last = await db.messages.find_one({"channel_id": c["id"], "deleted": {"$ne": True}, "hidden_for": {"$ne": member["user_id"]}}, {"_id": 0}, sort=[("created_at", -1)])
         unread = await db.messages.count_documents({"channel_id": c["id"], "author_id": {"$ne": member["user_id"]},
                                                     "created_at": {"$gt": m.get("last_read_at") or ""}})
         name = c["name"]

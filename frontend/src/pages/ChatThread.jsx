@@ -417,7 +417,11 @@ export function ChatThreadInner() {
     // opening a chat clears its lock-screen notifications, like WhatsApp
     navigator.serviceWorker?.ready.then((r) => r.getNotifications()).then((ns) => ns.filter((n) => (n.data?.url || "") === `/chat/${id}`).forEach((n) => n.close())).catch(() => {});
   }, [id, msgs.data?.length]);
-  useEffect(() => { const d = (msgs.data || []).filter((m) => !m.deleted); if (d.length) patchChannelCache(id, d[d.length - 1], { read: true }); }, [msgs.data, id]);
+  useEffect(() => {
+    if (!msgs.data) return;
+    const d = msgs.data.filter((m) => !m.deleted && !gone[m.id]);  // deleted ones (even just tapped) never stay as the chat's last message
+    patchChannelCache(id, d[d.length - 1] || null, { read: true, exact: true });
+  }, [msgs.data, id, gone]);
   useEffect(() => { if (sp.get("camera")) setTimeout(() => camRef.current?.click(), 300); }, [sp]);
   useEffect(() => { if (st.open && !horses.length) { api.get("/horses", { params: { status: "active" } }).then((r) => setHorses(r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {}); } }, [st.open]); // eslint-disable-line
   const dragY = useRef(0);

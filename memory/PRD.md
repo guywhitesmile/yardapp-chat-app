@@ -517,3 +517,4 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Monitoring: reliability.py (60s tick, crash-restart detection via boot/shutdown events, email alerts to RELIABILITY_ALERT_EMAIL=guydebrom@gmail.com), Admin > health Reliability monitor.
 - Isolated test env: scripts/reliability_env.py (db test_database_reliability, port 8002).
 - Not yet tested on a real iPhone. A false restart alert email (plus a recovered email) reached the admin during testing; the check was fixed.
+- 2026-12-18 Fix: Chats list showed a deleted message as last message. Server now ignores 'delete for me' messages; thread updates the saved Chats list exactly (incl. stepping back to an older message / none). Verified on preview.

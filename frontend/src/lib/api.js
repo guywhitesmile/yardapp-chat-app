@@ -141,13 +141,14 @@ export const outbox = {
 export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 // Keeps the saved Chats list in step with what you've seen in a thread, so the next app open shows the real last message.
-export function patchChannelCache(cid, last, { read } = {}) {
+// exact: the thread knows its real last message (e.g. the previous last one was just deleted), so use it even if it is older.
+export function patchChannelCache(cid, last, { read, exact } = {}) {
   const c = readCache("/channels");
-  if (!c?.data || !last) return;
+  if (!c?.data || (!last && !exact)) return;
   const data = c.data.map((ch) => {
     if (ch.id !== cid) return ch;
     const cur = ch.last_message?.created_at || "";
-    const lm = last.created_at >= cur ? { id: last.id, author_id: last.author_id, text: last.text || `[${last.kind || "text"}]`, author: last.author_name || last.author || ch.last_message?.author, created_at: last.created_at, kind: last.kind || "text" } : ch.last_message;
+    const lm = !last ? null : exact || last.created_at >= cur ? { id: last.id, author_id: last.author_id, text: last.text || `[${last.kind || "text"}]`, author: last.author_name || last.author || ch.last_message?.author, created_at: last.created_at, kind: last.kind || "text" } : ch.last_message;
     return { ...ch, last_message: lm, unread: read ? 0 : ch.unread };
   });
   const pinned = (x) => (x.pinned ? 0 : 1), at = (x) => x.last_message?.created_at || "";
