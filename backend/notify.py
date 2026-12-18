@@ -128,8 +128,8 @@ async def _push_send(payload):
         await _att(att["id"], "cancelled")
         return
     cfg = await notify_cfg()
-    body = n["body"] if (n.get("kind") in ("message", "mention") or cfg["lockscreen_details"] or sub.get("show_details")) else "You have a new YardApp update"
-    title = n["title"] if n.get("kind") in ("message", "mention") else "YardApp"
+    body = n["body"] if (n.get("kind") in ("message", "mention", "approval") or cfg["lockscreen_details"] or sub.get("show_details")) else "You have a new YardApp update"
+    title = n["title"] if n.get("kind") in ("message", "mention", "approval") else "YardApp"
     data = json.dumps({"title": title, "body": body, "url": n["link"], "nid": n["id"], "badge": await unread_total(att["user_id"]), "kind": n.get("kind")})
     from pywebpush import webpush, WebPushException
     try:

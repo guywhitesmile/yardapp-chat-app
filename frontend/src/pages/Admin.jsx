@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
 import { PageHeader, Spinner, Section, Btn, Card, inputCls } from "@/components/Shell";
@@ -15,11 +16,15 @@ function Groups({ u }) {
 
 function Users() {
   const { data, reload } = useFetch("/users");
-  const [open, setOpen] = useState(null);
+  const focus = useSearchParams()[0].get("user");  // opened from a "waiting for approval" notification
+  const [open, setOpen] = useState(focus);
+  useEffect(() => {
+    if (data && focus) document.querySelector(`[data-testid="user-row-${focus}"]`)?.scrollIntoView({ block: "center" });
+  }, [data, focus]);
   const set = async (u, body, path = "") => { try { path ? await api.patch(`/users/${u}/role`, body) : await api.patch(`/users/${u}`, body); toast.success("Saved"); reload(); } catch (e) { toast.error(errMsg(e)); } };
   if (!data) return <Spinner />;
   return (<Section title="People & roles">{data.users.map((u) => (
-    <div key={u.user_id} className="py-2 border-b text-sm flex flex-wrap items-center gap-2" data-testid={`user-row-${u.user_id}`}>
+    <div key={u.user_id} className={`py-2 border-b text-sm flex flex-wrap items-center gap-2 ${u.user_id === focus ? "bg-[#e8efe9] -mx-2 px-2 rounded-lg ring-2 ring-[#1f3a2e]" : ""}`} data-testid={`user-row-${u.user_id}`}>
       <span className="flex-1 min-w-[160px]"><b>{u.name}</b> {u.demo && <span className="text-[10px] text-[#92400e]">DEMO</span>}<br /><span className="text-xs text-[#6b7280]">{[u.email, u.phone].filter(Boolean).join(" · ") || "no login"}</span></span>
       <select className={`${inputCls} w-44`} value={u.role} onChange={(e) => set(u.user_id, { role: e.target.value }, "role")} data-testid={`user-role-${u.user_id}`}>{data.roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>
       <label className="text-xs flex gap-1"><input type="checkbox" checked={!!u.incident_access} onChange={(e) => set(u.user_id, { incident_access: e.target.checked })} />incidents</label>

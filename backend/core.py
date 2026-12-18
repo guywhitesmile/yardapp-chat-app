@@ -1,5 +1,6 @@
 import os
 import re
+import asyncio
 import uuid
 import hashlib
 import difflib
@@ -312,6 +313,19 @@ async def resolve_user(request: Request) -> dict:
     raise HTTPException(status_code=401, detail="Not signed in")
 
 
+async def _tell_admins(member: dict):
+    """Push to every active administrator; tapping it opens that person's row on Admin > Users."""
+    try:
+        from notify import notify
+        who = member.get("name") or "Someone"
+        how = member.get("phone") or member.get("email") or ""
+        for a in await find_all("users", {"role": "admin", "active": {"$ne": False}, "user_id": {"$ne": member["user_id"]}}):
+            await notify(a["user_id"], "New staff sign-up", f"{who}{f' ({how})' if how else ''} is waiting for approval",
+                         f"/admin?user={member['user_id']}", urgent=True, dedupe_key=f"approve:{member['user_id']}:{a['user_id']}", kind="approval")
+    except Exception as e:
+        log.error("approval notification: %s", e)
+
+
 async def current_member(user: dict = Depends(resolve_user)) -> dict:
     uid_ = user["user_id"]
     member = await db.users.find_one({"user_id": uid_}, {"_id": 0})
@@ -339,6 +353,10 @@ async def current_member(user: dict = Depends(resolve_user)) -> dict:
                 await db.memberships.update_one({"channel_id": ch["id"], "user_id": uid_},
                                                 {"$setOnInsert": {"id": uid(), "channel_id": ch["id"], "user_id": uid_, "pinned": False,
                                                                   "archived": False, "favorite": False, "last_read_at": None}}, upsert=True)
+    if member.get("role") == "pending" and not member.get("approval_notified_at"):
+        claimed = await db.users.update_one({"user_id": uid_, "approval_notified_at": {"$exists": False}}, {"$set": {"approval_notified_at": now_iso()}})
+        if claimed.modified_count:  # once per person, even if they sign in on several phones at once
+            asyncio.create_task(_tell_admins(member))
     if member.get("env") != ENV:
         await db.users.update_one({"user_id": uid_}, {"$set": {"env": ENV}})
     if member.get("active") is False:

@@ -525,3 +525,4 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Users store phone, first_name, last_name, auth_method. New users are 'pending' until an admin sets a role. Admin > Users shows the phone, a Groups toggle (memberships) and Revoke/Restore.
 - History: messages store author_name; attachments store uploader_name; structured entries/records store sender/author name plus submitted_at. Lists show the stored name (incl. reply quotes, pinned items, last message).
 - PENDING: confirm the production SMS cost (Clerk international market rate; Emergent support could not confirm) BEFORE publishing; publishing carries phone sign-in to the live app.
+- 2026-12-18 New sign-up push notification: each active admin gets one push per new pending user ('New staff sign-up: Name (phone) is waiting for approval'). Tapping it opens /admin?user=<id>, which highlights that person's row, scrolls to it and opens their Groups. Verified on preview.
