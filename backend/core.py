@@ -254,7 +254,7 @@ ROLE_LABELS = {"admin": "System administrator", "trainer": "Trainer", "accounts"
 ACTIVE = set(ROLES) - {"pending"}
 PERMS = {
     "chat.use": ACTIVE,
-    "horses.read_all": {"admin", "trainer", "accounts", "barn_manager", "racing_office", "vet", "hs_manager"},
+    "horses.read_all": {"admin", "trainer", "accounts", "barn_manager", "racing_office", "vet", "hs_manager", "yard_staff"},  # staff need every horse to add instructions and data
     "horses.manage": {"admin", "trainer", "barn_manager", "racing_office"},
     "horses.merge_approve": {"admin"},
     "tasks.manage_all": {"admin", "trainer", "barn_manager"},

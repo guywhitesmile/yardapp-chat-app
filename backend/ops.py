@@ -278,7 +278,7 @@ def strip_bookings(member, t):
 
 @router.get("/trips")
 async def trips(member: dict = Depends(active_member)):
-    q = {} if has_perm(member, "travel.manage") or has_perm(member, "horses.read_all") else {"staff_ids": member["user_id"]}
+    q = {} if has_perm(member, "travel.manage") or (has_perm(member, "horses.read_all") and member.get("role") != "yard_staff") else {"staff_ids": member["user_id"]}  # staff still see only their own trips
     rows = await find_all("trips", q, sort=[("depart_at", -1)])
     hs = await horses_by_id({h for t in rows for h in t.get("horse_ids", [])})
     us = await users_by_id({s for t in rows for s in t.get("staff_ids", [])} | {t.get("coordinator_id") for t in rows})
