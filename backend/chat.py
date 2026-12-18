@@ -215,6 +215,12 @@ async def messages(cid: str, before: str = "", limit: int = 60, member: dict = D
         r["starred"] = member["user_id"] in (r.pop("starred_by", None) or [])
         r.pop("hidden_for", None)
         r.pop("edit_history", None)
+        r.pop("st_claim", None)
+        p = r.pop("structured_pending", None)
+        if p and not r.get("structured"):  # horse records still being written: show the same card it will have once saved
+            from structured import TYPES
+            r["structured"] = {"type": p["type"], "label": TYPES[p["type"]]["label"], "entries": [
+                {"id": f"{r['id']}:{i}", "horse_id": e["horse_id"], "horse_name": e["horse_name"], "values": e["values"], "status": "saving"} for i, e in enumerate(p["entries"])]}
         r["author_name"] = r.get("author_name") or us.get(r["author_id"], {}).get("name", "YardApp")  # the name as it was when sent
         r["attachments"] = [atts[a] for a in r.get("attachment_ids", []) if a in atts]
         r["read_by"] = sum(1 for m in ms if m["user_id"] != r["author_id"] and (m.get("last_read_at") or "") >= r["created_at"])
