@@ -213,7 +213,12 @@ export function refreshChatsCopy(root) {
     rows.push(a.parentElement);
   });
   const box = rows[0]?.parentElement;
-  if (box && rows.every((r) => r.parentElement === box)) rows.forEach((r) => box.appendChild(r));
+  // reorder the rows among themselves only: everything else on the screen (tabs, the hint line below) stays exactly where it was
+  if (box && rows.every((r) => r.parentElement === box)) {
+    const inDom = [...box.children].filter((n) => rows.includes(n));
+    const after = inDom[inDom.length - 1].nextSibling;
+    rows.forEach((r) => box.insertBefore(r, after));
+  }
 }
 
 export const fmtDT = (iso) => iso ? new Date(iso).toLocaleString("en-IE", { timeZone: "Europe/Dublin", weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
