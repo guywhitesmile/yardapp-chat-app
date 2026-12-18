@@ -15,7 +15,7 @@ const unsent = () => [...outbox.all(), ...unsentUploads()];
 export function useReliableSending(me) {
   useEffect(() => {
     if (!me?.user_id) return undefined;
-    outbox.setOwner(me.user_id);
+    outbox.setOwner(me.user_id, me.name);
     resumeUploads(me.user_id);
     const kick = () => { outbox.wake(); retryAllUploads(); };
     let last = "";

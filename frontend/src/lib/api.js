@@ -64,9 +64,10 @@ export function useFetch(path, deps = []) {
     setLoading(true);
     try {
       const r = await api.get(path);
-      if (path.startsWith("/")) writeCache(path, r.data);
+      const fresh = path === "/channels" ? withPending(r.data) : r.data;
+      if (path.startsWith("/")) writeCache(path, fresh);
       if (shown.current !== path) return;
-      setData(r.data);
+      setData(fresh);
       setError(null);
       setSyncedAt(new Date());
     } catch (e) {
@@ -97,13 +98,17 @@ const OBX = "ya_outbox";
 export const retryable = (e) => !e?.response || [401, 408, 425, 429].includes(e.response.status) || e.response.status >= 500;
 const emitOutbox = () => window.dispatchEvent(new CustomEvent("ya:outbox"));
 const save = (list) => { localStorage.setItem(OBX, JSON.stringify(list)); emitOutbox(); };
-let owner = null, flushing = null, blocker = () => false;
+let owner = null, ownerName = null, flushing = null, blocker = () => false;
 export const outbox = {
   all: () => { try { return JSON.parse(localStorage.getItem(OBX) || "[]"); } catch { return []; } },
-  add: (item) => save([...outbox.all(), { ...item, user_id: owner, attempts: 0 }]),
+  add: (item) => {
+    save([...outbox.all(), { ...item, user_id: owner, attempts: 0 }]);
+    const c = readCache("/channels");
+    if (c?.data) writeCache("/channels", withPending(c.data));  // the Chats list shows it the moment you press send, like WhatsApp
+  },
   remove: (cid) => save(outbox.all().filter((i) => i.client_id !== cid)),
   update: (cid, p) => save(outbox.all().map((i) => (i.client_id === cid ? { ...i, ...p } : i))),
-  setOwner: (u) => { owner = u; },
+  setOwner: (u, name) => { owner = u; ownerName = name || null; },
   // photos/voice notes waiting in the same chat that were sent earlier: messages queue behind them, like WhatsApp
   setBlocker: (f) => { blocker = f; },
   blocked: (item) => blocker(item),
@@ -142,6 +147,21 @@ export const newId = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.no
 
 // Keeps the saved Chats list in step with what you've seen in a thread, so the next app open shows the real last message.
 // exact: the thread knows its real last message (e.g. the previous last one was just deleted), so use it even if it is older.
+// a message still on its way counts as the chat's last one, so a refresh never puts the older one back
+function withPending(list) {
+  const mine = outbox.all().filter((i) => i.type !== "structured" && i.text && !i.failed && (!i.user_id || !owner || i.user_id === owner));
+  if (!mine.length || !Array.isArray(list)) return list;
+  return sortChannels(list.map((ch) => {
+    const p = mine.filter((i) => i.channel_id === ch.id).pop();
+    if (!p || (p.created_at || "") < (ch.last_message?.created_at || "")) return ch;
+    return { ...ch, last_message: { id: p.client_id, author_id: owner, text: p.text, author: ownerName || ch.last_message?.author, created_at: p.created_at, kind: "text" } };
+  }));
+}
+const sortChannels = (data) => {
+  const pinned = (x) => (x.pinned ? 0 : 1), at = (x) => x.last_message?.created_at || "";
+  return data.sort((a, b) => pinned(a) - pinned(b) || (at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0));
+};
+
 export function patchChannelCache(cid, last, { read, exact } = {}) {
   const c = readCache("/channels");
   if (!c?.data || (!last && !exact)) return;
@@ -151,9 +171,7 @@ export function patchChannelCache(cid, last, { read, exact } = {}) {
     const lm = !last ? null : exact || last.created_at >= cur ? { id: last.id, author_id: last.author_id, text: last.text || `[${last.kind || "text"}]`, author: last.author_name || last.author || ch.last_message?.author, created_at: last.created_at, kind: last.kind || "text" } : ch.last_message;
     return { ...ch, last_message: lm, unread: read ? 0 : ch.unread };
   });
-  const pinned = (x) => (x.pinned ? 0 : 1), at = (x) => x.last_message?.created_at || "";
-  data.sort((a, b) => pinned(a) - pinned(b) || (at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0));
-  writeCache("/channels", data);
+  writeCache("/channels", withPending(sortChannels(data)));
 }
 
 export const fmtTime = (iso) => {
