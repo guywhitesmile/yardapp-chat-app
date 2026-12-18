@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { api, outbox, newId, clearAppData } from "@/lib/api";
+import { api, outbox, newId, clearAppData, sendNow } from "@/lib/api";
 import { resumeUploads, retryAllUploads, unsentUploads, clearUploads } from "@/lib/uploads";
 
 const deviceId = () => {
@@ -18,16 +18,18 @@ export function useReliableSending(me) {
     resumeUploads(me.user_id);
     const kick = () => { outbox.wake(); retryAllUploads(); };
     let last = "";
-    const report = (force) => {
+    const report = (force, now) => {
       const u = unsent(), oldest = u.map((x) => x.created_at).filter(Boolean).sort()[0] || null;
       const body = { device_id: deviceId(), unsent: u.length, failed: outbox.all().filter((i) => i.failed).length, oldest_unsent_at: oldest };
       const sig = JSON.stringify(body);
-      if (force || sig !== last) api.post("/reliability/report", body).then(() => { last = sig; }).catch(() => {});
+      if (!force && sig === last) return;
+      if (now) { sendNow("/reliability/report", body); last = sig; } else api.post("/reliability/report", body).then(() => { last = sig; }).catch(() => {});
     };
-    const onShow = () => { if (document.visibilityState === "visible") kick(); else report(true); };
-    const changed = () => { clearTimeout(soon); soon = setTimeout(() => report(false), 600); };  // all sent: say so straight away, so a phone put away doesn't look stuck
+    const onShow = () => { if (document.visibilityState === "visible") kick(); else report(true, true); };
+    // all sent: say so straight away, so a phone put away or swiped closed doesn't look stuck
+    const changed = () => { clearTimeout(soon); if (!unsent().length) report(false, true); else soon = setTimeout(() => report(false), 600); };
     let soon;
-    const bye = () => report(true);
+    const bye = () => report(true, true);
     kick(); report(true);
     const t1 = setInterval(() => outbox.flush(), 5000), t2 = setInterval(() => report(true), 60000), t3 = setInterval(() => report(false), 8000);
     window.addEventListener("online", kick);

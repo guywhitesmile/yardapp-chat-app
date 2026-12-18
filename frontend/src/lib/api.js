@@ -2,8 +2,11 @@ import axios from "axios";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export const BACKEND = process.env.REACT_APP_BACKEND_URL;
-let tokenGetter = async () => null;
+let tokenGetter = async () => null, lastToken = null;
 export const setTokenGetter = (fn) => { tokenGetter = fn; };
+// for the last word as the app closes: goes out immediately, survives the page closing
+export const sendNow = (path, body) => fetch(`${BACKEND}/api${path}`, { method: "POST", keepalive: true, body: JSON.stringify(body),
+  headers: { "Content-Type": "application/json", ...(lastToken ? { Authorization: `Bearer ${lastToken}` } : {}) } }).catch(() => {});
 
 export const api = axios.create({ baseURL: `${BACKEND}/api`, timeout: 90000 });
 const viewEnv = () => { const v = sessionStorage.getItem("ya_view_env"); return v === "replay" || v === "fictional" ? v : null; };
@@ -16,6 +19,7 @@ export const setReplayDate = (d) => { if (d) sessionStorage.setItem("ya_replay_d
 export const setReplayView = (on) => { if (on) sessionStorage.setItem("ya_view_env", replayTarget()); else sessionStorage.removeItem("ya_view_env"); window.location.assign(on ? "/" : "/replay"); };
 api.interceptors.request.use(async (cfg) => {
   const t = await tokenGetter();
+  lastToken = t || lastToken;
   if (t) cfg.headers.Authorization = `Bearer ${t}`;
   if (viewEnv()) cfg.headers["X-Yard-Env"] = viewEnv();
   else if (replayTarget() === "fictional" && (cfg.url || "").startsWith("/admin/replay")) cfg.headers["X-Yard-Env"] = "fictional";

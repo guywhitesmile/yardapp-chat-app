@@ -424,9 +424,12 @@ export function ChatThreadInner() {
   const hideKeyboard = () => { const a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.blur(); };  // tap or drag down on the chat closes the keyboard, like WhatsApp
   const latest = msgs.data || [];
   const base = [...older.filter((o) => !latest.some((m) => m.id === o.id)), ...latest];
-  const all = [...base, ...pending.filter((p) => !base.some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true })),
+  const all = [...base, ...[...pending.filter((p) => !base.some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true })),
     ...uploads.filter((u) => !base.some((m) => m.client_id === u.client_id)).map((u) => ({ id: u.client_id, client_id: u.client_id, author_id: me.user_id, author_name: me.name, pending: true,
-      kind: u.kind, text: u.text, created_at: u.created_at, attachments: u.items, failed: u.refused || null, upload: { p: u.p, failed: u.failed } }))]
+      kind: u.kind, text: u.text, created_at: u.created_at, attachments: u.items, upload: { p: u.p, failed: u.failed },
+      // still failing after a few tries: Retry/Remove shown, so one stuck file never holds up the chat for good
+      failed: u.refused || (u.failed && u.tries >= 3 ? "Still trying to send, the connection keeps dropping" : null) }))]
+    .sort((a, b) => (a.created_at < b.created_at ? -1 : 1))]  // unsent items in the order they were entered, as they will arrive
     .map((m) => ({ ...m, pinned: pinnedIds.has(m.id) }))
     .flatMap((m) => (gone[m.id] === "me" ? [] : gone[m.id] === "everyone" && !m.deleted ? [{ ...m, deleted: true, text: "", attachments: [], structured: null, reactions: {} }] : [m]));
   const toggleSel = (mid) => setSel((s) => { const n = new Set(s); if (n.has(mid)) n.delete(mid); else n.add(mid); return n; });

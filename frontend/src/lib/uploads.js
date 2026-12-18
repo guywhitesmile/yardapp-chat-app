@@ -31,7 +31,7 @@ const turnWaiting = (job) => jobs.some((j) => j.client_id !== job.client_id && j
 async function waitTurn(job) {
   while (turnWaiting(job)) { outbox.flush(); await new Promise((r) => setTimeout(r, 400)); }
 }
-export const dropUpload = (cid) => { jobs = jobs.filter((j) => j.client_id !== cid); forget(cid); emit(); outbox.flush(); };
+export const dropUpload = (cid) => { jobs = jobs.filter((j) => j.client_id !== cid); forget(cid); emit(); outbox.flush(); window.dispatchEvent(new CustomEvent("ya:upload-done")); };
 export const unsentUploads = () => jobs.filter((j) => !j.server_id);
 
 export function useUploads(channelId) {
