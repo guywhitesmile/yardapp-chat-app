@@ -262,7 +262,8 @@ async def _save(member, t: str, entries: list[dict], source: dict, link: dict) -
         if ex:  # written before an interruption: kept, never written twice
             rows.append(ex)
             continue
-        row = {"id": f"{source['message_id']}:{i}", **link, "sender_id": member["user_id"], "sender_name": member.get("name"),
+        row = {"id": f"{source['message_id']}:{i}", **link, "sender_id": source.get("author_id") or member["user_id"],
+               "sender_name": source.get("author_name") or member.get("name"),
                "reported_at": source["at"], "submitted_at": source.get("submitted_at") or source["at"], "type": t, "type_label": label, "horse_id": e["horse_id"], "horse_name": e["horse_name"],
                "values": e["values"], "record": None, "status": "saved"}
         try:

@@ -518,3 +518,10 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Isolated test env: scripts/reliability_env.py (db test_database_reliability, port 8002).
 - Not yet tested on a real iPhone. A false restart alert email (plus a recovered email) reached the admin during testing; the check was fixed.
 - 2026-12-18 Fix: Chats list showed a deleted message as last message. Server now ignores 'delete for me' messages; thread updates the saved Chats list exactly (incl. stepping back to an older message / none). Verified on preview.
+
+## 2026-12-18 Mobile-number (SMS code) sign-in — PREVIEW ONLY (iteration_30, 18/18 backend tests + UI flows)
+- Clerk sign_in now email + phone_code. Clerk now requires a phone number on every new sign-up (email sign-ups too); existing email accounts still sign in by email/password.
+- New /phone screen (default for signed-out users): +353 default, international list or a +code typed in; first/last name required for new numbers; 6-digit code; 30s resend. /sign-in email screen unchanged.
+- Users store phone, first_name, last_name, auth_method. New users are 'pending' until an admin sets a role. Admin > Users shows the phone, a Groups toggle (memberships) and Revoke/Restore.
+- History: messages store author_name; attachments store uploader_name; structured entries/records store sender/author name plus submitted_at. Lists show the stored name (incl. reply quotes, pinned items, last message).
+- PENDING: confirm the production SMS cost (Clerk international market rate; Emergent support could not confirm) BEFORE publishing; publishing carries phone sign-in to the live app.

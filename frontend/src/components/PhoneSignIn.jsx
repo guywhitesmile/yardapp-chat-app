@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useSignIn, useSignUp } from "@clerk/react";
 import { Btn, inputCls } from "@/components/Shell";
+import { cn } from "@/lib/utils";
 
 const RESEND_SECONDS = 30;  // every code is a billed text message: never sent unless the person taps
 const COUNTRIES = [["+353", "Ireland"], ["+44", "UK"], ["+33", "France"], ["+1", "USA / Canada"], ["+61", "Australia"], ["+64", "New Zealand"],
@@ -22,10 +23,10 @@ function PhoneStep({ cc, setCc, number, setNumber, busy, onNext }) {
       <h1 className="text-2xl font-bold" data-testid="phone-signin-title">Sign in with your mobile</h1>
       <p className="text-sm text-[#6b7280]">We'll text you a 6-digit code. No password needed.</p>
       <div className="flex gap-2">
-        <select className={`${inputCls} w-32`} value={cc} onChange={(e) => setCc(e.target.value)} aria-label="Country code" data-testid="phone-country">
+        <select className={cn(inputCls, "w-36 shrink-0")} value={cc} onChange={(e) => setCc(e.target.value)} aria-label="Country code" data-testid="phone-country">
           {COUNTRIES.map(([c, n]) => <option key={c + n} value={c}>{n} {c}</option>)}
         </select>
-        <input className={`${inputCls} flex-1`} type="tel" inputMode="tel" autoComplete="tel-national" placeholder="087 123 4567" value={number}
+        <input className={cn(inputCls, "flex-1 min-w-0")} type="tel" inputMode="tel" autoComplete="tel-national" placeholder="087 123 4567" value={number}
           onChange={(e) => setNumber(e.target.value)} aria-label="Mobile number" data-testid="phone-input" />
       </div>
       <Btn className="w-full" disabled={busy || number.replace(/\D/g, "").length < 6} data-testid="phone-continue-btn">{busy ? "Please wait…" : "Continue"}</Btn>

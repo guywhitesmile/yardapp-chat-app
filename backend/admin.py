@@ -78,6 +78,12 @@ async def set_role(user_id: str, body: RoleIn, admin: dict = Depends(require_per
 @router.patch("/users/{user_id}")
 async def update_user(user_id: str, body: dict, admin: dict = Depends(require_perm("users.manage"))):
     ch = {k: body[k] for k in ("active", "incident_access", "barn_ids", "grants", "name") if k in body}
+    if "name" in ch:
+        ch["name"] = str(ch["name"]).strip()[:120]
+        if not ch["name"]:
+            raise HTTPException(422, "Name cannot be empty")
+        parts = ch["name"].split(" ", 1)
+        ch["first_name"], ch["last_name"] = parts[0], parts[1] if len(parts) > 1 else ""
     if not await db.users.find_one({"user_id": user_id, **IN_ENV}):
         raise HTTPException(404, "Not found")
     await db.users.update_one({"user_id": user_id}, {"$set": ch})

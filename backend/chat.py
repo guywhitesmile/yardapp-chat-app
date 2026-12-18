@@ -208,10 +208,10 @@ async def messages(cid: str, before: str = "", limit: int = 60, member: dict = D
         r["member_count"] = len(ms) - 1
         r["proposal"] = props.get(r["id"])
         if r.get("reply_to"):
-            p = await db.messages.find_one({"id": r["reply_to"]}, {"_id": 0, "text": 1, "author_id": 1, "deleted": 1, "kind": 1})
+            p = await db.messages.find_one({"id": r["reply_to"]}, {"_id": 0, "text": 1, "author_id": 1, "author_name": 1, "deleted": 1, "kind": 1})
             if p:
                 r["reply_preview"] = {"id": r["reply_to"], "text": "This message was deleted" if p.get("deleted") else (p.get("text") or f"[{p.get('kind')}]")[:120],
-                                      "author": (await users_by_id([p["author_id"]])).get(p["author_id"], {}).get("name")}
+                                      "author": p.get("author_name") or (await users_by_id([p["author_id"]])).get(p["author_id"], {}).get("name")}
     await db.memberships.update_one({"channel_id": cid, "user_id": member["user_id"]}, {"$set": {"last_read_at": now_iso()}})
     return rows
 
