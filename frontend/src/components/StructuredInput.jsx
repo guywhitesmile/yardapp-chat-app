@@ -268,7 +268,7 @@ export function StructuredPanel({ s, set, horses, maxH }) {
     set({ ...s, type: null, entries: [], q: "", draft: emptyStructured().draft });
   };
   return (
-    <div className={`shrink-0 relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm ${maxH ? "overflow-y-auto overscroll-contain" : ""}`}
+    <div className={`relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm ${maxH ? "shrink min-h-0 overflow-y-auto overscroll-contain" : "shrink-0"}`}
       onFocusCapture={(e) => { const p = e.currentTarget, el = e.target; [80, 400].forEach((ms) => setTimeout(() => keepInView(p, el), ms)); }}
       style={maxH ? { maxHeight: maxH } : undefined} data-testid="structured-panel">
       {!t ? <TypeSearch s={s} set={set} /> : (

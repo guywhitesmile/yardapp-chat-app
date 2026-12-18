@@ -238,7 +238,7 @@ function Bubble({ m, mine, first, last, group, reload, staff, me, names, onMenu,
       {dx > 10 && <span className="absolute left-3 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-white/80 flex items-center justify-center" style={{ opacity: dx / 70 }}><ChevronLeft className="h-4 w-4 rotate-180" /></span>}
       {group && !mine && (last ? <div className="h-8 w-8 rounded-full shrink-0 flex items-center justify-center text-[13px] font-semibold text-white" style={{ background: colourFor(m.author_name) }} data-testid="msg-avatar">{(m.author_name || "?")[0]}</div> : <div className="w-8 shrink-0" />)}
       <div {...handlers} style={{ transform: dx ? `translateX(${dx}px)` : undefined, WebkitUserSelect: "none", WebkitTouchCallout: "none" }}
-        className={`group relative max-w-[88%] min-w-[84px] rounded-[16px] px-[11px] pt-[6px] pb-[7px] select-none sm:select-text ${card ? "bg-white border border-[#e0e4db] rounded-[14px] px-3 pt-2.5 pb-2" : mine ? "bg-[#dbe7d5]" : "bg-white border border-[#e9ebe5]"} ${last && !card ? (mine ? "rounded-br-[4px]" : "rounded-bl-[4px]") : ""} ${m.pending ? "opacity-70" : ""}`}>
+        className={`group relative max-w-[88%] min-w-[84px] rounded-[16px] px-[11px] pt-[6px] pb-[7px] select-none sm:select-text ${card ? "bg-white border border-[#e0e4db] rounded-[14px] px-3 pt-2.5 pb-2" : mine ? "bg-[#dbe7d5]" : "bg-white border border-[#e9ebe5]"} ${last && !card ? (mine ? "rounded-br-[4px]" : "rounded-bl-[4px]") : ""} ${m.pending && !card ? "opacity-70" : ""}`}>
         {last && !card && <Tail mine={mine} />}
         {!m.pending && <button onClick={() => onMenu(m)} className="absolute top-1 right-1 h-6 w-6 rounded-full bg-inherit text-[#8696a0] hidden sm:flex items-center justify-center opacity-0 group-hover:opacity-100" aria-label="Message options" data-testid={`msg-menu-${m.id}`}><ChevronDown className="h-4 w-4" /></button>}
         <BubbleInner m={m} mine={mine} first={first} group={group} reload={reload} me={me} names={names} onPhoto={onPhoto} onQuote={onQuote} />
@@ -471,7 +471,7 @@ export function ChatThreadInner() {
   const hideKeyboard = () => { const a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.blur(); };  // tap or drag down on the chat closes the keyboard, like WhatsApp
   const latest = msgs.data || [];
   const base = [...older.filter((o) => !latest.some((m) => m.id === o.id)), ...latest];
-  const all = [...base, ...[...pending.filter((p) => !base.some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true })),
+  const all = [...base, ...[...pending.filter((p) => !base.some((m) => m.client_id === p.client_id)).map((p) => ({ ...p, id: p.client_id, author_id: me.user_id, pending: true, ...(p.type === "structured" && p.preview ? { kind: "structured", structured: p.preview } : {}) })),
     ...uploads.filter((u) => !base.some((m) => m.client_id === u.client_id)).map((u) => ({ id: u.client_id, client_id: u.client_id, author_id: me.user_id, author_name: me.name, pending: true,
       kind: u.kind, text: u.text, created_at: u.created_at, attachments: u.items, upload: { p: u.p, failed: u.failed },
       // still failing after a few tries: Retry/Remove shown, so one stuck file never holds up the chat for good
@@ -525,7 +525,10 @@ export function ChatThreadInner() {
       if (draftBlocked(st)) { toast.warning(`Finish ${st.draft.horse.name}'s details, or remove that horse, before sending`); return; }
       const snap = st, label = typeDef(st.type)?.label || "Horse data";
       const item = { type: "structured", channel_id: id, client_id: newId(), payload: { type: st.type, entries: sEntries.map(({ horse_name, ...e }) => e) },
-        text: [label, ...sEntries.map((e) => e.horse_name).filter(Boolean)].join("\n"), created_at: new Date().toISOString(), sending_at: Date.now() };
+        text: [label, ...sEntries.map((e) => e.horse_name).filter(Boolean)].join("\n"), created_at: new Date().toISOString(), sending_at: Date.now(),
+        // shown in the chat exactly as the saved card will look, so nothing changes when the server's copy arrives
+        preview: { type: st.type, label, entries: sEntries.map((e, i) => ({ id: `p${i}`, horse_id: e.horse_id, horse_name: e.horse_name,
+          values: e.values ? { ...e.values, note: e.note } : { start_date: e.start_date, last_date: e.last_date, temperature_c: e.temperature == null ? undefined : Math.round(e.temperature * 10) / 10, note: e.note } })) } };
       setSt(emptyStructured()); setAtBottom(true);
       const r = await deliver(item, (e) => { outbox.remove(item.client_id); setSt(snap); toast.error(errMsg(e)); });  // refused (e.g. a horse not allowed): the form comes back as it was
       if (r) {
