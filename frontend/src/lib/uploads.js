@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { api, errMsg, newId, retryable } from "@/lib/api";
+import { api, errMsg, newId, retryable, outbox } from "@/lib/api";
 import { rememberMedia, shrinkImage, peekMedia, showLocal } from "@/lib/media";
 import { sent } from "@/lib/sounds";
 
@@ -21,9 +21,17 @@ const store = async (mode, fn) => {
   return new Promise((res, rej) => { const t = d.transaction("jobs", mode); const q = fn(t.objectStore("jobs")); t.oncomplete = () => res(q?.result); t.onerror = () => rej(t.error); });
 };
 const keep = (j) => store("readwrite", (s) => s.put({ client_id: j.client_id, channel_id: j.channel_id, user_id: j.user_id, kind: j.kind, files: j.files, text: j.text,
-  reply_to: j.reply_to, items: j.items, created_at: j.created_at, atts: j.atts || [], analyse: j.analyse })).catch(() => {});
+  reply_to: j.reply_to, items: j.items, created_at: j.created_at, atts: j.atts || [], analyse: j.analyse, refused: j.refused || null })).catch(() => {});
 const forget = (cid) => store("readwrite", (s) => s.delete(cid)).catch(() => {});
-export const dropUpload = (cid) => { jobs = jobs.filter((j) => j.client_id !== cid); forget(cid); emit(); };
+const unsentBefore = (j) => !j.server_id && !j.refused;
+// messages typed after a photo wait for it, so the chat keeps the order things were sent in
+outbox.setBlocker((item) => jobs.some((j) => j.channel_id === item.channel_id && unsentBefore(j) && j.created_at < item.created_at));
+const turnWaiting = (job) => jobs.some((j) => j.client_id !== job.client_id && j.channel_id === job.channel_id && unsentBefore(j) && j.created_at < job.created_at)
+  || outbox.all().some((i) => !i.failed && i.channel_id === job.channel_id && i.created_at < job.created_at);
+async function waitTurn(job) {
+  while (turnWaiting(job)) { outbox.flush(); await new Promise((r) => setTimeout(r, 400)); }
+}
+export const dropUpload = (cid) => { jobs = jobs.filter((j) => j.client_id !== cid); forget(cid); emit(); outbox.flush(); };
 export const unsentUploads = () => jobs.filter((j) => !j.server_id);
 
 export function useUploads(channelId) {
@@ -43,6 +51,7 @@ async function run(job) {
     const prog = (i) => (e) => { done[i] = e.loaded; patch(job.client_id, { p: Math.min(0.96, 0.03 + (done.reduce((a, b) => a + b, 0) / total) * 0.93) }); };
     let r;
     if (job.kind === "voice") {
+      await waitTurn(job);
       const fd = new FormData(); fd.append("file", files[0]); fd.append("client_id", job.client_id); fd.append("client_created_at", job.created_at);
       r = await api.post(`/channels/${job.channel_id}/voice`, fd, { timeout: 0, onUploadProgress: prog(0) });  // the server keeps one voice note per client_id
       const aid = (r.data.attachment_ids || [])[0];
@@ -60,22 +69,24 @@ async function run(job) {
         keep(jobs.find((j) => j.client_id === job.client_id));
       }));
       const cur = jobs.find((j) => j.client_id === job.client_id) || job;
+      await waitTurn(job);
       r = await api.post(`/channels/${job.channel_id}/messages`, { text: job.text, client_id: job.client_id, attachment_ids: atts.map((a) => a.id),
         kind: job.kind, analyse: cur.analyse ?? true, reply_to: job.reply_to, client_created_at: job.created_at }, { timeout: 30000 });
     }
     patch(job.client_id, { p: 1, server_id: r.data.id, running: false });
     forget(job.client_id);
+    outbox.flush();  // anything typed after it can go now
     sent();
     window.dispatchEvent(new CustomEvent("ya:upload-done", { detail: job.channel_id }));
   } catch (e) {
     // refused (too big, wrong type, no longer in the chat): stays in the chat as "Not sent" with Retry and Remove, kept on the phone
-    if (!retryable(e)) { toast.error(`Not sent: ${errMsg(e)}`); patch(job.client_id, { failed: true, refused: errMsg(e), running: false }); return; }
+    if (!retryable(e)) { toast.error(`Not sent: ${errMsg(e)}`); patch(job.client_id, { failed: true, refused: errMsg(e), running: false }); keep(jobs.find((j) => j.client_id === job.client_id)); outbox.flush(); return; }
     // weak signal or server restarting: nothing is lost, it tries again by itself (and the ring doubles as a retry button)
     const cur = jobs.find((j) => j.client_id === job.client_id);
     if (!cur) return;
     const n = (cur.tries || 0) + 1;
     patch(job.client_id, { failed: true, running: false, tries: n });
-    timers[job.client_id] = setTimeout(() => retryUpload(job.client_id), Math.min(60000, 2000 * 2 ** n));
+    timers[job.client_id] = setTimeout(() => retryUpload(job.client_id), Math.min(30000, 2000 * 2 ** n));
   }
 }
 
@@ -102,7 +113,7 @@ export async function resumeUploads(user_id) {
   const saved = await store("readonly", (s) => s.getAll()).catch(() => []);
   const fresh = (saved || []).filter((s) => !jobs.some((j) => j.client_id === s.client_id) && (!s.user_id || !user_id || s.user_id === user_id));
   fresh.forEach((s) => s.items.forEach((it, i) => showLocal(it.id, s.files[i])));
-  jobs = [...jobs, ...fresh.map((s) => ({ ...s, p: 0.03, failed: false }))]; emit();
-  fresh.forEach((s) => run(jobs.find((j) => j.client_id === s.client_id)));
+  jobs = [...jobs, ...fresh.map((s) => ({ ...s, p: 0.03, failed: !!s.refused }))]; emit();
+  fresh.filter((s) => !s.refused).forEach((s) => run(jobs.find((j) => j.client_id === s.client_id)));
 }
 export const clearUploads = () => store("readwrite", (s) => s.clear()).catch(() => {});

@@ -93,13 +93,16 @@ const OBX = "ya_outbox";
 export const retryable = (e) => !e?.response || [401, 408, 425, 429].includes(e.response.status) || e.response.status >= 500;
 const emitOutbox = () => window.dispatchEvent(new CustomEvent("ya:outbox"));
 const save = (list) => { localStorage.setItem(OBX, JSON.stringify(list)); emitOutbox(); };
-let owner = null, flushing = null;
+let owner = null, flushing = null, blocker = () => false;
 export const outbox = {
   all: () => { try { return JSON.parse(localStorage.getItem(OBX) || "[]"); } catch { return []; } },
   add: (item) => save([...outbox.all(), { ...item, user_id: owner, attempts: 0 }]),
   remove: (cid) => save(outbox.all().filter((i) => i.client_id !== cid)),
   update: (cid, p) => save(outbox.all().map((i) => (i.client_id === cid ? { ...i, ...p } : i))),
   setOwner: (u) => { owner = u; },
+  // photos/voice notes waiting in the same chat that were sent earlier: messages queue behind them, like WhatsApp
+  setBlocker: (f) => { blocker = f; },
+  blocked: (item) => blocker(item),
   // one attempt for one item; returns the saved message, or throws the server's refusal
   async send(item) {
     const at = { client_created_at: item.created_at };
@@ -118,7 +121,7 @@ export const outbox = {
       const held = new Set();  // a chat whose earlier message is still waiting: later ones wait behind it, so the order never changes
       for (const item of outbox.all()) {
         if (item.failed || (item.user_id && owner && item.user_id !== owner) || held.has(item.channel_id)) continue;
-        if ((item.next_at || 0) > Date.now()) { held.add(item.channel_id); continue; }
+        if ((item.next_at || 0) > Date.now() || blocker(item)) { held.add(item.channel_id); continue; }
         try { await outbox.send(item); } catch (e) {
           if (!retryable(e)) { outbox.update(item.client_id, { failed: errMsg(e) }); continue; }  // refused: kept and shown, never dropped silently
           const n = (item.attempts || 0) + 1;

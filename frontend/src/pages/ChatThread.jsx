@@ -459,7 +459,7 @@ export function ChatThreadInner() {
   // every send is kept on the phone first (with one id the server uses to refuse repeats), then sent; no signal just means it waits
   const deliver = async (item, onRefused) => {
     outbox.add(item);
-    if (outbox.all().filter((i) => !i.failed).length > 1) { outbox.flush(); return null; }  // earlier ones are still waiting: keep the order
+    if (outbox.all().filter((i) => !i.failed).length > 1 || outbox.blocked(item)) { outbox.flush(); return null; }  // earlier ones are still waiting: keep the order
     try {
       const data = await outbox.send(item);
       sent();

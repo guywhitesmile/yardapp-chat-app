@@ -24,12 +24,19 @@ export function useReliableSending(me) {
       const sig = JSON.stringify(body);
       if (force || sig !== last) api.post("/reliability/report", body).then(() => { last = sig; }).catch(() => {});
     };
-    const onShow = () => { if (document.visibilityState === "visible") kick(); };
+    const onShow = () => { if (document.visibilityState === "visible") kick(); else report(true); };
+    const changed = () => { clearTimeout(soon); soon = setTimeout(() => report(false), 600); };  // all sent: say so straight away, so a phone put away doesn't look stuck
+    let soon;
+    const bye = () => report(true);
     kick(); report(true);
     const t1 = setInterval(() => outbox.flush(), 5000), t2 = setInterval(() => report(true), 60000), t3 = setInterval(() => report(false), 8000);
     window.addEventListener("online", kick);
+    window.addEventListener("ya:outbox", changed); window.addEventListener("ya:upload-done", changed); window.addEventListener("pagehide", bye);
     document.addEventListener("visibilitychange", onShow);
-    return () => { clearInterval(t1); clearInterval(t2); clearInterval(t3); window.removeEventListener("online", kick); document.removeEventListener("visibilitychange", onShow); };
+    return () => {
+      clearInterval(t1); clearInterval(t2); clearInterval(t3); clearTimeout(soon); window.removeEventListener("online", kick); document.removeEventListener("visibilitychange", onShow);
+      window.removeEventListener("ya:outbox", changed); window.removeEventListener("ya:upload-done", changed); window.removeEventListener("pagehide", bye);
+    };
   }, [me?.user_id]);
 }
 
