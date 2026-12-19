@@ -114,6 +114,15 @@ export const outbox = {
   blocked: (item) => blocker(item),
   // one attempt for one item; returns the saved message, or throws the server's refusal
   async send(item) {
+    if (item.type === "med") {  // a Dailies medication tick: same queue, kept on the phone until the server has it
+      try { await api.post("/meds/confirm", item.payload, { timeout: 30000 }); } catch (e) {
+        if (e.response?.status !== 409) throw e;
+        window.dispatchEvent(new CustomEvent("ya:med", { detail: { clash: errMsg(e), item } }));  // someone else already recorded it: theirs stands
+      }
+      outbox.remove(item.client_id);
+      window.dispatchEvent(new CustomEvent("ya:med", { detail: { item } }));
+      return null;
+    }
     const at = { client_created_at: item.created_at };
     const r = item.type === "structured"
       ? await api.post(`/channels/${item.channel_id}/structured`, { client_id: item.client_id, ...item.payload, ...at }, { timeout: 30000 })

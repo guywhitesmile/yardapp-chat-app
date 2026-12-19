@@ -13,7 +13,7 @@ router = APIRouter(prefix="/api")
 STATES = ("observed", "instructed", "planned", "rescheduled", "cancelled", "reported_completed", "verified_completed", "confirmed_not_done")
 DONE = {"reported_completed", "verified_completed"}
 NOT_DONE = {"cancelled", "confirmed_not_done"}
-GROUPS = {"vet": "vet_treatments", "treatments": "vet_treatments", "monitoring": "monitoring", "observation": "monitoring",
+GROUPS = {"vet": "veterinary", "treatments": "treatments", "monitoring": "monitoring", "observation": "monitoring",
           "exercise": "exercise_feeding", "feed": "exercise_feeding", "clipping": "services", "farriery": "services",
           "chiropractor": "services", "movements": "racing_movements", "racing_travel": "racing_movements", "general": "other"}
 SERVICE_CAT = {"clipping": "clipping", "farrier": "farriery", "chiropractor": "chiropractor"}
@@ -643,6 +643,10 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     as well as today's current status (`state`), so later outcomes never rewrite history."""
     from core import horses_by_id, today_local
     ops = await query(member, {"$or": [{"occurred_date": date}, {"day_keys": date}, {"history.at": {"$regex": f"^{date}"}}]}, limit=1000, sort=[("occurred_date", 1)])
+    # medication courses are shown as the Treatments & Medication checklist (meds.py), not again as rows here
+    ins_ids = {l["id"] for o in ops for l in o.get("links") or [] if l.get("collection") == "treatment_instructions"}
+    in_checklist = {i["id"] for i in await db.treatment_instructions.find({"id": {"$in": list(ins_ids)}, "course.status": {"$in": ["scheduled", "cancelled"]}}, {"_id": 0, "id": 1}).to_list(2000)}
+    ops = [o for o in ops if not any(l.get("collection") == "treatment_instructions" and l["id"] in in_checklist for l in o.get("links") or [])]
     hs = await horses_by_id({h for o in ops for h in o.get("horse_ids") or []})
     past = date < today_local()
     groups = {}
@@ -655,7 +659,7 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
             st = row_state
             if st in ("planned", "rescheduled") and (det.get("occurred_date") or "9999") < today_local():
                 st = "unconfirmed"
-            groups.setdefault(o.get("group") or "other", []).append({
+            groups.setdefault(GROUPS.get(o.get("category")) or o.get("group") or "other", []).append({
                 "op_id": o["id"], "row_id": f"{o['id']}:{','.join(hids)}" if len(hids) < len(o.get("horse_ids") or []) else o["id"],
                 "horses": [hs.get(h, {}).get("name") for h in hids], "partial": o.get("partial", False),
                 "title": v.get("title") or o.get("title"), "state": st, "state_on_day": (day_state or "not_yet_reported") if past else st,

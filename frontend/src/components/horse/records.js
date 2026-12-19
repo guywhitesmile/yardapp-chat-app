@@ -18,7 +18,7 @@ const CAT = {
   clipping: "care", farriery: "care", farrier: "care", chiropractor: "care", dressing: "care", care: "care",
   movements: "racing", racing_travel: "racing", racing: "racing", travel: "racing",
 };
-const GROUP = { vet_treatments: "veterinary", monitoring: "health", exercise_feeding: "training", services: "care", racing_movements: "racing" };
+const GROUP = { vet_treatments: "veterinary", veterinary: "veterinary", treatments: "medication", monitoring: "health", exercise_feeding: "training", services: "care", racing_movements: "racing" };
 export const sectionOf = (op) => CAT[op.category] || GROUP[op.group] || null;
 
 const INSTR = new Set(["instructed", "planned", "rescheduled", "unconfirmed", "not_yet_reported"]);

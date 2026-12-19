@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { useFetch, todayDublin, fmtTime } from "@/lib/api";
 import { Spinner, ErrorNote } from "@/components/Shell";
-import { Page, Big, Back, Sec, Item, OpSheet, STATE_LABEL, shortDate } from "@/components/v3";
-import { GROUPS, dayLabel } from "@/pages/Dailies";
+import { Sec, Item, OpSheet, STATE_LABEL, shortDate } from "@/components/v3";
+import { GROUPS, DailiesHeader, useDay } from "@/pages/Dailies";
+import { MedChecklist } from "@/components/MedChecklist";
 
 const SECTIONS = [
   ["Needs checking", (s, r) => r.abnormal || r.needs_review || s === "unconfirmed"], ["Done", (s) => s === "reported_completed" || s === "verified_completed"],
@@ -16,40 +17,47 @@ function when(r, date) {
   return r.date && r.date !== date ? shortDate(r.date) : r.date === date || r.precision === "reported" ? "Time not stated" : "Date not stated";
 }
 
+function OpRows({ rows, d, date, onOpen }) {
+  const st = (r) => (d?.past ? r.state_on_day : r.state);
+  const used = new Set();
+  return SECTIONS.map(([name, test]) => {
+    const list = rows.filter((r) => !used.has(r.row_id || r.op_id) && test(st(r), r));
+    list.forEach((r) => used.add(r.row_id || r.op_id));
+    if (!list.length) return null;
+    return (<div key={name} data-testid={`category-section-${name.split(" ")[0].toLowerCase()}`}>
+      <Sec>{name}</Sec>
+      {list.map((r) => (
+        <Item key={r.row_id || r.op_id} testid={`op-row-${r.row_id || r.op_id}`} onClick={() => onOpen(r.op_id)} title={r.horses.filter(Boolean).join(", ") + (r.partial ? " (+ others)" : "") || "—"}
+          line={r.title} muted={["planned", "rescheduled", "instructed"].includes(st(r))} strike={st(r) === "cancelled"}
+          warn={r.abnormal ? "Above the yard's temperature threshold" : r.needs_review ? "Messages disagree — check" : st(r) === "unconfirmed" ? STATE_LABEL.unconfirmed : null}
+          meta={`${when(r, date)}${d.past && r.state !== r.state_on_day ? ` · later: ${STATE_LABEL[r.state] || r.state}` : ""}`}
+          tag={r.verification === "verified" ? "verified" : ["reported_completed"].includes(st(r)) ? "reported, not verified" : null} />
+      ))}
+    </div>);
+  });
+}
+
 export default function DailyCategory() {
   const { group } = useParams();
-  const [sp] = useSearchParams();
-  const date = sp.get("date") || todayDublin();
+  const [date, setDate] = useDay();
   const [open, setOpen] = useState(null);
   const { data: d, error, loading } = useFetch(`/dailies2?date=${date}`, [date]);
   const label = (GROUPS.find(([k]) => k === group) || [])[1] || "Other";
   const rows = d?.groups?.[group] || [];
-  const st = (r) => (d?.past ? r.state_on_day : r.state);
-  const used = new Set();
+  const meds = group === "treatments";
   return (
-    <Page testid={`daily-category-${group}`}>
-      <Back to={`/dailies${date === todayDublin() ? "" : `?date=${date}`}`} label="Dailies" />
-      <Big small>{label}</Big>
-      <p className="text-[14px] text-[#6B7280] mb-2">{dayLabel(date)}{d?.past ? " · as it stood that day" : ""}</p>
-      <ErrorNote error={error} />
-      {loading && !d ? <Spinner /> : !rows.length ? <p className="text-[15px] text-[#6B7280] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>
-        : SECTIONS.map(([name, test]) => {
-          const list = rows.filter((r) => !used.has(r.row_id || r.op_id) && test(st(r), r));
-          list.forEach((r) => used.add(r.row_id || r.op_id));
-          if (!list.length) return null;
-          return (<div key={name} data-testid={`category-section-${name.split(" ")[0].toLowerCase()}`}>
-            <Sec>{name}</Sec>
-            {list.map((r) => (
-              <Item key={r.row_id || r.op_id} testid={`op-row-${r.row_id || r.op_id}`} onClick={() => setOpen(r.op_id)} title={r.horses.filter(Boolean).join(", ") + (r.partial ? " (+ others)" : "") || "—"}
-                line={r.title} muted={["planned", "rescheduled", "instructed"].includes(st(r))} strike={st(r) === "cancelled"}
-                warn={r.abnormal ? "Above the yard's temperature threshold" : r.needs_review ? "Messages disagree — check" : st(r) === "unconfirmed" ? STATE_LABEL.unconfirmed : null}
-                meta={`${when(r, date)}${d.past && r.state !== r.state_on_day ? ` · later: ${STATE_LABEL[r.state] || r.state}` : ""}`}
-                tag={r.verification === "verified" ? "verified" : ["reported_completed"].includes(st(r)) ? "reported, not verified" : null} />
-            ))}
-          </div>);
-        })}
-      {rows.length > 0 && <p className="text-[12px] text-[#9CA3AF] mt-5 text-center">Tap any item for the messages, charges and history</p>}
+    <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid={`daily-category-${group}`}>
+      <DailiesHeader title={label} date={date} setDate={setDate} back={`/dailies${date === todayDublin() ? "" : `?date=${date}`}`} />
+      <div className="px-4">
+        <ErrorNote error={error} />
+        {meds && <MedChecklist date={date} />}
+        {loading && !d ? <Spinner /> : rows.length > 0 ? <>
+          {meds && <h2 className="text-[13px] font-bold tracking-wide text-[#1f3a2e] mt-6" data-testid="other-treatments-heading">OTHER TREATMENT MESSAGES</h2>}
+          <OpRows rows={rows} d={d} date={date} onOpen={setOpen} />
+          <p className="text-[12px] text-[#8a948c] mt-5 text-center">Tap any item for the messages, charges and history</p>
+        </> : !meds && <p className="text-[15px] text-[#56625a] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>}
+      </div>
       <OpSheet id={open} onClose={() => setOpen(null)} />
-    </Page>
+    </div>
   );
 }

@@ -1,0 +1,146 @@
+import { useEffect, useReducer, useState } from "react";
+import { Check, X, Clock, AlertTriangle, ChevronRight } from "lucide-react";
+import { toast } from "sonner";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { api, errMsg, useFetch, outbox, newId, fmtTime } from "@/lib/api";
+import { Spinner } from "@/components/Shell";
+import { chatLink } from "@/components/horse/records";
+import { ChatLink } from "@/components/horse/SectionViews";
+
+const dm = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" });
+const waiting = (date) => outbox.all().filter((i) => i.type === "med" && i.payload.date === date);
+
+// what the tick circle and the status line say for one horse on this day
+function look(r, p) {
+  if (p?.failed) return { k: "failed", line: `Not saved — ${p.failed}`, cls: "text-[#B42318]" };
+  if (p) return { k: p.payload.status === "given" ? "pending" : "pending_ng", line: `${p.payload.status === "given" ? "Given" : "Not given"} ${fmtTime(p.payload.administered_at)} · waiting to sync`, cls: "text-[#B45309]" };
+  if (r.conflict) return { k: "conflict", line: "Two instructions overlap — check before giving", cls: "text-[#B45309]" };
+  const who = r.adm && `${r.adm.by_name || "?"} ${fmtTime(r.adm.administered_at)}`;
+  return {
+    given: { k: "given", line: `Given · ${who}`, cls: "text-[#15803D]" }, not_given: { k: "not_given", line: `Not given · ${who}${r.adm?.reason ? ` · ${r.adm.reason}` : ""}`, cls: "text-[#56625a]" },
+    due: { k: "due", line: "Due today", cls: "text-[#18261e]" }, not_confirmed: { k: "not_confirmed", line: "Not confirmed", cls: "text-[#B45309]" },
+    scheduled: { k: "scheduled", line: "Scheduled", cls: "text-[#8a948c]" },
+  }[r.state];
+}
+
+function Tick({ k, onTick, disabled, testid }) {
+  const base = "h-11 w-11 rounded-full grid place-items-center shrink-0 transition-transform active:scale-90";
+  const v = {
+    given: <span className={`${base} bg-[#16a34a] text-white`}><Check className="h-6 w-6" strokeWidth={3} /></span>,
+    pending: <span className={`${base} bg-[#16a34a]/15 text-[#15803D] ring-2 ring-[#16a34a]`}><Clock className="h-5 w-5" /></span>,
+    pending_ng: <span className={`${base} bg-[#F3F4F6] text-[#6B7280] ring-2 ring-[#D1D5DB]`}><Clock className="h-5 w-5" /></span>,
+    not_given: <span className={`${base} bg-[#E5E7EB] text-[#4B5563]`}><X className="h-5 w-5" strokeWidth={3} /></span>,
+    conflict: <span className={`${base} bg-[#FEF3C7] text-[#B45309]`}><AlertTriangle className="h-5 w-5" /></span>,
+    failed: <span className={`${base} bg-[#FEE4E2] text-[#B42318]`}><AlertTriangle className="h-5 w-5" /></span>,
+    scheduled: <span className={`${base} border-2 border-dashed border-[#C9CFC7]`} />,
+    not_confirmed: <span className={`${base} border-[2.5px] border-[#D97706] bg-white`} />,
+    due: <span className={`${base} border-[2.5px] border-[#1f3a2e] bg-white`} />,
+  }[k];
+  return <button type="button" onClick={onTick} disabled={disabled} aria-label="Tick as given" className="disabled:cursor-default" data-testid={testid}>{v}</button>;
+}
+
+function Row({ r, p, onTick, onOpen }) {
+  const s = look(r, p);
+  const id = `${r.instruction_id}`;
+  return (
+    <div className="flex items-center gap-3 pl-3 bg-white" data-testid={`med-row-${id}`}>
+      <Tick k={s.k} onTick={() => onTick(r)} disabled={!r.can_confirm || !!p} testid={`med-tick-${id}`} />
+      <button type="button" onClick={() => onOpen(r)} className="flex-1 min-w-0 text-left py-3 pr-3 border-b border-[#eef0ea] flex items-center gap-2 active:bg-[#f4f6f1]" data-testid={`med-open-${id}`}>
+        <span className="flex-1 min-w-0">
+          <b className="block text-[17px] font-bold text-[#18261e] truncate" data-testid={`med-horse-${id}`}>{r.horse.name}</b>
+          <span className="block text-[14px] text-[#56625a]">Day {r.day_no} of {r.total} · {dm(r.start_date)} – {dm(r.last_date)}{r.course_status === "cancelled" ? " · course cancelled" : ""}</span>
+          <span className={`block text-[14px] font-semibold ${s.cls}`} data-testid={`med-status-${id}`}>{s.line}</span>
+          <span className="block text-[12.5px] text-[#8a948c]" data-testid={`med-progress-${id}`}>{r.given}/{r.total} given · from {r.author || "chat"}</span>
+        </span>
+        <ChevronRight className="h-[18px] w-[18px] text-[#C4C8CD] shrink-0" />
+      </button>
+    </div>
+  );
+}
+
+function Act({ children, onClick, busy, danger, testid }) {
+  return <button onClick={onClick} disabled={busy} className={`w-full h-12 rounded-[12px] text-[15.5px] font-semibold mt-2 active:scale-[0.98] transition-transform disabled:opacity-50 ${danger ? "bg-[#FEE4E2] text-[#B42318]" : "bg-[#e4eae0] text-[#1f3a2e]"}`} data-testid={testid}>{children}</button>;
+}
+
+function RowSheet({ r, canManage, label, onTick, onClose, reload }) {
+  const [why, setWhy] = useState("");
+  const [start, setStart] = useState(r.start_date);
+  const [last, setLast] = useState(r.last_date);
+  const [busy, setBusy] = useState(false);
+  const run = async (f, ok) => { setBusy(true); try { await f(); toast.success(ok); reload(); onClose(); } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); } };
+  const need = () => { if (!why.trim()) { toast.error("Add a short reason first"); return false; } return true; };
+  const live = r.course_status === "scheduled" && !r.outside_schedule;
+  return (
+    <Sheet open onOpenChange={(o) => !o && onClose()}>
+      <SheetContent side="bottom" className="rounded-t-[20px] max-h-[88dvh] overflow-y-auto pb-[max(env(safe-area-inset-bottom),16px)]" data-testid="med-sheet">
+        <SheetHeader><SheetTitle className="text-left text-[20px]">{r.horse.name}</SheetTitle></SheetHeader>
+        <p className="text-[15px] text-[#18261e] mt-1">{label} · day {r.day_no} of {r.total}</p>
+        <p className="text-[14px] text-[#56625a]">{dm(r.start_date)} – {dm(r.last_date)} · {r.given}/{r.total} given · instructed by {r.author || "chat"}</p>
+        {r.adm && <p className="text-[14px] mt-2" data-testid="med-sheet-adm">{r.adm.status === "given" ? "Given" : "Not given"} — confirmed by <b>{r.adm.by_name}</b> at {fmtTime(r.adm.administered_at)}{r.adm.reason ? ` · ${r.adm.reason}` : ""}</p>}
+        {r.note && <p className="text-[14px] text-[#56625a] mt-1">Note: {r.note}</p>}
+        <div className="mt-2"><ChatLink to={chatLink(r.source)} testid="med-sheet-chat" /></div>
+        {(r.can_confirm || r.can_correct || (canManage && live)) && <textarea value={why} onChange={(e) => setWhy(e.target.value)} rows={2} placeholder="Reason (needed to mark not given, correct, change or cancel)"
+          className="w-full mt-4 rounded-[12px] border border-[#d5ddd1] p-3 text-[16px] focus:outline-none focus:ring-2 focus:ring-[#a9bfa8]" data-testid="med-reason" />}
+        {r.can_confirm && <Act testid="med-not-given" busy={busy} onClick={() => { if (need()) { onTick(r, "not_given", why.trim()); onClose(); } }}>Mark not given today</Act>}
+        {r.can_correct && <Act testid="med-correct" busy={busy} danger onClick={() => need() && run(() => api.post(`/meds/administrations/${r.adm.id}/correct`, { reason: why.trim() }), "Confirmation withdrawn — kept in the history")}>Correct this — it was recorded by mistake</Act>}
+        {canManage && live && <>
+          <div className="grid grid-cols-2 gap-2 mt-5">
+            <label className="text-[13px] text-[#56625a]">Start<input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="block w-full h-11 mt-1 rounded-[10px] border border-[#d5ddd1] px-2 text-[16px]" data-testid="med-amend-start" /></label>
+            <label className="text-[13px] text-[#56625a]">Last day<input type="date" value={last} onChange={(e) => setLast(e.target.value)} className="block w-full h-11 mt-1 rounded-[10px] border border-[#d5ddd1] px-2 text-[16px]" data-testid="med-amend-last" /></label>
+          </div>
+          <Act testid="med-amend-save" busy={busy} onClick={() => run(() => api.post(`/meds/courses/${r.instruction_id}/amend`, { start_date: start, last_date: last, reason: why.trim() || null }), "Course dates changed")}>Save new dates</Act>
+          <Act testid="med-cancel-course" busy={busy} danger onClick={() => need() && run(() => api.post(`/meds/courses/${r.instruction_id}/cancel`, { reason: why.trim() }), "Course cancelled — days already given stay recorded")}>Cancel this course</Act>
+        </>}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+export function MedChecklist({ date }) {
+  const { data: m, loading, reload } = useFetch(`/meds/day?date=${date}`, [date]);
+  const [, bump] = useReducer((x) => x + 1, 0);
+  const [open, setOpen] = useState(null);
+  const [sent, setSent] = useState({});  // just reached the server: keep showing it until the refreshed list arrives, so nothing blinks
+  useEffect(() => { setSent({}); }, [m]);
+  useEffect(() => {
+    const t = setInterval(reload, 15000);  // everyone looking at the same day sees each other's ticks
+    const onMed = (e) => {
+      if (e.detail?.clash) toast.error(e.detail.clash);
+      else if (e.detail?.item) setSent((s) => ({ ...s, [e.detail.item.payload.instruction_id]: e.detail.item }));
+      reload();
+    };
+    window.addEventListener("ya:med", onMed);
+    window.addEventListener("ya:outbox", bump);
+    return () => { clearInterval(t); window.removeEventListener("ya:med", onMed); window.removeEventListener("ya:outbox", bump); };
+  }, [reload]);
+  const pend = waiting(date);
+  const tick = (r, status = "given", reason = null) => {
+    if (pend.some((i) => i.payload.instruction_id === r.instruction_id)) return;
+    const cid = newId();
+    outbox.add({ type: "med", channel_id: "med", client_id: cid, created_at: new Date().toISOString(),
+      payload: { client_id: cid, instruction_id: r.instruction_id, date, status, reason, administered_at: new Date().toISOString() } });
+    outbox.flush();
+  };
+  if (loading && !m) return <Spinner />;
+  if (!m) return null;
+  return (
+    <div data-testid="med-checklist">
+      <h2 className="text-[13px] font-bold tracking-wide text-[#1f3a2e] mt-4" data-testid="med-heading">PEPTIZOLE & ANTEPSIN</h2>
+      {!m.sections.length && <p className="text-[14.5px] text-[#56625a] mt-1" data-testid="med-empty">No Peptizole or Antepsin courses on this day.</p>}
+      {m.sections.map((s) => (
+        <section key={s.key} className="mt-3" data-testid={`med-section-${s.key}`}>
+          <div className="flex items-baseline justify-between px-1 mb-1.5">
+            <h3 className="text-[16px] font-bold text-[#18261e]">{s.label}</h3>
+            <span className="text-[13px] text-[#56625a] tnum" data-testid={`med-section-count-${s.key}`}>{s.rows.filter((r) => r.state === "given").length}/{s.rows.length} given</span>
+          </div>
+          <div className="rounded-[16px] overflow-hidden border border-[#e7e8e1]">
+            {s.rows.map((r) => <Row key={r.instruction_id} r={r} p={pend.find((i) => i.payload.instruction_id === r.instruction_id) || (!r.adm && sent[r.instruction_id]) || null} onTick={tick} onOpen={setOpen} />)}
+          </div>
+        </section>
+      ))}
+      {pend.some((i) => i.failed) && <button onClick={() => { pend.filter((i) => i.failed).forEach((i) => outbox.retry(i.client_id)); }} className="mt-3 text-[14px] font-semibold text-[#B42318]" data-testid="med-retry-failed">Try the unsaved ticks again</button>}
+      {m.sections.length > 0 && <p className="text-[12px] text-[#8a948c] mt-3 px-1">Tick a horse only once it has actually been given. Ticks made without signal are kept on this phone and sent automatically.</p>}
+      {open && <RowSheet r={open} canManage={m.can_manage} label={m.sections.find((s) => s.rows.includes(open))?.label} onTick={tick} onClose={() => setOpen(null)} reload={reload} />}
+    </div>
+  );
+}

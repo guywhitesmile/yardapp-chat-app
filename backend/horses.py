@@ -73,6 +73,8 @@ async def horse_detail(hid: str, type: str = "", frm: str = "", to: str = "", me
                           if tasks_enabled() else [])
     h["yard_instructions"] = []
     h["treatments"] = await find_all("treatment_instructions", {"horse_id": hid}, sort=[("created_at", -1)])
+    import meds
+    await meds.horse_courses(h["treatments"])
     h["administrations"] = await find_all("administrations", {"horse_id": hid}, sort=[("due_at", -1)], limit=60)
     h["measurements"] = await find_all("measurements", {"horse_id": hid}, sort=[("occurred_at", 1)], limit=200)
     h["vet"] = await find_all("vet_encounters", {"horse_id": hid}, sort=[("occurred_at", -1)])

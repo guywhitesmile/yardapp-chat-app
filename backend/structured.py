@@ -203,6 +203,8 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
     desc = f"{label} course {_dm(entry['start_date'])}–{_dm(entry['last_date'])} (reported in chat, not confirmed as given)"
     ch = await potential_charges(member["user_id"], [entry["horse_id"]], "MED", desc, entry["start_date"],
                                  {**{k: source[k] for k in ("message_id", "channel_id")}, "op_id": ins.get("op_id"), "structured": True}, f"structured|{source['message_id']}|{i}")
+    import meds
+    await meds.attach(member, ins["id"], t)  # from a trainer, vet or barn manager it becomes a daily checklist in Dailies
     return {"collection": "treatment_instructions", "id": ins["id"], "potential_charge_ids": [c["id"] for c in ch]}
 
 

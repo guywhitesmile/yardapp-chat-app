@@ -115,7 +115,7 @@ async def main():
         {'type': 'activity_completed', 'horse_mentions': nm('H1'), 'title': 'Vet examined Alpha', 'category': 'vet', 'task_ref': ref(p, 'vet check'),
          'billable': True, 'charge_hint': 'Vet examination'}])
     o = await op_titled('vet check')
-    rows = (await ledger.dailies2(TODAY, {**U['trainer'], 'role': 'trainer'}))['groups'].get('vet_treatments', [])
+    rows = (await ledger.dailies2(TODAY, {**U['trainer'], 'role': 'trainer'}))['groups'].get('veterinary', [])
     view = ledger.view_as_of(o, TODAY)
     return {'outcomes': o['horse_outcomes'], 'state': o['state'], 'h2_date': o['horse_details'][H['H2']]['occurred_date'],
             'h1_date': o['horse_details'][H['H1']]['occurred_date'], 'op_date': o['occurred_date'], 'title': o['title'],

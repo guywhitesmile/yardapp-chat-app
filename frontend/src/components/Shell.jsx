@@ -21,7 +21,6 @@ const TABS = [
   { to: "/", label: "Chats", icon: MessageCircle, match: (p) => p === "/" || p.startsWith("/chat") },
   { to: "/tasks", label: "Tasks", icon: ListChecks, feature: "tasks" },
   { to: "/dailies", label: "Dailies", icon: NotebookPen, match: (p) => p.startsWith("/dailies") },
-  { to: "/horse-dailies-demo", label: "Horse Dailies", sub: "(Demo)", icon: ClipboardList, testid: "nav-horse-dailies-demo" },
   { to: "/horses", label: "Horses", icon: Search },
   { to: "/you", label: "You", icon: CircleUserRound },
 ];
