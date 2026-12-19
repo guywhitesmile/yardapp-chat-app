@@ -26,7 +26,8 @@ function save() {
     const order = [p, ...JSON.parse(localStorage.getItem("ya_snap_order") || "[]").filter((x) => x !== p && x !== "/")];
     order.slice(7).forEach((x) => localStorage.removeItem(`ya_snap:${x}`));  // the last few screens you used, plus Chats, are kept
     localStorage.setItem("ya_snap_order", JSON.stringify(order.slice(0, 7)));
-    localStorage.setItem(`ya_snap:${p}`, JSON.stringify({ h: html, y: window.scrollY, u: owner, at: Date.now(),
+    localStorage.setItem(`ya_snap:${p}`, JSON.stringify({ h: html, y: window.scrollY, u: owner, at: Date.now(), q: location.search,
+      d: new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" }),  // Dailies screens are only reused for the same day
       c: document.documentElement.style.getPropertyValue("--ya-status"), b: document.body.style.background }));
     localStorage.setItem("ya_last", JSON.stringify({ p: p + location.search, u: owner, at: Date.now() }));  // reopening goes back here
   } catch { /* storage full: next open shows the app as soon as it starts */ }

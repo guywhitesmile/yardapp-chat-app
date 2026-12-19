@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useReducer, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Calendar, Ellipsis, Stethoscope, Thermometer, Footprints, Scissors, Truck, Circle, Pill } from "lucide-react";
 import { toast } from "sonner";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { api, errMsg, useFetch, todayDublin, fmtDT, warmDay } from "@/lib/api";
+import { api, errMsg, useFetch, todayDublin, fmtDT, warmDay, outbox } from "@/lib/api";
 import { Spinner, ErrorNote } from "@/components/Shell";
 import { useMe, can } from "@/App";
 
@@ -30,7 +30,7 @@ export function DailiesHeader({ title, date, setDate, back, backLabel = "Dailies
           <span className="min-w-0 leading-tight"><span className="block text-[18px] font-bold tracking-[-0.3px]">YardApp</span><span className="block text-[11.5px] text-white/75 truncate">Henry de Bromhead Racing</span></span>
         </div>}
       <div className="flex items-center justify-between gap-3">
-        <h1 className={`${back ? "text-[26px]" : "text-[32px]"} leading-tight font-extrabold tracking-tight`} data-testid="dailies-heading">{title}</h1>
+        <h1 className={`${back ? "text-[23px]" : "text-[32px]"} leading-tight font-extrabold tracking-tight`} data-testid="dailies-heading">{title}</h1>
         <div className="flex gap-1.5 no-print">
           <button onClick={() => setPick(!pick)} className="h-10 w-10 rounded-[12px] bg-[#e4eae0] text-[#1f3a2e] grid place-items-center active:scale-95 transition-transform" aria-label="Pick a date" data-testid="dailies-calendar-btn"><Calendar className="h-5 w-5" /></button>
           {right}
@@ -122,8 +122,12 @@ export default function Dailies() {
   const today = todayDublin();
   const [date, setDate] = useDay();
   const { data: d, error, loading } = useFetch(`/dailies2?date=${date}`, [date]);
+  const [, bump] = useReducer((x) => x + 1, 0);
+  useEffect(() => { window.addEventListener("ya:outbox", bump); return () => window.removeEventListener("ya:outbox", bump); }, []);
   useEffect(() => { if (d) { warmDay(shift(date, -1)); warmDay(shift(date, 1)); } }, [d?.date]); // eslint-disable-line react-hooks/exhaustive-deps
-  const count = (k) => d?.counts?.[k] || 0;
+  // a tick still waiting on the phone already counts as done, so the number doesn't drop later when it syncs
+  const waitingTicks = outbox.all().filter((i) => i.type === "med" && i.payload.date === date && !i.failed).length;
+  const count = (k) => Math.max(0, (d?.counts?.[k] || 0) - (k === "treatments" ? waitingTicks : 0));
   const groups = GROUPS.filter(([k]) => count(k) || ALWAYS.includes(k));
   return (
     <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid="dailies-page">

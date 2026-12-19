@@ -4,7 +4,7 @@ import { useFetch, todayDublin, fmtTime } from "@/lib/api";
 import { Spinner, ErrorNote } from "@/components/Shell";
 import { Sec, Item, OpSheet, STATE_LABEL, shortDate } from "@/components/v3";
 import { GROUPS, DailiesHeader, useDay } from "@/pages/Dailies";
-import { MedChecklist, MED_LABEL } from "@/components/MedChecklist";
+import { MedChecklist } from "@/components/MedChecklist";
 
 const SECTIONS = [
   ["Needs checking", (s, r) => r.abnormal || r.needs_review || s === "unconfirmed"], ["Done", (s) => s === "reported_completed" || s === "verified_completed"],
@@ -43,12 +43,12 @@ export default function DailyCategory() {
   const [open, setOpen] = useState(null);
   const meds = group === "treatments";
   const { data: d, error, loading } = useFetch(meds ? null : `/dailies2?date=${date}`, [date]);
-  const label = sub ? MED_LABEL(sub) : (GROUPS.find(([k]) => k === group) || [])[1] || "Other";
+  const label = (GROUPS.find(([k]) => k === group) || [])[1] || "Other";
   const rows = d?.groups?.[group] || [];
   const q = date === todayDublin() ? "" : `?date=${date}`;
   return (
     <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid={`daily-category-${group}${sub ? `-${sub}` : ""}`}>
-      <DailiesHeader title={label} date={date} setDate={setDate} back={sub ? `/dailies/c/${group}${q}` : `/dailies${q}`} backLabel={sub ? "Treatments & Medication" : "Dailies"} />
+      <DailiesHeader title={label} date={date} setDate={setDate} back={sub ? `/dailies/c/${group}${q}` : `/dailies${q}`} backLabel={sub ? "Back" : "Dailies"} />
       <div className={meds ? "" : "px-4"}>
         <ErrorNote error={error} />
         {meds ? <MedChecklist date={date} only={sub} />

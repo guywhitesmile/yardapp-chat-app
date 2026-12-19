@@ -50,7 +50,9 @@
 try{var who=JSON.parse(localStorage.getItem("ya_me")||"null"),ck=/(?:^|; )__client_uat[^=]*=([^;]*)/.exec(document.cookie);
 ok=!!(who&&who.user_id&&(localStorage.getItem("ya_auto")==="1"||(ck&&ck[1]&&ck[1]!=="0")));/* only a recognised, still signed-in user ever sees saved content */
 if(ok){var L=JSON.parse(localStorage.getItem("ya_last")||"null");if(p==="/"&&!location.search&&L&&L.u===who.user_id&&L.p&&L.p!=="/"&&Date.now()-L.at<864e5){history.replaceState(null,"",L.p);p=location.pathname;}
-var s=JSON.parse(localStorage.getItem("ya_snap:"+p)||"null");if(s&&s.h&&s.u===who.user_id){if(s.c)document.documentElement.style.setProperty("--ya-status",s.c);if(s.b)document.body.style.background=s.b;
+var s=JSON.parse(localStorage.getItem("ya_snap:"+p)||"null");
+if(s&&p.indexOf("/dailies")===0&&((s.q||"")!==location.search||s.d!==new Date().toLocaleDateString("en-CA",{timeZone:"Europe/Dublin"})))s=null;/* a Dailies screen from another date (or yesterday's 'today') is never shown */
+if(s&&s.h&&s.u===who.user_id){if(s.c)document.documentElement.style.setProperty("--ya-status",s.c);if(s.b)document.body.style.background=s.b;
 var o=document.createElement("div");o.id="ya-snap";o.setAttribute("aria-hidden","true");o.setAttribute("data-path",p);o.setAttribute("data-y",String(s.y||0));
 o.style.cssText="position:fixed;inset:0;z-index:60;overflow:hidden;background:"+(s.b||"#f8f7f2")+";padding-top:calc(env(safe-area-inset-top) + 12px)";o.innerHTML=s.h;document.body.appendChild(o);
 for(var k=0;k<o.children.length;k++){if(s.y&&getComputedStyle(o.children[k]).position!=="fixed")o.children[k].style.marginTop="-"+s.y+"px";}

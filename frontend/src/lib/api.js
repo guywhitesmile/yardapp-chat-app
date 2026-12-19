@@ -58,7 +58,7 @@ export function useFetch(path, deps = []) {
   const [loading, setLoading] = useState(true);
   const [syncedAt, setSyncedAt] = useState(null);
   const shown = useRef(path);
-  if (shown.current !== path) { shown.current = path; setData(path ? readCache(path)?.data ?? null : null); }
+  if (shown.current !== path) { shown.current = path; const c = path ? readCache(path)?.data ?? null : null; setData(c); if (!c && path) setLoading(true); }
   const load = useCallback(async () => {
     if (!path) return;
     setLoading(true);

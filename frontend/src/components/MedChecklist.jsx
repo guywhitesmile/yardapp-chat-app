@@ -3,7 +3,9 @@ import { Link } from "react-router-dom";
 import { Check, X, Clock, AlertTriangle, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { api, errMsg, useFetch, outbox, newId, fmtTime, todayDublin } from "@/lib/api";
+import { api, errMsg, useFetch, outbox, newId, fmtTime, todayDublin, warmDay } from "@/lib/api";
+
+const shift = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 import { Spinner } from "@/components/Shell";
 import { chatLink } from "@/components/horse/records";
 import { ChatLink } from "@/components/horse/SectionViews";
@@ -25,33 +27,32 @@ function look(r, p) {
 }
 
 function Tick({ k, onTick, disabled, testid }) {
-  const base = "h-11 w-11 rounded-full grid place-items-center shrink-0 transition-transform active:scale-90";
+  const base = "h-8 w-8 rounded-[7px] grid place-items-center shrink-0 transition-transform";
   const v = {
-    given: <span className={`${base} bg-[#16a34a] text-white`}><Check className="h-6 w-6" strokeWidth={3} /></span>,
-    pending: <span className={`${base} bg-[#FEF3C7] text-[#B45309] ring-2 ring-[#F59E0B]`}><Clock className="h-5 w-5" /></span>,
-    pending_ng: <span className={`${base} bg-[#F3F4F6] text-[#6B7280] ring-2 ring-[#D1D5DB]`}><Clock className="h-5 w-5" /></span>,
+    given: <span className={`${base} bg-[#16a34a] text-white`}><Check className="h-5 w-5" strokeWidth={3.2} /></span>,
+    pending: <span className={`${base} bg-[#FEF3C7] text-[#B45309] ring-2 ring-[#F59E0B]`}><Clock className="h-[18px] w-[18px]" /></span>,
+    pending_ng: <span className={`${base} bg-[#F3F4F6] text-[#6B7280] ring-2 ring-[#D1D5DB]`}><Clock className="h-[18px] w-[18px]" /></span>,
     not_given: <span className={`${base} bg-[#E5E7EB] text-[#4B5563]`}><X className="h-5 w-5" strokeWidth={3} /></span>,
-    conflict: <span className={`${base} bg-[#FEF3C7] text-[#B45309]`}><AlertTriangle className="h-5 w-5" /></span>,
-    failed: <span className={`${base} bg-[#FEE4E2] text-[#B42318]`}><AlertTriangle className="h-5 w-5" /></span>,
+    conflict: <span className={`${base} bg-[#FEF3C7] text-[#B45309]`}><AlertTriangle className="h-[18px] w-[18px]" /></span>,
+    failed: <span className={`${base} bg-[#FEE4E2] text-[#B42318]`}><AlertTriangle className="h-[18px] w-[18px]" /></span>,
     scheduled: <span className={`${base} border-2 border-dashed border-[#C9CFC7]`} />,
     not_confirmed: <span className={`${base} border-[2.5px] border-[#D97706] bg-white`} />,
     due: <span className={`${base} border-[2.5px] border-[#1f3a2e] bg-white`} />,
   }[k];
-  return <button type="button" onClick={onTick} disabled={disabled} aria-label="Tick as given" className="disabled:cursor-default" data-testid={testid}>{v}</button>;
+  return <button type="button" onClick={onTick} disabled={disabled} aria-label="Tick as given" className="h-12 w-12 -ml-2 grid place-items-center active:scale-90 transition-transform disabled:cursor-default" data-testid={testid}>{v}</button>;
 }
 
 function Row({ r, p, onTick, onOpen }) {
   const s = look(r, p);
   const id = `${r.instruction_id}`;
   return (
-    <div className="flex items-center gap-3 pl-3 bg-white" data-testid={`med-row-${id}`}>
+    <div className="flex items-center gap-1 pl-3 rounded-[14px] bg-white border border-[#e7e8e1]" data-testid={`med-row-${id}`}>
       <Tick k={s.k} onTick={() => onTick(r)} disabled={!r.can_confirm || !!p} testid={`med-tick-${id}`} />
-      <button type="button" onClick={() => onOpen(r)} className="flex-1 min-w-0 text-left py-3 pr-3 border-b border-[#eef0ea] flex items-center gap-2 active:bg-[#f4f6f1]" data-testid={`med-open-${id}`}>
+      <button type="button" onClick={() => onOpen(r)} className="flex-1 min-w-0 text-left py-3 pr-3 flex items-center gap-2 rounded-r-[14px] active:bg-[#f4f6f1]" data-testid={`med-open-${id}`}>
         <span className="flex-1 min-w-0">
           <b className="block text-[17px] font-bold text-[#18261e] truncate" data-testid={`med-horse-${id}`}>{r.horse.name}</b>
-          <span className="block text-[14px] text-[#56625a]">Day {r.day_no} of {r.total} · {dm(r.start_date)} – {dm(r.last_date)}{r.course_status === "cancelled" ? " · course cancelled" : ""}</span>
-          <span className={`block text-[14px] font-semibold ${s.cls}`} data-testid={`med-status-${id}`}>{s.line}</span>
-          <span className="block text-[12.5px] text-[#8a948c]" data-testid={`med-progress-${id}`}>{r.given}/{r.total} given · from {r.author || "chat"}</span>
+          <span className={`block text-[14.5px] font-semibold ${s.cls}`} data-testid={`med-status-${id}`}>{s.line}</span>
+          <span className="block text-[12.5px] text-[#8a948c]" data-testid={`med-progress-${id}`}>Day {r.day_no} of {r.total} · {dm(r.start_date)} – {dm(r.last_date)} · {r.given}/{r.total} given · {r.author || "chat"}{r.course_status === "cancelled" ? " · course cancelled" : ""}</span>
         </span>
         <ChevronRight className="h-[18px] w-[18px] text-[#C4C8CD] shrink-0" />
       </button>
@@ -100,24 +101,34 @@ function RowSheet({ r, canManage, label, onTick, onClose, reload }) {
 export const MED_LABEL = (key) => { const [t, p] = (key || "").split("_"); return `${MEDS[t] || t} ${PH[p] || p}`; };
 const MEDS = { peptizole: "Peptizole", antepsin: "Antepsin" };
 const PH = { starters: "Starters", continuing: "Continuing", finishers: "Finishers" };
+const PH_SUB = { starters: "First day", continuing: "Course in progress", finishers: "Last day" };
+const MED_COLOR = { peptizole: "#1f3a2e", antepsin: "#2b3d57" };
+// still to tick on this day, counting a tick that is waiting on the phone as done, so numbers never change once it syncs
+const OPEN = ["due", "not_confirmed"];
+export const openLeft = (rows, date) => {
+  const p = new Set(waiting(date).filter((i) => !i.failed).map((i) => i.payload.instruction_id));
+  return rows.filter((r) => OPEN.includes(r.state) && !p.has(r.instruction_id)).length;
+};
 
-// Treatments & Medication landing: a header per medication with its three groups, each opening the horses to tick
+function CountPill({ rs, left, id }) {
+  if (rs.length && !left && rs.every((r) => !OPEN.includes(r.state) && r.state !== "scheduled")) return <Check className="h-5 w-5 text-[#16a34a]" strokeWidth={3} data-testid={`med-phase-done-${id}`} />;
+  const n = left || (rs.every((r) => r.state === "scheduled") ? rs.length : 0);
+  return <span className={`h-7 min-w-[30px] px-2 rounded-[8px] text-[14px] font-bold tnum flex items-center justify-center ${left ? "bg-[#e4eae0] text-[#1f3a2e]" : "bg-[#f1f2ee] text-[#8a948c]"}`} data-testid={`med-phase-count-${id}`}>{n}</span>;
+}
+
+// Treatments & Medication landing: a card per medication with its three groups, each opening the horses to tick
 function Overview({ m, date }) {
   const q = date === todayDublin() ? "" : `?date=${date}`;
   return Object.entries(MEDS).map(([t, name]) => (
-    <section key={t} className="mt-4" data-testid={`med-group-${t}`}>
-      <h2 className="px-4 text-[20px] font-extrabold text-[#18261e] mb-1">{name}</h2>
+    <section key={t} className="mx-4 mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-testid={`med-group-${t}`}>
+      <h2 className="px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px]" style={{ background: MED_COLOR[t] }}>{name}</h2>
       {Object.entries(PH).map(([p, pl]) => {
         const rs = m.sections.find((s) => s.key === `${t}_${p}`)?.rows || [];
-        const left = rs.filter((r) => ["due", "not_confirmed"].includes(r.state)).length;
         return (
-          <Link key={p} to={`/dailies/c/treatments/${t}_${p}${q}`} className="flex items-center gap-3 pl-4 active:bg-[#eef1ea] transition-colors" data-testid={`med-phase-${t}_${p}`}>
-            <span className="flex-1 min-w-0 py-4 pr-4 border-b border-[#e7e8e1] flex items-center gap-2">
-              <b className="flex-1 font-bold text-[17px] text-[#18261e]">{name} {pl}</b>
-              {left > 0 ? <span className="h-[22px] min-w-[22px] px-1.5 rounded-full bg-[#1f3a2e] text-white text-[12.5px] font-bold tnum flex items-center justify-center" data-testid={`med-phase-count-${t}_${p}`}>{left}</span>
-                : rs.length > 0 && <Check className="h-5 w-5 text-[#16a34a]" strokeWidth={3} data-testid={`med-phase-done-${t}_${p}`} />}
-              <ChevronRight className="h-5 w-5 text-[#8a948c]" />
-            </span>
+          <Link key={p} to={`/dailies/c/treatments/${t}_${p}${q}`} className="flex items-center gap-3 px-4 py-3 border-t border-[#eef0ea] first-of-type:border-t-0 active:bg-[#f4f6f1] transition-colors" data-testid={`med-phase-${t}_${p}`}>
+            <span className="flex-1 min-w-0 leading-tight"><b className="block font-bold text-[17px] text-[#18261e]">{pl}</b><small className="block text-[13.5px] text-[#6b746d] mt-0.5">{PH_SUB[p]}</small></span>
+            <CountPill rs={rs} left={openLeft(rs, date)} id={`${t}_${p}`} />
+            <ChevronRight className="h-5 w-5 text-[#8a948c]" />
           </Link>
         );
       })}
@@ -143,6 +154,7 @@ export function MedChecklist({ date, only }) {
     window.addEventListener("ya:outbox", bump);
     return () => { clearInterval(t); window.removeEventListener("ya:med", onMed); window.removeEventListener("ya:outbox", bump); };
   }, [reload]);
+  useEffect(() => { warmDay(shift(date, -1)); warmDay(shift(date, 1)); }, [date]);  // stepping a day either way is instant
   const pend = waiting(date);
   const tick = (r, status = "given", reason = null) => {
     if (pend.some((i) => i.payload.instruction_id === r.instruction_id)) return;
@@ -154,19 +166,21 @@ export function MedChecklist({ date, only }) {
   if (!m) return loading ? <Spinner /> : null;
   if (!only) return <div data-testid="med-overview"><Overview m={m} date={date} /></div>;
   const shown = m.sections.filter((s) => s.key === only);
+  const [t, ph] = only.split("_");
+  const pOf = (r) => pend.find((i) => i.payload.instruction_id === r.instruction_id) || (!r.adm && sent[r.instruction_id]) || null;
   return (
     <div className="px-4" data-testid="med-checklist">
-      {!shown.length && <p className="text-[15px] text-[#56625a] mt-5" data-testid="med-empty">No horses in {MED_LABEL(only)} on this day.</p>}
-      {shown.map((s) => (
-        <section key={s.key} className="mt-4" data-testid={`med-section-${s.key}`}>
-          <div className="flex items-baseline justify-end px-1 mb-1.5">
-            <span className="text-[13px] text-[#56625a] tnum" data-testid={`med-section-count-${s.key}`}>{s.rows.filter((r) => r.state === "given").length}/{s.rows.length} given</span>
-          </div>
-          <div className="rounded-[16px] overflow-hidden border border-[#e7e8e1]">
-            {s.rows.map((r) => <Row key={r.instruction_id} r={r} p={pend.find((i) => i.payload.instruction_id === r.instruction_id) || (!r.adm && sent[r.instruction_id]) || null} onTick={tick} onOpen={setOpen} />)}
-          </div>
-        </section>
-      ))}
+      <section className="mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1]" data-testid={`med-section-${only}`}>
+        <h2 className="px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px]" style={{ background: MED_COLOR[t] }}>{MEDS[t]}</h2>
+        <div className="px-4 py-2.5 bg-[#e8efe6] flex items-center justify-between">
+          <b className="text-[16px] font-bold text-[#18261e]">{PH[ph]} · {PH_SUB[ph]}</b>
+          {shown[0] && <span className="text-[13px] text-[#56625a] tnum" data-testid={`med-section-count-${only}`}>{shown[0].rows.filter((r) => r.state === "given" || pOf(r)?.payload?.status === "given").length}/{shown[0].rows.length} given</span>}
+        </div>
+      </section>
+      {!shown.length && <p className="text-[15px] text-[#56625a] mt-4 px-1" data-testid="med-empty">No horses in {MED_LABEL(only)} on this day.</p>}
+      <div className="mt-3 space-y-2">
+        {shown.flatMap((s) => s.rows).map((r) => <Row key={r.instruction_id} r={r} p={pOf(r)} onTick={tick} onOpen={setOpen} />)}
+      </div>
       {pend.some((i) => i.failed) && <button onClick={() => { pend.filter((i) => i.failed).forEach((i) => outbox.retry(i.client_id)); }} className="mt-3 text-[14px] font-semibold text-[#B42318]" data-testid="med-retry-failed">Try the unsaved ticks again</button>}
       {shown.length > 0 && <p className="text-[12px] text-[#8a948c] mt-3 px-1">Tick a horse only once it has actually been given. Ticks made without signal are kept on this phone and sent automatically.</p>}
       {open && <RowSheet r={open} canManage={m.can_manage} label={m.sections.find((s) => s.rows.includes(open))?.label} onTick={tick} onClose={() => setOpen(null)} reload={reload} />}
