@@ -27,7 +27,7 @@ function Tick({ k, onTick, disabled, testid }) {
   const base = "h-11 w-11 rounded-full grid place-items-center shrink-0 transition-transform active:scale-90";
   const v = {
     given: <span className={`${base} bg-[#16a34a] text-white`}><Check className="h-6 w-6" strokeWidth={3} /></span>,
-    pending: <span className={`${base} bg-[#16a34a]/15 text-[#15803D] ring-2 ring-[#16a34a]`}><Clock className="h-5 w-5" /></span>,
+    pending: <span className={`${base} bg-[#FEF3C7] text-[#B45309] ring-2 ring-[#F59E0B]`}><Clock className="h-5 w-5" /></span>,
     pending_ng: <span className={`${base} bg-[#F3F4F6] text-[#6B7280] ring-2 ring-[#D1D5DB]`}><Clock className="h-5 w-5" /></span>,
     not_given: <span className={`${base} bg-[#E5E7EB] text-[#4B5563]`}><X className="h-5 w-5" strokeWidth={3} /></span>,
     conflict: <span className={`${base} bg-[#FEF3C7] text-[#B45309]`}><AlertTriangle className="h-5 w-5" /></span>,

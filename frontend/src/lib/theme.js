@@ -5,7 +5,7 @@ import { useLayoutEffect } from "react";
 const GREEN = "#1f3a2e";
 export function themeFor(p) {
   if (p.startsWith("/chat/")) return { c: GREEN, b: "#f5f4ef", h: GREEN };  // behind the chat is green, so any gap iOS opens above the header blends in
-  if (p === "/" || p.startsWith("/horses")) return { c: GREEN, b: "#f8f7f2" };
+  if (p === "/" || p.startsWith("/horses") || p.startsWith("/dailies")) return { c: GREEN, b: "#f8f7f2" };
   return { c: "", b: "" };
 }
 

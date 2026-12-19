@@ -108,7 +108,7 @@ def course_log(ins: dict, adms: dict) -> dict:
             days.append({"date": k, "state": day_state(k, adms.get(k)), "adm": _adm_view(adms.get(k))})
             d += timedelta(days=1)
     have = {x["date"] for x in days}
-    days += [{"date": k, "state": day_state(k, a), "adm": _adm_view(a), "outside_schedule": True} for k, a in sorted(adms.items()) if k not in have]
+    days += [{"date": k, "state": day_state(k, a), "adm": _adm_view(a), "outside_schedule": not (ins["start_date"] <= k <= ins["end_date"])} for k, a in sorted(adms.items()) if k not in have]
     days.sort(key=lambda x: x["date"])
     return {"type": c.get("type"), "status": c.get("status"), "issued_by_name": c.get("issued_by_name"), "issued_at": c.get("issued_at"),
             "amended": any(h["action"] == "amended" for h in c.get("history") or []), "history": c.get("history") or [], "days": days,

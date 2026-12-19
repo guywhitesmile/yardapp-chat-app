@@ -30,7 +30,7 @@ function Summary({ h }) {
       {cards.map(([k, label, v, sub]) => (
         <div key={k} className="rounded-[14px] bg-[#eef1ea] border border-[#e2e7de] px-3.5 py-3 min-w-0" data-testid={`horse-card-${k}`}>
           <span className="text-[12.5px] font-medium text-[#56625a]">{label}</span>
-          <b className="block text-[19px] leading-[1.2] font-bold text-[#18261e] mt-0.5 break-words">{v}</b>
+          <b className="block text-[19px] leading-[1.2] font-bold text-[#18261e] mt-0.5 break-words hyphens-auto">{v}</b>
           <small className="block text-[12.5px] text-[#56625a] mt-0.5 break-words">{sub}</small>
         </div>))}
     </div>

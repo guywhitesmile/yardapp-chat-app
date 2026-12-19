@@ -645,8 +645,16 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     ops = await query(member, {"$or": [{"occurred_date": date}, {"day_keys": date}, {"history.at": {"$regex": f"^{date}"}}]}, limit=1000, sort=[("occurred_date", 1)])
     # medication courses are shown as the Treatments & Medication checklist (meds.py), not again as rows here
     ins_ids = {l["id"] for o in ops for l in o.get("links") or [] if l.get("collection") == "treatment_instructions"}
-    in_checklist = {i["id"] for i in await db.treatment_instructions.find({"id": {"$in": list(ins_ids)}, "course.status": {"$in": ["scheduled", "cancelled"]}}, {"_id": 0, "id": 1}).to_list(2000)}
+    in_checklist, course_note = set(), {}
+    for i in await db.treatment_instructions.find({"id": {"$in": list(ins_ids)}, "course": {"$exists": True}}, {"_id": 0, "id": 1, "course.status": 1}).to_list(2000):
+        st_ = i["course"]["status"]
+        if st_ in ("scheduled", "cancelled"):
+            in_checklist.add(i["id"])
+        else:  # shown here, but clearly not part of the Dailies checklist
+            course_note[i["id"]] = ("Not scheduled in Dailies — only a trainer, vet or barn manager can issue a course" if st_ == "not_scheduled"
+                                   else "Not scheduled — the same course was already sent")
     ops = [o for o in ops if not any(l.get("collection") == "treatment_instructions" and l["id"] in in_checklist for l in o.get("links") or [])]
+    note_of = lambda o: next((course_note[l["id"]] for l in o.get("links") or [] if l.get("collection") == "treatment_instructions" and l["id"] in course_note), None)
     hs = await horses_by_id({h for o in ops for h in o.get("horse_ids") or []})
     past = date < today_local()
     groups = {}
@@ -662,7 +670,7 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
             groups.setdefault(GROUPS.get(o.get("category")) or o.get("group") or "other", []).append({
                 "op_id": o["id"], "row_id": f"{o['id']}:{','.join(hids)}" if len(hids) < len(o.get("horse_ids") or []) else o["id"],
                 "horses": [hs.get(h, {}).get("name") for h in hids], "partial": o.get("partial", False),
-                "title": v.get("title") or o.get("title"), "state": st, "state_on_day": (day_state or "not_yet_reported") if past else st,
+                "title": v.get("title") or o.get("title"), "state": st, "state_on_day": (day_state or "not_yet_reported") if past else st, "course_note": note_of(o),
                 "date": det.get("occurred_date"), "at": det.get("occurred_at"), "precision": det.get("occurred_precision"), "stage": o.get("stage"),
                 "verification": v.get("verification", "source_reported") if past else o.get("verification"),
                 "abnormal": (v.get("abnormal", False) if past else o.get("abnormal", False)), "needs_review": False if past else o.get("needs_review", False)})
