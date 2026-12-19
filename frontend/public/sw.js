@@ -1,4 +1,4 @@
-const CACHE = "yardapp-shell-v19";
+const CACHE = "yardapp-shell-v20";
 const FONTS = "https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap";
 const SHELL = ["/", "/manifest.json", "/icon-192.png", "/apple-touch-icon.png", "/img/hdeb-logo.png",
   "/img/work.jpg", "/img/racing.jpg", "/img/clipping.jpg", "/img/chiro.jpg", "/img/gallops.jpg", "/img/travel.jpg"];
@@ -61,6 +61,11 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname.startsWith("/api/") || url.origin !== self.location.origin) return;
   if (e.request.mode === "navigate") {
     e.respondWith(caches.match("/").then((hit) => { if (hit) { e.waitUntil(refreshShell()); return hit; } return fetch(e.request); }).catch(() => fetch(e.request)));
+    return;
+  }
+  if (url.pathname.startsWith("/static/") && !/\.[0-9a-f]{8,}\./.test(url.pathname)) {
+    // a file whose name doesn't change with each version (the preview's development build): always the newest, the saved copy only without signal
+    e.respondWith(refresh(e.request).catch(() => caches.match(e.request)));
     return;
   }
   if (url.pathname.startsWith("/static/") || url.pathname.startsWith("/img/") || SHELL.includes(url.pathname)) {
