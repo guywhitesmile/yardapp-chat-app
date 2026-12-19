@@ -1,0 +1,67 @@
+{
+  "summary": "Frame-level retest of Dailies > Treatments & Medication at 390x844. Every /api call was routed to the isolated backend :8002 (route.fetch + fulfill, with latency and abort controls), and /app/tests/sampler.js was injected as an init script. Fixed: all 5 iteration_34 defects in the scenarios that reproduced them before (HIGH wrong day offline, MEDIUM blank frame when stepping fast, MEDIUM badge stepping back up after an offline sync, LOW overview pill 1->2->1, LOW row 'n/total' ignoring the pending tick). Regression: every instant check passes. Slow 3G (800-1500ms on every request): opening Dailies, the overview and each phase paints final numbers in the first frame. There are no wrong-day frames, and no spinner for a day that was already loaded. NEW defects: (1) MEDIUM, a double-count race. When any other /dailies2 GET lands after the server has saved a tick but before the outbox drops it, the Dailies badge and the row 'n/total given' count that tick twice. I reproduced it deterministically (badge 5->4->5 for 2.2s, row 1/4->2/4->1/4 for 2.4s) and also naturally on slow 3G (badge 7->6->7 for 570ms). (2) MEDIUM: offline on a day that was never loaded, the Treatments screen goes permanently blank, with no error and no retry message.",
+  "frame_evidence": {
+    "retest_HIGH_wrong_day_offline": "FIXED. Setup: overview today, /dailies2 aborted after 1.5s, tap next, tap prev 800ms later, 3 rounds. Each round had 4 states: 20 Dec 0,5,0,0,4,0, then 19 Dec 3,2,1,2,2,2 at 5588ms and stayed. There were 0 wrong-day frames (the old defect showed 20 Dec's counts under the 19 Dec label for 861ms). In the next,next,prev,prev variant the uncached 21 Dec showed the spinner, and the other days showed their own counts.",
+    "retest_MEDIUM_blank_fast_stepping": "FIXED. With 600ms latency and next x4 at 150ms gaps: spinner frames for the uncached 21, 22 and 23 Dec (178, 179 and 443ms), then 0,3,2,0,0,0 for 23 Dec. 0 blank frames (it was 576ms blank before). Prev x4 over the now-cached days: 8 states, all instant, all correct.",
+    "retest_MEDIUM_dailies_badge_after_offline_sync": "FIXED. Tick aborted on antepsin_starters: band 1/2, pill 1, Dailies badge 11. Unblocked while on the Dailies list: 0 frame changes in 14s (badge stayed 11), outbox emptied.",
+    "retest_LOW_overview_pill_on_sync": "FIXED. Offline tick on antepsin_continuing, then back to the overview and unblocked with 800-1500ms latency: 0 frame changes in 16s.",
+    "retest_LOW_row_progress_pending": "FIXED for the plain case: 'Day 1 of 4 ... 1/4 given' while waiting to sync. A remaining race is described under new defect 1.",
+    "instant_regression": "Dailies tab from Chats: the first frame shows rows=6, treat=12 (29ms). Overview first frame: 3,2,1,2,2,2 (17ms). Fast in/out x3 through all 6 phases: 72 states, 0 spinner or blank frames. Tick: 'Due today' -> amber 'Given 16:32 · waiting to sync' -> green 'Given · guydebrom 16:32', with no unticked frame. Second user (POST to :8002 with a TEST_ client_id): exactly 1 state change on the open phase page (band 2/2). Offline tick survived a reload ('waiting to sync', outbox attempts=2) and synced once: one change to green, outbox [], server given=1. Row sheet: not given (amber 'Not given · waiting to sync' -> 'Not given · guydebrom · TEST_ off feed'), correct (-> Due today), amend Tramore Quest last day to 20 Dec (moved from Finishers to Continuing), cancel Lismore Echo (row removed): all OK.",
+    "slow_3g_800_1500ms": "Dailies tab after app start: the first frame shows treat=12 and does not change. Overview: the first frame shows 3,2,1,2,2,2 with no spinner. All 6 phases in and out: 2 states each, 0 problems, and the overview after back is correct. Stepping 4 each way, twice, at 450ms gaps on the overview, a phase page and the Dailies list: 0 wrong-day frames and 0 wrong numbers. A spinner (~320-480ms) appears only on first visits to days 2+ away from any day already shown (21-23 Dec, 15-17 Dec). Revisits are instant. Ticking 3 horses at 150ms gaps: each goes amber in 1 frame, and they go green one by one (+2.2s, +7.6s, >9s). They sync one after another and each waits for a full /dailies2 GET, so the last tick stays amber for about 9s or more. That is not flicker, but it is slow.",
+    "new_defect_double_count": "Reproduced deterministically by routing: the outbox refresh GET is slow (3s) and a second GET is fast (200ms, from visibilitychange or Dailies mounting). PROG frames: 0ms '0/4 · band 0/2 · Due today' -> 107ms '1/4 · band 1/2 · waiting to sync' -> 756ms '2/4 · band 1/2 · waiting to sync' -> 3156ms '1/4 · Given · guydebrom'. BADGE frames: 12474 treat=5 -> 12718 treat=4 -> 14893 treat=5. Natural repro with 800-1500ms on every request: tick 2 horses, then back to the overview and Dailies: 16811 treat=7 -> 17683 treat=6 -> 18254 treat=7. The overview pills and the band do NOT show this, because they use set logic (openLeft and pOf only count rows that are still open).",
+    "new_defect_offline_uncached_blank": "Overview, /dailies2 aborted, step to 21 Dec (not cached). Spinner for 309ms, then a fully blank content area that stayed blank (screenshot), with no ErrorNote and no 'offline' text. DailyCategory passes path=null for treatments, so its ErrorNote never gets an error, and MedChecklist ignores useFetch().error and renders null when there is no data and loading is false.",
+    "reload_snapshot_handoff": "On a full reload the index.html snapshot paints at 8ms. There is about 20ms (728-748ms) where the snapshot and the live page are both in the DOM (rows=4). The snapshot is on top, so you probably can't see it. The values are the same, so this is only noted."
+  },
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "Dailies.jsx count('treatments') and the MedChecklist Row progress line",
+        "issue": "Double count in the gap between the server saving a tick and outbox.remove(). waitingTicks subtracts every waiting outbox item from server counts that may already include it. The Row adds +1 for a pending 'given' even when r.state is already 'given'. Any concurrent GET (Dailies mount, the 15s interval, visibilitychange, warmDay) that returns in that gap paints badge N-1 and row (n+1)/total, then they jump back. Seen for 570ms on slow 3G and for 2.2-2.4s when the refresh is slow.",
+        "selector": "[data-testid=diary-cat-treatments-count], [data-testid^=med-progress-]",
+        "priority": "MEDIUM"
+      },
+      {
+        "component": "MedChecklist / DailyCategory (treatments) offline on an uncached day",
+        "issue": "When the /dailies2 request fails and there is no cached copy, the screen stays blank under the date bar for good, with no error and no retry message. A user in the yard with no signal who steps to a day not seen before sees an empty white screen.",
+        "selector": "[data-testid=med-overview] / [data-testid=med-checklist] (both absent)",
+        "priority": "MEDIUM"
+      },
+      {
+        "component": "outbox.flush for med ticks on a slow network",
+        "issue": "Ticks sync one by one, and each waits for its own /dailies2 refresh GET. With 3 ticks on 800-1500ms latency, the last stays amber 'waiting to sync' for 9s or more. This is not flicker, but it is slow. You could send the waiting confirms first and do one refresh GET for the day afterwards, before removing all of them.",
+        "selector": "[data-testid^=med-status-]",
+        "priority": "LOW"
+      }
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {
+        "screen": "Treatments overview and phase page at 390px",
+        "issues": [
+          "The layout still matches the mockup (medication cards, Starters/Continuing/Finishers rows with pills, horse cards with 32px square ticks). No regressions.",
+          "The row sheet still uses native <input type=date> for the course dates. That is fine on iPhone, but it is not the shadcn calendar."
+        ]
+      }
+    ]
+  },
+  "test_report_links": ["/app/tests/sampler.js", "/app/tests/meds_harness.py", "/app/tests/meds_expected.py"],
+  "action_items": [
+    "Dailies.jsx: count only waiting ticks whose instruction is still OPEN (due or not_confirmed) in d.meds rows, e.g. openIds = rows with OPEN state, waitingTicks = waiting items whose instruction_id is in openIds. Use the same set logic as openLeft.",
+    "MedChecklist Row progress: add the pending +1 only if the row is not already given (!r.adm / r.state !== 'given').",
+    "MedChecklist: when useFetch has an error and no data, show an offline or error note with a retry, not null (or let DailyCategory show the error for treatments).",
+    "Optional: batch the med ticks in outbox.flush (all POSTs, then one /dailies2 refresh, then remove them all) so several ticks on a slow network go green together and sooner. Optional: pre-load ±2 days so fast stepping on a slow network shows fewer first-visit spinners."
+  ],
+  "critical_code_review_comments": [
+    "Counts that subtract (Dailies badge, row given+1) are not idempotent against the server data, while the counts that use sets (openLeft, band pOf) are. Use the set approach everywhere so it does not matter which request answers first.",
+    "useFetch's ya:cache listener and its own load both setData (one from readCache and one from fresh), so each refresh renders twice with new object identities. This also resets MedChecklist's 'sent' map (useEffect on [m]) on every cache write. It works now, but it is fragile.",
+    "MedChecklist.jsx line 8: const shift still sits between import statements. Duplicate of the shift in Dailies.jsx, so import it instead."
+  ],
+  "updated_files": ["/app/tests/meds_harness.py (new, test harness only)", "/app/tests/meds_expected.py (new, test helper only)"],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "about 90%: all 5 retests and all regression checks passed; 2 new MEDIUM timing defects (double count race, offline blank on an uncached day)"},
+  "seed_data_creation": "All writes went to the isolated DB behind :8002 (ticks, a second-user confirm with a TEST_ client_id, not given/correct, amend Tramore Quest, cancel Lismore Echo). Afterwards I re-ran /app/scripts/meds_seed_isolated.py: badge 12, clean. No preview or production data was touched.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "In browser scripts: exec(open('/app/tests/meds_harness.py').read(), globals()), then page.context.route('**/api/**', handler) and add_init_script('/app/tests/sampler.js'). cfg controls delay=(lo,hi) ms, delay_re, abort regex and abort_delay. Run python /app/tests/meds_expected.py first: it writes /tmp/meds_expected.json, and analyse(frames, tag, phase=None, overrides={date: pills}) checks it. Double count repro: on a phase page set cfg delay=(3000,3000) delay_re='/dailies2', tick, after 400ms set delay=(200,200) and dispatch visibilitychange, then watch med-progress. Offline blank repro: overview, cfg abort='/dailies2' abort_delay=300, next twice. The row sheet needs about 800ms after opening (slide-in animation) before clicking its buttons.",
+  "rca of the issue": "Double count: the outbox writes the fresh /dailies2 and only then drops the tick. That fixed the step-back-up, but other in-flight GETs started by screens can return server data that already includes the tick while the outbox item still exists. Dailies subtracts all waiting ticks, and Row adds +1 for a pending given without checking r.state, so for that gap the tick counts twice. Offline blank: MedChecklist renders null when !m && !loading, and its useFetch error is never shown (DailyCategory's own useFetch gets path=null for treatments)."
+}

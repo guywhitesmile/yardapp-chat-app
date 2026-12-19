@@ -27,34 +27,34 @@ function look(r, p) {
 }
 
 function Tick({ k, onTick, disabled, testid }) {
-  const base = "h-8 w-8 rounded-[7px] grid place-items-center shrink-0 transition-transform";
+  const base = "h-[26px] w-[26px] rounded-[6px] grid place-items-center shrink-0 transition-transform";
   const v = {
-    given: <span className={`${base} bg-[#16a34a] text-white`}><Check className="h-5 w-5" strokeWidth={3.2} /></span>,
-    pending: <span className={`${base} bg-[#FEF3C7] text-[#B45309] ring-2 ring-[#F59E0B]`}><Clock className="h-[18px] w-[18px]" /></span>,
-    pending_ng: <span className={`${base} bg-[#F3F4F6] text-[#6B7280] ring-2 ring-[#D1D5DB]`}><Clock className="h-[18px] w-[18px]" /></span>,
-    not_given: <span className={`${base} bg-[#E5E7EB] text-[#4B5563]`}><X className="h-5 w-5" strokeWidth={3} /></span>,
-    conflict: <span className={`${base} bg-[#FEF3C7] text-[#B45309]`}><AlertTriangle className="h-[18px] w-[18px]" /></span>,
-    failed: <span className={`${base} bg-[#FEE4E2] text-[#B42318]`}><AlertTriangle className="h-[18px] w-[18px]" /></span>,
+    given: <span className={`${base} bg-[#16a34a] text-white`}><Check className="h-[17px] w-[17px]" strokeWidth={3.4} /></span>,
+    pending: <span className={`${base} bg-[#FEF3C7] text-[#B45309] ring-2 ring-[#F59E0B]`}><Clock className="h-[15px] w-[15px]" /></span>,
+    pending_ng: <span className={`${base} bg-[#F3F4F6] text-[#6B7280] ring-2 ring-[#D1D5DB]`}><Clock className="h-[15px] w-[15px]" /></span>,
+    not_given: <span className={`${base} bg-[#E5E7EB] text-[#4B5563]`}><X className="h-4 w-4" strokeWidth={3} /></span>,
+    conflict: <span className={`${base} bg-[#FEF3C7] text-[#B45309]`}><AlertTriangle className="h-[15px] w-[15px]" /></span>,
+    failed: <span className={`${base} bg-[#FEE4E2] text-[#B42318]`}><AlertTriangle className="h-[15px] w-[15px]" /></span>,
     scheduled: <span className={`${base} border-2 border-dashed border-[#C9CFC7]`} />,
     not_confirmed: <span className={`${base} border-[2.5px] border-[#D97706] bg-white`} />,
     due: <span className={`${base} border-[2.5px] border-[#1f3a2e] bg-white`} />,
   }[k];
-  return <button type="button" onClick={onTick} disabled={disabled} aria-label="Tick as given" className="h-12 w-12 -ml-2 grid place-items-center active:scale-90 transition-transform disabled:cursor-default" data-testid={testid}>{v}</button>;
+  return <button type="button" onClick={onTick} disabled={disabled} aria-label="Tick as given" className="h-11 w-11 -ml-1.5 grid place-items-center active:scale-90 transition-transform disabled:cursor-default" data-testid={testid}>{v}</button>;
 }
 
 function Row({ r, p, onTick, onOpen }) {
   const s = look(r, p);
   const id = `${r.instruction_id}`;
   return (
-    <div className="flex items-center gap-1 pl-3 rounded-[14px] bg-white border border-[#e7e8e1]" data-testid={`med-row-${id}`}>
+    <div className="flex items-center gap-0.5 pl-2.5 rounded-[12px] bg-white border border-[#e7e8e1]" data-testid={`med-row-${id}`}>
       <Tick k={s.k} onTick={() => onTick(r)} disabled={!r.can_confirm || !!p} testid={`med-tick-${id}`} />
-      <button type="button" onClick={() => onOpen(r)} className="flex-1 min-w-0 text-left py-3 pr-3 flex items-center gap-2 rounded-r-[14px] active:bg-[#f4f6f1]" data-testid={`med-open-${id}`}>
-        <span className="flex-1 min-w-0">
-          <b className="block text-[17px] font-bold text-[#18261e] truncate" data-testid={`med-horse-${id}`}>{r.horse.name}</b>
-          <span className={`block text-[14.5px] font-semibold ${s.cls}`} data-testid={`med-status-${id}`}>{s.line}</span>
-          <span className="block text-[12.5px] text-[#8a948c]" data-testid={`med-progress-${id}`}>Day {r.day_no} of {r.total} · {dm(r.start_date)} – {dm(r.last_date)} · {r.given + (p && !p.failed && p.payload?.status === "given" ? 1 : 0)}/{r.total} given · {r.author || "chat"}{r.course_status === "cancelled" ? " · course cancelled" : ""}</span>
+      <button type="button" onClick={() => onOpen(r)} className="flex-1 min-w-0 text-left py-2 pr-2.5 flex items-center gap-1.5 rounded-r-[12px] active:bg-[#f4f6f1]" data-testid={`med-open-${id}`}>
+        <span className="flex-1 min-w-0 leading-[1.25]">
+          <b className="block text-[16px] font-bold text-[#18261e] truncate" data-testid={`med-horse-${id}`}>{r.horse.name}</b>
+          <span className={`block text-[13.5px] font-semibold truncate ${s.cls}`} data-testid={`med-status-${id}`}>{s.line}</span>
+          <span className="block text-[12px] text-[#8a948c] truncate" data-testid={`med-progress-${id}`}>Day {r.day_no}/{r.total} · {dm(r.start_date)} – {dm(r.last_date)} · {r.given + (!r.adm && p && !p.failed && p.payload?.status === "given" ? 1 : 0)}/{r.total} given · {r.author || "chat"}{r.course_status === "cancelled" ? " · cancelled" : ""}</span>
         </span>
-        <ChevronRight className="h-[18px] w-[18px] text-[#C4C8CD] shrink-0" />
+        <ChevronRight className="h-4 w-4 text-[#C4C8CD] shrink-0" />
       </button>
     </div>
   );
@@ -137,7 +137,7 @@ function Overview({ m, date }) {
 }
 
 export function MedChecklist({ date, only }) {
-  const { data: dd, loading, reload } = useFetch(`/dailies2?date=${date}`, [date]);
+  const { data: dd, loading, reload, error } = useFetch(`/dailies2?date=${date}`, [date]);
   const m = dd?.meds;
   const [, bump] = useReducer((x) => x + 1, 0);
   const [open, setOpen] = useState(null);
@@ -163,7 +163,11 @@ export function MedChecklist({ date, only }) {
       payload: { client_id: cid, instruction_id: r.instruction_id, date, status, reason, administered_at: new Date().toISOString() } });
     outbox.flush();
   };
-  if (!m) return loading ? <Spinner /> : null;
+  if (!m) return loading ? <Spinner /> : error ? (
+    <div className="mx-4 mt-5 rounded-[14px] bg-white border border-[#e7e8e1] p-4" data-testid="med-offline">
+      <p className="text-[15px] text-[#18261e]">This day isn't saved on this phone yet, and YardApp can't reach the server right now.</p>
+      <button onClick={reload} className="mt-3 h-11 px-4 rounded-[10px] bg-[#e4eae0] text-[#1f3a2e] font-semibold" data-testid="med-offline-retry">Try again</button>
+    </div>) : null;
   if (!only) return <div data-testid="med-overview"><Overview m={m} date={date} /></div>;
   const shown = m.sections.filter((s) => s.key === only);
   const [t, ph] = only.split("_");
@@ -178,7 +182,7 @@ export function MedChecklist({ date, only }) {
         </div>
       </section>
       {!shown.length && <p className="text-[15px] text-[#56625a] mt-4 px-1" data-testid="med-empty">No horses in {MED_LABEL(only)} on this day.</p>}
-      <div className="mt-3 space-y-2">
+      <div className="mt-2.5 space-y-1.5">
         {shown.flatMap((s) => s.rows).map((r) => <Row key={r.instruction_id} r={r} p={pOf(r)} onTick={tick} onOpen={setOpen} />)}
       </div>
       {pend.some((i) => i.failed) && <button onClick={() => { pend.filter((i) => i.failed).forEach((i) => outbox.retry(i.client_id)); }} className="mt-3 text-[14px] font-semibold text-[#B42318]" data-testid="med-retry-failed">Try the unsaved ticks again</button>}

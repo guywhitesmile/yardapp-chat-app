@@ -125,8 +125,9 @@ export default function Dailies() {
   const [, bump] = useReducer((x) => x + 1, 0);
   useEffect(() => { window.addEventListener("ya:outbox", bump); return () => window.removeEventListener("ya:outbox", bump); }, []);
   useEffect(() => { if (d) { warmDay(shift(date, -1)); warmDay(shift(date, 1)); } }, [d?.date]); // eslint-disable-line react-hooks/exhaustive-deps
-  // a tick still waiting on the phone already counts as done, so the number doesn't drop later when it syncs
-  const waitingTicks = outbox.all().filter((i) => i.type === "med" && i.payload.date === date && !i.failed).length;
+  // a tick still waiting on the phone already counts as done (only while the saved list still shows it open), so the number never jumps
+  const openIds = new Set((d?.meds?.sections || []).flatMap((s) => s.rows).filter((r) => ["due", "not_confirmed"].includes(r.state)).map((r) => r.instruction_id));
+  const waitingTicks = outbox.all().filter((i) => i.type === "med" && i.payload.date === date && !i.failed && openIds.has(i.payload.instruction_id)).length;
   const count = (k) => Math.max(0, (d?.counts?.[k] || 0) - (k === "treatments" ? waitingTicks : 0));
   const groups = GROUPS.filter(([k]) => count(k) || ALWAYS.includes(k));
   return (
