@@ -73,7 +73,7 @@ const Sec = ({ children }) => <p className="text-[15px] font-bold text-[#18261e]
 function Shell({ testid, back, children, head }) {
   return (
     <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid={testid}>
-      <div className="bg-[#1f3a2e] text-white px-4 pt-2 pb-5">
+      <div className="sticky top-[var(--sat)] z-30 bg-[#1f3a2e] text-white px-4 pt-2 pb-5">{/* the green bar stays put; only the page below scrolls */}
         <button onClick={back.onClick} className="h-10 -ml-1.5 pr-2 flex items-center gap-0.5 text-[16px] font-semibold active:opacity-70" data-testid={back.testid}><ChevronLeft className="h-[22px] w-[22px]" strokeWidth={2.4} />{back.label}</button>
         {head}
       </div>

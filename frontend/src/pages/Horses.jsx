@@ -30,7 +30,7 @@ export default function Horses() {
   const { data, error, loading, reload } = useFetch(`/horses?q=${encodeURIComponent(q)}&barn=${barn}&status=${status}`, [q, barn, status]);
   return (
     <div className="max-w-[560px] mx-auto pb-safe bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid="horses-page">
-      <div className="bg-[#1f3a2e] px-4 pt-3 pb-4 text-white" data-testid="horses-header">
+      <div className="sticky top-[var(--sat)] z-30 bg-[#1f3a2e] px-4 pt-3 pb-4 text-white" data-testid="horses-header">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="h-10 w-10 rounded-[10px] bg-white flex items-center justify-center shrink-0"><img src="/img/hdeb-logo.png" alt="" className="h-7 w-auto" /></span>
           <span className="min-w-0 leading-tight"><span className="block text-[18px] font-bold tracking-[-0.3px]">YardApp</span><span className="block text-[11.5px] text-white/75 truncate">Henry de Bromhead Racing</span></span>

@@ -23,7 +23,7 @@ export function DailiesHeader({ title, date, setDate, back, backLabel = "Dailies
   const nav = useNavigate();
   const [pick, setPick] = useState(false);
   return (
-    <div className="bg-[#1f3a2e] px-4 pt-3 pb-3 text-white" data-testid="dailies-bar">
+    <div className="sticky top-[var(--sat)] z-30 bg-[#1f3a2e] px-4 pt-3 pb-3 text-white" data-testid="dailies-bar">
       {back ? <button onClick={() => nav(back)} className="flex items-center gap-0.5 -ml-1.5 text-[15px] font-medium text-white/85 mb-1" data-testid="dailies-back"><ChevronLeft className="h-5 w-5" />{backLabel}</button>
         : <div className="flex items-center gap-2.5 min-w-0 mb-3">
           <span className="h-10 w-10 rounded-[10px] bg-white flex items-center justify-center shrink-0"><img src="/img/hdeb-logo.png" alt="" className="h-7 w-auto" /></span>
