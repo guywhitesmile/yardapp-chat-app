@@ -233,6 +233,15 @@ export function refreshChatsCopy(root) {
 export const fmtDT = (iso) => iso ? new Date(iso).toLocaleString("en-IE", { timeZone: "Europe/Dublin", weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
 export const eur = (v) => (v === null || v === undefined ? "Unknown" : `€${Number(v).toFixed(2)}`);
 export const todayDublin = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
+// fetch a Dailies day into the phone's saved copy ahead of time, so opening it (or stepping to it) shows everything at once
+const warming = {};
+export const warmDay = (d = todayDublin()) => {
+  const p = `/dailies2?date=${d}`;
+  if (warming[p] && Date.now() - warming[p] < 20000) return;
+  warming[p] = Date.now();
+  api.get(p).then((r) => writeCache(p, r.data)).catch(() => {});
+};
+
 // Local "YYYY-MM-DDTHH:MM" (Dublin) -> ISO UTC
 export const dublinLocalToIso = (local) => {
   const guess = new Date(local + "Z");

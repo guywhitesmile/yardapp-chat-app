@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight, Calendar, Ellipsis, Stethoscope, Thermometer, Footprints, Scissors, Truck, Circle, Pill } from "lucide-react";
 import { toast } from "sonner";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { api, errMsg, useFetch, todayDublin, fmtDT } from "@/lib/api";
+import { api, errMsg, useFetch, todayDublin, fmtDT, warmDay } from "@/lib/api";
 import { Spinner, ErrorNote } from "@/components/Shell";
 import { useMe, can } from "@/App";
 
@@ -122,8 +122,8 @@ export default function Dailies() {
   const today = todayDublin();
   const [date, setDate] = useDay();
   const { data: d, error, loading } = useFetch(`/dailies2?date=${date}`, [date]);
-  const { data: m } = useFetch(`/meds/day?date=${date}`, [date]);
-  const count = (k) => (k === "treatments" ? m?.open || 0 : d?.counts?.[k] || 0);
+  useEffect(() => { if (d) { warmDay(shift(date, -1)); warmDay(shift(date, 1)); } }, [d?.date]); // eslint-disable-line react-hooks/exhaustive-deps
+  const count = (k) => d?.counts?.[k] || 0;
   const groups = GROUPS.filter(([k]) => count(k) || ALWAYS.includes(k));
   return (
     <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid="dailies-page">

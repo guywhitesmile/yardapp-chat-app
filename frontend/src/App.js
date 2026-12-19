@@ -4,7 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
-import { api, errMsg, setTokenGetter, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache, freshChannels } from "@/lib/api";
+import { api, errMsg, setTokenGetter, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache, freshChannels, warmDay } from "@/lib/api";
 import { InAppBanner } from "@/components/InAppBanner";
 import { unlockSound } from "@/lib/sounds";
 import { useReliableSending, signOutDevice } from "@/lib/reliability";
@@ -133,10 +133,13 @@ function Signed() {
       else api.post("/presence", { active: false }).catch(() => {});  // left the app: lock-screen notifications take over
     };
     const poll = setInterval(() => { if (document.visibilityState === "visible") syncChats(); }, 4000);
+    // today's Dailies kept ready too, so the Dailies tab opens with every number already there
+    const warm = setTimeout(() => warmDay(), 1500);
+    const warmPoll = setInterval(() => { if (document.visibilityState === "visible") warmDay(); }, 30000);
     unlockSound();
     const stopSnap = startSnapshots();
     document.addEventListener("visibilitychange", syncChats);
-    return () => { stopSnap(); clearTimeout(timer); clearInterval(poll); document.removeEventListener("visibilitychange", syncChats); };
+    return () => { stopSnap(); clearTimeout(timer); clearTimeout(warm); clearInterval(warmPoll); clearInterval(poll); document.removeEventListener("visibilitychange", syncChats); };
   }, [clerk]);
   useReliableSending(me);
   // waiting for approval: keep checking, so the moment an administrator sets a role the app opens by itself

@@ -680,6 +680,10 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     if has_perm(member, "accounts.view"):
         out["accounts"] = {**await accounts_summary(member, date), "basis": "current" if past else "today",
                            "label": "Current outstanding charges (as of now, not as of that day)" if past else "Outstanding charges"}
+    # the medication checklist travels in the same answer, so every Dailies screen shows the same numbers at the same moment
+    import meds
+    out["meds"] = await meds.meds_day(date, member)
+    out["counts"]["treatments"] = out["meds"]["open"]
     return out
 
 

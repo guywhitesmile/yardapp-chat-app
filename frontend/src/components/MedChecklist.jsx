@@ -109,7 +109,7 @@ function Overview({ m, date }) {
       <h2 className="px-4 text-[20px] font-extrabold text-[#18261e] mb-1">{name}</h2>
       {Object.entries(PH).map(([p, pl]) => {
         const rs = m.sections.find((s) => s.key === `${t}_${p}`)?.rows || [];
-        const left = rs.filter((r) => ["due", "not_confirmed"].includes(r.state) && !r.conflict).length;
+        const left = rs.filter((r) => ["due", "not_confirmed"].includes(r.state)).length;
         return (
           <Link key={p} to={`/dailies/c/treatments/${t}_${p}${q}`} className="flex items-center gap-3 pl-4 active:bg-[#eef1ea] transition-colors" data-testid={`med-phase-${t}_${p}`}>
             <span className="flex-1 min-w-0 py-4 pr-4 border-b border-[#e7e8e1] flex items-center gap-2">
@@ -126,7 +126,8 @@ function Overview({ m, date }) {
 }
 
 export function MedChecklist({ date, only }) {
-  const { data: m, loading, reload } = useFetch(`/meds/day?date=${date}`, [date]);
+  const { data: dd, loading, reload } = useFetch(`/dailies2?date=${date}`, [date]);
+  const m = dd?.meds;
   const [, bump] = useReducer((x) => x + 1, 0);
   const [open, setOpen] = useState(null);
   const [sent, setSent] = useState({});  // just reached the server: keep showing it until the refreshed list arrives, so nothing blinks
@@ -150,8 +151,7 @@ export function MedChecklist({ date, only }) {
       payload: { client_id: cid, instruction_id: r.instruction_id, date, status, reason, administered_at: new Date().toISOString() } });
     outbox.flush();
   };
-  if (loading && !m) return <Spinner />;
-  if (!m) return null;
+  if (!m) return loading ? <Spinner /> : null;
   if (!only) return <div data-testid="med-overview"><Overview m={m} date={date} /></div>;
   const shown = m.sections.filter((s) => s.key === only);
   return (
