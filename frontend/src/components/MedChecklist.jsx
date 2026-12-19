@@ -52,7 +52,7 @@ function Row({ r, p, onTick, onOpen }) {
         <span className="flex-1 min-w-0">
           <b className="block text-[17px] font-bold text-[#18261e] truncate" data-testid={`med-horse-${id}`}>{r.horse.name}</b>
           <span className={`block text-[14.5px] font-semibold ${s.cls}`} data-testid={`med-status-${id}`}>{s.line}</span>
-          <span className="block text-[12.5px] text-[#8a948c]" data-testid={`med-progress-${id}`}>Day {r.day_no} of {r.total} · {dm(r.start_date)} – {dm(r.last_date)} · {r.given}/{r.total} given · {r.author || "chat"}{r.course_status === "cancelled" ? " · course cancelled" : ""}</span>
+          <span className="block text-[12.5px] text-[#8a948c]" data-testid={`med-progress-${id}`}>Day {r.day_no} of {r.total} · {dm(r.start_date)} – {dm(r.last_date)} · {r.given + (p && !p.failed && p.payload?.status === "given" ? 1 : 0)}/{r.total} given · {r.author || "chat"}{r.course_status === "cancelled" ? " · course cancelled" : ""}</span>
         </span>
         <ChevronRight className="h-[18px] w-[18px] text-[#C4C8CD] shrink-0" />
       </button>

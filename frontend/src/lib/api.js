@@ -71,13 +71,21 @@ export function useFetch(path, deps = []) {
       setError(null);
       setSyncedAt(new Date());
     } catch (e) {
+      if (shown.current !== path) return;  // an answer for a screen no longer shown (e.g. another day) never paints
       const cached = readCache(path);
       if (cached && !e.response) { setData(cached.data); setSyncedAt(new Date(cached.at)); }
       setError(errMsg(e));
-    } finally { setLoading(false); }
+    } finally { if (shown.current === path) setLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path, ...deps]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    // Dailies screens share one saved copy per day: when anything refreshes it, every open screen shows the same numbers at once
+    if (!path?.startsWith("/dailies2")) return undefined;
+    const on = (e) => { if (e.detail === path && shown.current === path) { const c = readCache(path); if (c) setData(c.data); } };
+    window.addEventListener("ya:cache", on);
+    return () => window.removeEventListener("ya:cache", on);
+  }, [path]);
   useEffect(() => {
     // iPhone pauses the app in the background: refresh the moment it comes back, not on the next timer
     const onShow = () => { if (document.visibilityState === "visible") load(); };
@@ -119,6 +127,9 @@ export const outbox = {
         if (e.response?.status !== 409) throw e;
         window.dispatchEvent(new CustomEvent("ya:med", { detail: { clash: errMsg(e), item } }));  // someone else already recorded it: theirs stands
       }
+      // the day's fresh list is saved before the waiting tick is dropped, so no number ever steps back in between
+      const p = `/dailies2?date=${item.payload.date}`;
+      try { writeCache(p, (await api.get(p, { timeout: 15000 })).data); } catch { /* the screens refresh on their own */ }
       outbox.remove(item.client_id);
       window.dispatchEvent(new CustomEvent("ya:med", { detail: { item } }));
       return null;
