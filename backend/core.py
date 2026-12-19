@@ -260,7 +260,7 @@ PERMS = {
     "tasks.manage_all": {"admin", "trainer", "barn_manager"},
     "treat.authorise": {"trainer", "vet"},
     "treat.record": {"trainer", "barn_manager", "yard_staff", "vet"},
-    "meds.manage": {"trainer", "vet", "barn_manager"},  # issue, change or cancel a Peptizole/Antepsin course in Dailies
+    "meds.manage": {"admin", "trainer", "vet", "barn_manager"},  # issue, change or cancel a Peptizole/Antepsin course in Dailies
     "meds.confirm": ACTIVE,  # tick a horse as given
     "vet.edit": {"trainer", "vet"},
     "monitor.record": {"trainer", "barn_manager", "yard_staff", "vet"},

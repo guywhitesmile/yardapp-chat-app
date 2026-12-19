@@ -63,7 +63,17 @@ async def attach(member: dict, ins_id: str, ctype: str):
 
 
 async def backfill():
-    """Medication cards sent before this existed: scheduled if their sender may issue courses (same rule as new ones)."""
+    """Medication cards sent before this existed: scheduled if their sender may issue courses (same rule as new ones).
+    Cards marked 'not scheduled' are looked at again once their sender has been given that right."""
+    from core import PERMS
+    waiting = await find_all("treatment_instructions", {"course.status": "not_scheduled"}, proj={"_id": 0, "id": 1, "course": 1}, limit=500)
+    if waiting:
+        ok = {u["user_id"]: u for u in await find_all("users", {"user_id": {"$in": list({w["course"]["issued_by"] for w in waiting})}, "role": {"$in": list(PERMS["meds.manage"])}},
+                                                      proj={"_id": 0, "user_id": 1, "name": 1, "role": 1})}
+        for w in waiting:
+            u = ok.get(w["course"]["issued_by"])
+            if u and await db.treatment_instructions.update_one({"id": w["id"], "course.status": "not_scheduled"}, {"$unset": {"course": ""}}):
+                await attach({"user_id": u["user_id"], "name": u.get("name"), "role": u["role"]}, w["id"], w["course"]["type"])
     old = await find_all("treatment_instructions", {"product": {"$in": list(BY_LABEL)}, "course": {"$exists": False}, "source.message_id": {"$exists": True},
                                                     "start_date": {"$type": "string"}, "end_date": {"$type": "string"}}, sort=[("created_at", 1)], limit=500)
     if not old:

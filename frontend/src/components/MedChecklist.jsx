@@ -1,8 +1,9 @@
 import { useEffect, useReducer, useState } from "react";
+import { Link } from "react-router-dom";
 import { Check, X, Clock, AlertTriangle, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { api, errMsg, useFetch, outbox, newId, fmtTime } from "@/lib/api";
+import { api, errMsg, useFetch, outbox, newId, fmtTime, todayDublin } from "@/lib/api";
 import { Spinner } from "@/components/Shell";
 import { chatLink } from "@/components/horse/records";
 import { ChatLink } from "@/components/horse/SectionViews";
@@ -96,7 +97,35 @@ function RowSheet({ r, canManage, label, onTick, onClose, reload }) {
   );
 }
 
-export function MedChecklist({ date }) {
+export const MED_LABEL = (key) => { const [t, p] = (key || "").split("_"); return `${MEDS[t] || t} ${PH[p] || p}`; };
+const MEDS = { peptizole: "Peptizole", antepsin: "Antepsin" };
+const PH = { starters: "Starters", continuing: "Continuing", finishers: "Finishers" };
+
+// Treatments & Medication landing: a header per medication with its three groups, each opening the horses to tick
+function Overview({ m, date }) {
+  const q = date === todayDublin() ? "" : `?date=${date}`;
+  return Object.entries(MEDS).map(([t, name]) => (
+    <section key={t} className="mt-4" data-testid={`med-group-${t}`}>
+      <h2 className="px-4 text-[20px] font-extrabold text-[#18261e] mb-1">{name}</h2>
+      {Object.entries(PH).map(([p, pl]) => {
+        const rs = m.sections.find((s) => s.key === `${t}_${p}`)?.rows || [];
+        const left = rs.filter((r) => ["due", "not_confirmed"].includes(r.state) && !r.conflict).length;
+        return (
+          <Link key={p} to={`/dailies/c/treatments/${t}_${p}${q}`} className="flex items-center gap-3 pl-4 active:bg-[#eef1ea] transition-colors" data-testid={`med-phase-${t}_${p}`}>
+            <span className="flex-1 min-w-0 py-4 pr-4 border-b border-[#e7e8e1] flex items-center gap-2">
+              <b className="flex-1 font-bold text-[17px] text-[#18261e]">{name} {pl}</b>
+              {left > 0 ? <span className="h-[22px] min-w-[22px] px-1.5 rounded-full bg-[#1f3a2e] text-white text-[12.5px] font-bold tnum flex items-center justify-center" data-testid={`med-phase-count-${t}_${p}`}>{left}</span>
+                : rs.length > 0 && <Check className="h-5 w-5 text-[#16a34a]" strokeWidth={3} data-testid={`med-phase-done-${t}_${p}`} />}
+              <ChevronRight className="h-5 w-5 text-[#8a948c]" />
+            </span>
+          </Link>
+        );
+      })}
+    </section>
+  ));
+}
+
+export function MedChecklist({ date, only }) {
   const { data: m, loading, reload } = useFetch(`/meds/day?date=${date}`, [date]);
   const [, bump] = useReducer((x) => x + 1, 0);
   const [open, setOpen] = useState(null);
@@ -123,14 +152,14 @@ export function MedChecklist({ date }) {
   };
   if (loading && !m) return <Spinner />;
   if (!m) return null;
+  if (!only) return <div data-testid="med-overview"><Overview m={m} date={date} /></div>;
+  const shown = m.sections.filter((s) => s.key === only);
   return (
-    <div data-testid="med-checklist">
-      <h2 className="text-[13px] font-bold tracking-wide text-[#1f3a2e] mt-4" data-testid="med-heading">PEPTIZOLE & ANTEPSIN</h2>
-      {!m.sections.length && <p className="text-[14.5px] text-[#56625a] mt-1" data-testid="med-empty">No Peptizole or Antepsin courses on this day.</p>}
-      {m.sections.map((s) => (
-        <section key={s.key} className="mt-3" data-testid={`med-section-${s.key}`}>
-          <div className="flex items-baseline justify-between px-1 mb-1.5">
-            <h3 className="text-[16px] font-bold text-[#18261e]">{s.label}</h3>
+    <div className="px-4" data-testid="med-checklist">
+      {!shown.length && <p className="text-[15px] text-[#56625a] mt-5" data-testid="med-empty">No horses in {MED_LABEL(only)} on this day.</p>}
+      {shown.map((s) => (
+        <section key={s.key} className="mt-4" data-testid={`med-section-${s.key}`}>
+          <div className="flex items-baseline justify-end px-1 mb-1.5">
             <span className="text-[13px] text-[#56625a] tnum" data-testid={`med-section-count-${s.key}`}>{s.rows.filter((r) => r.state === "given").length}/{s.rows.length} given</span>
           </div>
           <div className="rounded-[16px] overflow-hidden border border-[#e7e8e1]">
@@ -139,7 +168,7 @@ export function MedChecklist({ date }) {
         </section>
       ))}
       {pend.some((i) => i.failed) && <button onClick={() => { pend.filter((i) => i.failed).forEach((i) => outbox.retry(i.client_id)); }} className="mt-3 text-[14px] font-semibold text-[#B42318]" data-testid="med-retry-failed">Try the unsaved ticks again</button>}
-      {m.sections.length > 0 && <p className="text-[12px] text-[#8a948c] mt-3 px-1">Tick a horse only once it has actually been given. Ticks made without signal are kept on this phone and sent automatically.</p>}
+      {shown.length > 0 && <p className="text-[12px] text-[#8a948c] mt-3 px-1">Tick a horse only once it has actually been given. Ticks made without signal are kept on this phone and sent automatically.</p>}
       {open && <RowSheet r={open} canManage={m.can_manage} label={m.sections.find((s) => s.rows.includes(open))?.label} onTick={tick} onClose={() => setOpen(null)} reload={reload} />}
     </div>
   );

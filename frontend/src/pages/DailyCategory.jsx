@@ -4,7 +4,7 @@ import { useFetch, todayDublin, fmtTime } from "@/lib/api";
 import { Spinner, ErrorNote } from "@/components/Shell";
 import { Sec, Item, OpSheet, STATE_LABEL, shortDate } from "@/components/v3";
 import { GROUPS, DailiesHeader, useDay } from "@/pages/Dailies";
-import { MedChecklist } from "@/components/MedChecklist";
+import { MedChecklist, MED_LABEL } from "@/components/MedChecklist";
 
 const SECTIONS = [
   ["Needs checking", (s, r) => r.abnormal || r.needs_review || s === "unconfirmed"], ["Done", (s) => s === "reported_completed" || s === "verified_completed"],
@@ -38,24 +38,24 @@ function OpRows({ rows, d, date, onOpen }) {
 }
 
 export default function DailyCategory() {
-  const { group } = useParams();
+  const { group, sub } = useParams();
   const [date, setDate] = useDay();
   const [open, setOpen] = useState(null);
-  const { data: d, error, loading } = useFetch(`/dailies2?date=${date}`, [date]);
-  const label = (GROUPS.find(([k]) => k === group) || [])[1] || "Other";
-  const rows = d?.groups?.[group] || [];
   const meds = group === "treatments";
+  const { data: d, error, loading } = useFetch(meds ? null : `/dailies2?date=${date}`, [date]);
+  const label = sub ? MED_LABEL(sub) : (GROUPS.find(([k]) => k === group) || [])[1] || "Other";
+  const rows = d?.groups?.[group] || [];
+  const q = date === todayDublin() ? "" : `?date=${date}`;
   return (
-    <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid={`daily-category-${group}`}>
-      <DailiesHeader title={label} date={date} setDate={setDate} back={`/dailies${date === todayDublin() ? "" : `?date=${date}`}`} />
-      <div className="px-4">
+    <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid={`daily-category-${group}${sub ? `-${sub}` : ""}`}>
+      <DailiesHeader title={label} date={date} setDate={setDate} back={sub ? `/dailies/c/${group}${q}` : `/dailies${q}`} backLabel={sub ? "Treatments & Medication" : "Dailies"} />
+      <div className={meds ? "" : "px-4"}>
         <ErrorNote error={error} />
-        {meds && <MedChecklist date={date} />}
-        {loading && !d ? <Spinner /> : rows.length > 0 ? <>
-          {meds && <h2 className="text-[13px] font-bold tracking-wide text-[#1f3a2e] mt-6" data-testid="other-treatments-heading">OTHER TREATMENT MESSAGES</h2>}
+        {meds ? <MedChecklist date={date} only={sub} />
+          : loading && !d ? <Spinner /> : rows.length > 0 ? <>
           <OpRows rows={rows} d={d} date={date} onOpen={setOpen} />
           <p className="text-[12px] text-[#8a948c] mt-5 text-center">Tap any item for the messages, charges and history</p>
-        </> : !meds && <p className="text-[15px] text-[#56625a] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>}
+        </> : <p className="text-[15px] text-[#56625a] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>}
       </div>
       <OpSheet id={open} onClose={() => setOpen(null)} />
     </div>

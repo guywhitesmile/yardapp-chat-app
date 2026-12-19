@@ -18,13 +18,13 @@ const e2 = (v) => `€${Number(v || 0).toFixed(2)}`;
 const bucketValue = (b) => !b.count ? "€0.00" : b.unknown_count >= b.count ? "amount unknown" : `${e2(b.known_value)}${b.unknown_count ? ` + ${b.unknown_count} unknown` : ""}`;
 
 // the racing-green bar used on every Dailies screen, the same as the Chats screen
-export function DailiesHeader({ title, date, setDate, back, right }) {
+export function DailiesHeader({ title, date, setDate, back, backLabel = "Dailies", right }) {
   const today = todayDublin();
   const nav = useNavigate();
   const [pick, setPick] = useState(false);
   return (
     <div className="bg-[#1f3a2e] px-4 pt-3 pb-3 text-white" data-testid="dailies-bar">
-      {back ? <button onClick={() => nav(back)} className="flex items-center gap-0.5 -ml-1.5 text-[15px] font-medium text-white/85 mb-1" data-testid="dailies-back"><ChevronLeft className="h-5 w-5" />Dailies</button>
+      {back ? <button onClick={() => nav(back)} className="flex items-center gap-0.5 -ml-1.5 text-[15px] font-medium text-white/85 mb-1" data-testid="dailies-back"><ChevronLeft className="h-5 w-5" />{backLabel}</button>
         : <div className="flex items-center gap-2.5 min-w-0 mb-3">
           <span className="h-10 w-10 rounded-[10px] bg-white flex items-center justify-center shrink-0"><img src="/img/hdeb-logo.png" alt="" className="h-7 w-auto" /></span>
           <span className="min-w-0 leading-tight"><span className="block text-[18px] font-bold tracking-[-0.3px]">YardApp</span><span className="block text-[11.5px] text-white/75 truncate">Henry de Bromhead Racing</span></span>
@@ -104,23 +104,14 @@ function Menu({ date }) {
   );
 }
 
-export function medSummary(m) {
-  if (!m?.count) return "";
-  const parts = m.sections.map((s) => `${s.rows.length} ${s.label.replace(/ (Starters|Continuing|Finishers)$/, (x) => (s.rows.length === 1 ? x.replace(/s$/, "") : x).toLowerCase())}`);
-  return `${m.given}/${m.count} given · ${parts.join(" · ")}`;
-}
-
-function GroupRow({ to, Icon, title, sub, n, alert, testid }) {
+function GroupRow({ to, Icon, title, n, testid }) {
   return (
     <Link to={to} className="flex items-center gap-3 pl-4 active:bg-[#eef1ea] transition-colors" data-testid={testid}>
       <span className="h-12 w-12 rounded-full bg-[#e4eae0] text-[#1f3a2e] grid place-items-center shrink-0"><Icon className="h-[22px] w-[22px]" /></span>
-      <span className="flex-1 min-w-0 py-3 pr-4 border-b border-[#e7e8e1]">
-        <span className="flex items-baseline justify-between gap-2">
-          <b className="font-bold text-[17px] text-[#18261e] truncate">{title}</b>
-          {n > 0 && <span className="h-[22px] min-w-[22px] px-1.5 rounded-full bg-[#1f3a2e] text-white text-[12.5px] font-bold tnum flex items-center justify-center shrink-0" data-testid={`${testid}-count`}>{n}</span>}
-        </span>
-        <span className="block text-[15px] text-[#56625a] truncate leading-5 mt-0.5">{sub}</span>
-        {alert?.map((a, i) => <span key={i} className="block text-[13px] font-semibold text-[#B45309] truncate" data-testid={`${testid}-exception`}>{a}</span>)}
+      <span className="flex-1 min-w-0 py-[18px] pr-4 border-b border-[#e7e8e1] flex items-center gap-2">
+        <b className="flex-1 font-bold text-[17px] text-[#18261e] truncate">{title}</b>
+        {n > 0 && <span className="h-[22px] min-w-[22px] px-1.5 rounded-full bg-[#1f3a2e] text-white text-[12.5px] font-bold tnum flex items-center justify-center shrink-0" data-testid={`${testid}-count`}>{n}</span>}
+        <ChevronRight className="h-5 w-5 text-[#8a948c] shrink-0" />
       </span>
     </Link>
   );
@@ -132,9 +123,8 @@ export default function Dailies() {
   const [date, setDate] = useDay();
   const { data: d, error, loading } = useFetch(`/dailies2?date=${date}`, [date]);
   const { data: m } = useFetch(`/meds/day?date=${date}`, [date]);
-  const count = (k) => (d?.counts?.[k] || 0) + (k === "treatments" ? m?.count || 0 : 0);
+  const count = (k) => (k === "treatments" ? m?.open || 0 : d?.counts?.[k] || 0);
   const groups = GROUPS.filter(([k]) => count(k) || ALWAYS.includes(k));
-  const sub = (k) => (k === "treatments" && m?.count ? medSummary(m) + (d?.summaries?.[k] ? ` · ${d.summaries[k]}` : "") : d?.summaries?.[k] || "Nothing recorded");
   return (
     <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid="dailies-page">
       <DailiesHeader title="Dailies" date={date} setDate={setDate} right={<Menu date={date} />} />
@@ -144,7 +134,7 @@ export default function Dailies() {
         {date === today && <Attention />}
         <div className="mt-2">
           {groups.map(([k, label, Icon]) => (
-            <GroupRow key={k} to={`/dailies/c/${k}?date=${date}`} Icon={Icon} title={label} n={count(k)} sub={sub(k)} alert={d.exceptions[k]} testid={`diary-cat-${k}`} />
+            <GroupRow key={k} to={`/dailies/c/${k}?date=${date}`} Icon={Icon} title={label} n={count(k)} testid={`diary-cat-${k}`} />
           ))}
         </div>
         {d.past && <p className="text-[12px] text-[#8a948c] mt-4 px-4 text-center" data-testid="dailies-asof-note">Shown as it was known at the end of that day. Later updates appear inside each item.</p>}

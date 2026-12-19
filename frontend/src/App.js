@@ -169,6 +169,7 @@ function Signed() {
           <Route path="/dailies" element={<Dailies />} />
           <Route path="/horse-dailies-demo" element={<HorseDailiesDemo />} />
           <Route path="/dailies/c/:group" element={<DailyCategory />} />
+          <Route path="/dailies/c/:group/:sub" element={<DailyCategory />} />
           <Route path="/dailies/accounts" element={<AccountsDaily />} />
           <Route path="/dailies/charges/:id" element={<ChargeDetail />} />
           <Route path="/dailies/attention" element={<AttentionPage />} />
