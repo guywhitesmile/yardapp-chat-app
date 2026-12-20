@@ -112,7 +112,7 @@ function RowSheet({ r, canManage, label, onTick, onClose, reload }) {
 }
 
 export const MED_LABEL = (key) => { const [t, p] = (key || "").split("_"); return `${MEDS[t] || t} ${PH[p] || p}`; };
-const MEDS = { peptizole: "Peptizole", antepsin: "Antepsin", doxivet: "Doxivet", wondercef: "Wondercef", demo3: "Demo 3" };
+const MEDS = { peptizole: "Peptizole", antepsin: "Antepsin", doxivet: "Doxivet", wondercef: "Wondercef", demo3: "Baytril" };
 const ANTIBIOTIC = new Set(["doxivet", "wondercef", "demo3"]);
 const PH = { starters: "Starters", continuing: "Continuers", finishers: "Finishers" };
 const PH_SUB = { starters: "First day", continuing: "Course in progress", finishers: "Last day" };

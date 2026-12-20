@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api")
 # structured chat categories that run as a daily checklist in Dailies; others can be added here later
 COURSES = {"peptizole": {"label": "Peptizole", "schedule": "once_daily"}, "antepsin": {"label": "Antepsin", "schedule": "once_daily"}}
 # each antibiotic picked in the Antibiotics chat category runs as its own Dailies card
-ANTIBIOTICS = {"doxivet": "Doxivet", "wondercef": "Wondercef", "demo3": "Demo 3"}
+ANTIBIOTICS = {"doxivet": "Doxivet", "wondercef": "Wondercef", "demo3": "Baytril"}  # key kept from the placeholder so any earlier courses carry over
 COURSES.update({k: {"label": v, "schedule": "once_daily", "antibiotic": True} for k, v in ANTIBIOTICS.items()})
 BY_LABEL = {"Peptizole": "peptizole", "Antepsin": "antepsin"}  # older chat cards picked up by backfill (antibiotics only ever come from their own category)
 PHASES = [("starters", "Starters"), ("continuing", "Continuers"), ("finishers", "Finishers")]

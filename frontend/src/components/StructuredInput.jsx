@@ -13,7 +13,7 @@ export const STYPES = [
   { key: "antibiotics", label: "Antibiotics", fields: "dates", aliases: ["antibiotic", "doxivet", "wondercef"] },
   { key: "leavers", label: "Leavers", fields: "leavers", aliases: ["leaver", "left feed", "scoops"] },
 ];
-export const ANTIBIOTICS = ["Doxivet", "Wondercef", "Demo 3"];
+export const ANTIBIOTICS = ["Doxivet", "Wondercef", "Baytril"];
 const LEFT = ["1/2", "1", "2", "3"];
 export const scoops = (a) => `${a} scoop${a === "2" || a === "3" ? "s" : ""}`;
 const BLUE = "#2f6b4f";
