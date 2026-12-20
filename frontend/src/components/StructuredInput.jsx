@@ -57,7 +57,7 @@ export function formSummary(t, v) {
     return String(x);
   }).join(" · ");
 }
-export const emptyStructured = () => ({ open: false, type: null, q: "", all: false, entries: [], draft: { horse: null, hq: "", start: "", last: "", temp: "", note: "", v: {} } });
+export const emptyStructured = () => ({ open: false, type: null, q: "", all: false, entries: [], draft: { horse: null, hq: "", start: "", last: "", temp: "", note: "", v: {}, mode: "race" } });
 const tdef = (s) => typeDef(s.type);
 
 export function draftValid(s) {
@@ -217,14 +217,14 @@ function EntryList({ t, s, set, onEdit }) {
 
 const fieldCls = "h-9 rounded-lg border border-[#d1d7db] px-2 text-[15px] bg-white focus:outline-none focus:border-[#3d6b52] w-full";
 
-function DateField({ label, value, onChange, min, strong, testid }) {
+function DateField({ label, value, onChange, min, strong, testid, btnRef }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="min-w-0">
       <span className={`block text-[12px] ${strong ? "font-bold text-[#b42318]" : "text-[#667781]"}`}>{label}</span>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <button type="button" className={`${fieldCls} flex items-center justify-between text-left ${strong ? "border-[#b42318] border-2 font-semibold" : ""} ${value ? "text-[#111b21]" : "text-[#8696a0]"}`} data-testid={testid}>
+          <button ref={btnRef} type="button" className={`${fieldCls} flex items-center justify-between text-left ${strong ? "border-[#b42318] border-2 font-semibold" : ""} ${value ? "text-[#111b21]" : "text-[#8696a0]"}`} data-testid={testid}>
             <span className="truncate">{value ? format(parseISO(value), "dd/MM/yyyy") : "Pick date"}</span><CalendarDays className="h-4 w-4 shrink-0 text-[#667781]" />
           </button>
         </PopoverTrigger>
@@ -243,8 +243,8 @@ const dmy2 = (iso) => (iso ? format(parseISO(iso), "dd/MM/yyyy") : "");
 const seg = (on) => `flex-1 h-9 rounded-lg text-[14px] font-semibold border transition-colors ${on ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white text-[#1f3a2e] border-[#cfd8cc] active:bg-[#eef1ea]"}`;
 
 // Peptizole: "Race Date" works the course back from the race; "Custom Dates" is the normal start/last picker
-function PeptizolePlan({ d, setD }) {
-  const mode = d.mode || "custom";
+function PeptizolePlan({ d, setD, dateRef }) {
+  const mode = d.mode || "race";
   const pickDays = (n, custom = false) => setD({ days: n, customDays: custom, ...(d.race ? racePlan(d.race, n) : {}) });
   return (
     <div className="mt-2" data-testid="pep-plan">
@@ -253,7 +253,7 @@ function PeptizolePlan({ d, setD }) {
         <button type="button" onClick={() => setD({ mode: "custom" })} className={seg(mode === "custom")} data-testid="pep-mode-custom">Custom Dates</button>
       </div>
       {mode === "race" && <>
-        <div className="mt-2"><DateField label="Race date" value={d.race || ""} onChange={(v) => setD({ race: v, ...(d.days ? racePlan(v, d.days) : { start: "", last: "" }) })} testid="pep-race-date" /></div>
+        <div className="mt-2"><DateField label="Race date" value={d.race || ""} onChange={(v) => setD({ race: v, ...(d.days ? racePlan(v, d.days) : { start: "", last: "" }) })} testid="pep-race-date" btnRef={dateRef} /></div>
         {d.race && <div className="flex gap-2 mt-2">
           <button type="button" onClick={() => pickDays(12)} className={seg(d.days === 12 && !d.customDays)} data-testid="pep-days-12">12 day</button>
           <button type="button" onClick={() => pickDays(16)} className={seg(d.days === 16 && !d.customDays)} data-testid="pep-days-16">16 day</button>
@@ -278,7 +278,7 @@ function AntepsinToggle({ d, setD }) {
         {d.ant ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}{d.ant ? "Remove corresponding Antepsin" : "Add corresponding course of Antepsin"}
       </button>
       {d.ant && a && <p className="mt-1.5 text-[14px] text-[#18261e] rounded-lg bg-[#eef2f7] px-2.5 py-1.5" data-testid="pep-antepsin-summary">
-        Antepsin <b>{dmy2(a.start)}</b> to <b className="text-[#b42318]">{dmy2(a.last)}</b> · starts 3 days after Peptizole, ends the day before {d.mode === "race" ? "the race" : "the race (4 days after the last Peptizole)"}</p>}
+        Antepsin <b>{dmy2(a.start)}</b> to <b className="text-[#b42318]">{dmy2(a.last)}</b> {d.mode === "race" ? " · starts 3 days after Peptizole, ends the day before the race" : " - starts 3 days after Peptizole, ends 3 days after Peptizole."}</p>}
     </div>
   );
 }
@@ -291,7 +291,7 @@ function keepInView(panel, el) {
 }
 
 export function StructuredPanel({ s, set, horses, maxH }) {
-  const horseRef = useRef(), tempRef = useRef(), noteRef = useRef();
+  const horseRef = useRef(), tempRef = useRef(), noteRef = useRef(), dateRef = useRef();
   const t = tdef(s);
   const d = s.draft;
   const skip = useMemo(() => new Set(s.entries.map((e) => e.horse_id)), [s.entries]);
@@ -308,7 +308,8 @@ export function StructuredPanel({ s, set, horses, maxH }) {
     if (!h) return setD({ hq });
     const next = { ...s, draft: { ...d, horse: h, hq: "" } };
     set(next);
-    if (t.fields !== "form") setTimeout(() => (t.fields === "temperature" ? tempRef : noteRef).current?.focus(), 30);
+    if (t.fields === "dates") setTimeout(() => { document.activeElement?.blur?.(); const b = dateRef.current; b?.focus(); b?.scrollIntoView({ block: "nearest" }); }, 30);  // the date is the next thing to fill in
+    else if (t.fields !== "form") setTimeout(() => (t.fields === "temperature" ? tempRef : noteRef).current?.focus(), 30);
   };
   const edit = (i) => {
     if (draftBlocked(s)) { toast.warning(`Finish ${d.horse.name}'s details, or remove that horse, first`); return; }
@@ -336,10 +337,10 @@ export function StructuredPanel({ s, set, horses, maxH }) {
           <EntryList t={t} s={s} set={set} onEdit={edit} />
           <HorsePicker horses={horses} draft={d} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} />
           {t.fields === "form" && <FormFields t={t} v={d.v || {}} setV={(v) => setD({ v })} products={REG.products} compact={!!maxH} />}
-          {t.fields === "dates" && t.key === "peptizole" && <PeptizolePlan d={d} setD={setD} />}
+          {t.fields === "dates" && t.key === "peptizole" && <PeptizolePlan d={d} setD={setD} dateRef={dateRef} />}
           {t.fields === "dates" && (t.key !== "peptizole" || d.mode !== "race") && (
             <div className="grid grid-cols-2 gap-3 mt-2">
-              <DateField label="Start date" value={d.start} onChange={(v) => setD({ start: v, last: d.last && d.last < v ? "" : d.last })} testid="structured-start-date" />
+              <DateField label="Start date" value={d.start} onChange={(v) => setD({ start: v, last: d.last && d.last < v ? "" : d.last })} testid="structured-start-date" btnRef={dateRef} />
               <DateField label="Last date" strong value={d.last} min={d.start || undefined} onChange={(v) => setD({ last: v })} testid="structured-last-date" />
             </div>
           )}

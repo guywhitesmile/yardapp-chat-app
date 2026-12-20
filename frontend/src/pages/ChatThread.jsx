@@ -51,6 +51,7 @@ function slideBack(go) {
     const y = +(sessionStorage.getItem(`ya_y:${prev}`) || 0);
     [...under.children].forEach((c) => { if (getComputedStyle(c).position !== "fixed") c.style.marginTop = `-${y}px`; });
     document.body.appendChild(under);
+    under.querySelectorAll('[class*="sticky"]').forEach((n) => { n.style.top = "0px"; });  // the copy already sits below the status bar
   }
   el.style.zIndex = "41";
   el.style.transition = "transform 240ms cubic-bezier(.25,.8,.3,1), opacity 240ms";
