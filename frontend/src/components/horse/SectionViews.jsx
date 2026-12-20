@@ -53,7 +53,7 @@ function CourseLog({ c, id }) {
         const [l, cls] = DAY[d.state] || [d.state, ""];
         return (<span key={d.date} className="flex justify-between gap-2 text-[12.5px] py-[1px]" data-testid={`course-day-${id}-${d.date}`}>
           <span className="text-[#4B5563] tnum">{dm(d.date)}{d.outside_schedule ? " (outside current dates)" : ""}</span>
-          <span className={`font-semibold ${cls} text-right`}>{l}{d.adm ? ` · ${d.adm.by_name} ${fmtTime(d.adm.administered_at)}` : ""}</span>
+          <span className={`font-semibold ${cls} text-right`}>{l}{d.adm?.tubes ? ` · ${d.adm.tubes} tube${d.adm.tubes === 1 ? "" : "s"}` : ""}{d.adm ? ` · ${d.adm.by_name} ${fmtTime(d.adm.administered_at)}` : ""}</span>
         </span>);
       })}
     </span>

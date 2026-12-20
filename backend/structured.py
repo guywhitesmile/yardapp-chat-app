@@ -278,7 +278,7 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
         return await _observe(member, entry, src, "Left their oats behind" + (f" — {entry['note']}" if entry.get("note") else ""), entry.get("note") or "Reported in chat")
     if t == "leavers":
         v = entry["values"]
-        txt = f"Leaver — left {scoops(v['amount_left'])}" + (f" · {v['temperature_c']:g}°" if v.get("temperature_c") is not None else "")
+        txt = f"Leaver · left {scoops(v['amount_left'])}" + (f" · {v['temperature_c']:g}°" if v.get("temperature_c") is not None else "")
         if v.get("temperature_c") is not None:  # the temperature also goes in the horse's readings
             from treatments import add_measurement
             await add_measurement(member, {"horse_id": entry["horse_id"], "type": "temperature", "value": str(v["temperature_c"]), "unit": "C",

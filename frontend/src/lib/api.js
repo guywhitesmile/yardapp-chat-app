@@ -246,9 +246,9 @@ export const eur = (v) => (v === null || v === undefined ? "Unknown" : `€${Num
 export const todayDublin = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
 // fetch a Dailies day into the phone's saved copy ahead of time, so opening it (or stepping to it) shows everything at once
 const warming = {};
-export const warmDay = (d = todayDublin()) => {
+export const warmDay = (d = todayDublin(), force = false) => {
   const p = `/dailies2?date=${d}`;
-  if (warming[p] && Date.now() - warming[p] < 20000) return;
+  if (!force && warming[p] && Date.now() - warming[p] < 20000) return;
   warming[p] = Date.now();
   api.get(p).then((r) => writeCache(p, r.data)).catch(() => {});
 };

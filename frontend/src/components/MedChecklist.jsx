@@ -162,13 +162,13 @@ export function MedChecklist({ date, only }) {
     const t = setInterval(reload, 15000);  // everyone looking at the same day sees each other's ticks
     const onMed = (e) => {
       if (e.detail?.clash) toast.error(e.detail.clash);
-      else if (e.detail?.item) setSent((s) => ({ ...s, [e.detail.item.payload.instruction_id]: e.detail.item }));
+      else if (e.detail?.item) { setSent((s) => ({ ...s, [e.detail.item.payload.instruction_id]: e.detail.item })); warmDay(shift(date, 1), true); warmDay(shift(date, -1), true); }  // the days either side know the new tubes default
       reload();
     };
     window.addEventListener("ya:med", onMed);
     window.addEventListener("ya:outbox", bump);
     return () => { clearInterval(t); window.removeEventListener("ya:med", onMed); window.removeEventListener("ya:outbox", bump); };
-  }, [reload]);
+  }, [reload, date]);
   useEffect(() => { warmDay(shift(date, -1)); warmDay(shift(date, 1)); }, [date]);  // stepping a day either way is instant
   const pend = waiting(date);
   const tick = (r, status = "given", reason = null, n = 1) => {
