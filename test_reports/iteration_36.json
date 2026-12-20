@@ -1,0 +1,31 @@
+{
+  "summary": "Frontend-only test at 390x844 of the Peptizole Race Date / Custom Dates / 'Add corresponding course of Antepsin' feature. Every /api call was routed to the isolated backend on :8002, so nothing was written to the preview DB. All date maths checked in the UI was correct: race 20/12/2026 gives 12d 05/12-16/12, 16d 01/12-16/12, custom 5d 12/12-16/12 and custom 1d 16/12-16/12. Antepsin for 12d is 08/12-19/12 (for 1d it is 19/12-19/12). Month end: race 02/03/2027 16d gives 11/02-26/02 with Antepsin 14/02-01/03; race 01/03/2027 16d gives 10/02-25/02 with Antepsin 13/02-28/02. Leap year: race 03/03/2028 gives 13/02-28/02 with Antepsin 16/02-02/03. Year end: race 03/01/2027 12d gives 19/12-30/12 with Antepsin 22/12-02/01; race 31/12/2026 16d gives 12/12-27/12 with Antepsin 15/12-30/12. Custom Dates 20/12-24/12 plus Antepsin gives 23/12-27/12, and 25/02-27/02/2027 gives 28/02-02/03. The Antepsin toggle adds and removes its summary. Mode buttons work and Custom Dates is selected by default. The 'Still needed' hint is right in race mode (Race date, Number of days). Settings carry over to the next horse, including custom days. Editing an entry restores mode, race date, 12/16/custom days and Antepsin, and the entry is put back in its place. Sent 3 horses with race date and Antepsin: the card reads 'Peptizole + Antepsin', each row shows the name, 'Race 20/12 · 12 days' (msg-race-*), Peptizole 05/12-16/12 and an Antepsin sub-row (msg-antepsin-*) 08/12-19/12. The card text was the same while sending (POST held back 5s) and after saving, and is easy to read with 3 horses. Payload had race_date, days, antepsin_start and antepsin_last. In Dailies (dailies2 API plus UI date stepper and the Antepsin Starters page), the horses appear under Peptizole Starters on 05/12, Peptizole Continuing and Antepsin Starters on 08/12, Peptizole Finishers and Antepsin Continuing on 16/12, Antepsin Finishers on 19/12, and nowhere on 04/12 or 20/12. Regression passed: Antepsin on its own and Custom Dates Peptizole without Antepsin send plain payloads and plain cards as before. No wrong date found.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ChatThread StructuredTable msg-race-*", "issue": "Says 'Race dd/mm · 1 days' for a 1-day course. The text is hard-coded to '{days} days' (ChatThread.jsx line 144); the panel summary already handles the singular.", "selector": "[data-testid^='msg-race-']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Structured panel entry list", "issues": ["At 390px, entry lines like 'Ardmore Lad — 05/12 to 16/12 · Antepsin 08/12 to 19/12 · race 20/12' are cut off with an ellipsis (span.truncate), so the Antepsin and race dates of horses already added are hidden"]},
+      {"screen": "Peptizole Race Date days row", "issues": ["The 'Custom days' select shows larger text than the '12 day' and '16 day' buttons, because the native select ignores the 14px font size (seen in the screenshot)"]}
+    ]
+  },
+  "test_report_links": ["/app/tests/pep_race_helpers.py"],
+  "action_items": [
+    "Optional: show '1 day' instead of '1 days' in the chat card race line",
+    "Optional: let entry-list lines wrap, or shorten them, when Antepsin and race are present",
+    "Optional: give the Custom days select the same font size as the day buttons"
+  ],
+  "critical_code_review_comments": [
+    "racePlan and antepsinFor use date-fns addDays on parseISO (local date), which handles month, year and leap-year ends; the server's _race_plan re-checks the same maths",
+    "Switching from Race Date to Custom Dates keeps the start/last worked out from the race (prefilled), which is fine. Race/days stay in the draft but toEntry only sends them in race mode, which is correct",
+    "No minimum or past-date limit on the race date picker; a past race is accepted. This may be intended"
+  ],
+  "updated_files": ["/app/tests/pep_race_helpers.py"],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "100% of the requested flows; 3 low-priority cosmetic notes"},
+  "seed_data_creation": "Isolated :8002 DB only: structured messages in the Work group for Ardmore Lad, Legend and Machine (Peptizole race 20/12 12d + Antepsin), Ardmore Rambler (Antepsin 20/12-24/12) and Ardmore Valley (Peptizole 21/12-25/12). No preview DB writes.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "exec(open('/app/tests/pep_race_helpers.py').read(), globals()) in browser scripts: setup(page) routes /api to :8002; open_pep, horse(name), pick_date(testid,y,m,d) for the react-day-picker v8 calendar, txt(tid), CFG['post_delay'] holds back the structured POST, SENT collects payloads. The Dailies phase page is /dailies/c/treatments/<type>_<phase>?date=. The isolated server's today is 2026-12-20."
+}

@@ -141,7 +141,7 @@ function StructuredTable({ s }) {
         <div key={e.id} className="contents" data-testid={`msg-structured-row-${e.horse_id}`}>
           {i > 0 && <div className="col-span-full border-t border-[#e3e5e8] my-[5px]" />}
           <div className="min-w-0"><p className="font-bold">{e.horse_name}</p>
-            {e.values?.race_date && <p className="text-[13px] leading-[17px] text-[#56625a]" data-testid={`msg-race-${e.horse_id}`}>Race {dmy(e.values.race_date)} · {e.values.days} days</p>}
+            {e.values?.race_date && <p className="text-[13px] leading-[17px] text-[#56625a]" data-testid={`msg-race-${e.horse_id}`}>Race {dmy(e.values.race_date)} · {e.values.days} {e.values.days === 1 ? "day" : "days"}</p>}
             {e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>
           {dates && <><p className="text-right tabular-nums">{dmy(e.values.start_date)}</p><p className="text-right tabular-nums font-bold text-[#b42318]">{dmy(e.values.last_date)}</p></>}
           {e.values?.antepsin_start && <>

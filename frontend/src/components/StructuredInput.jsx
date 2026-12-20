@@ -206,7 +206,7 @@ function EntryList({ t, s, set, onEdit }) {
     <div className="mb-2 rounded-lg bg-[#f7f8fa] px-2 py-1" data-testid="structured-entry-list">
       {s.entries.map((e, i) => (
         <div key={i} className="flex items-center gap-2 py-0.5 text-[14px] leading-5" data-testid={`structured-entry-${i}`}>
-          <span className="flex-1 truncate">{entryLine(t, e)}</span>
+          <span className="flex-1 min-w-0 break-words">{entryLine(t, e)}</span>
           <button onClick={() => onEdit(i)} aria-label="Edit entry" data-testid={`structured-entry-edit-${i}`}><Pencil className="h-3.5 w-3.5 text-[#667781]" /></button>
           <button onClick={() => set({ ...s, entries: s.entries.filter((_, j) => j !== i) })} aria-label="Remove entry" data-testid={`structured-entry-remove-${i}`}><X className="h-4 w-4 text-[#667781]" /></button>
         </div>
