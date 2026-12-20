@@ -15,7 +15,15 @@ TYPES = {
     "antepsin": {"label": "Antepsin", "fields": "dates"},
     "oats_left": {"label": "Left their oats behind", "fields": "none"},
     "temperatures": {"label": "Temperatures", "fields": "temperature"},
+    "antibiotics": {"label": "Antibiotics", "fields": "dates"},
+    "leavers": {"label": "Leavers", "fields": "leavers"},
 }
+LEFT = ["1/2", "1", "2", "3"]  # scoops of feed left
+
+
+def scoops(a: str) -> str:
+    return f"{a} scoop{'s' if a in ('2', '3') else ''}"
+
 from structured_forms import FORMS, kind_of, visible, summary  # noqa: E402
 TYPES.update({k: {"label": v["label"], "fields": "form"} for k, v in FORMS.items()})
 DEFAULT_TOP = ["peptizole", "antepsin", "oats_left", "temperatures"]
@@ -32,6 +40,8 @@ class EntryIn(BaseModel):
     days: Optional[int] = None
     antepsin_start: Optional[str] = None  # the corresponding Antepsin course for the same horse, in the same message
     antepsin_last: Optional[str] = None
+    product: Optional[str] = None  # Antibiotics: which one
+    amount_left: Optional[str] = None  # Leavers: scoops left
 
     @field_validator("note")
     @classmethod
@@ -65,7 +75,13 @@ def _line(t: str, name: str, e: dict) -> str:
     if f == "form":
         s = f"{name} — {summary(t, e['values'])}"
         return f"{s} — {e['note']}" if e.get("note") else s
+    if f == "leavers":
+        v = e["values"]
+        s = f"{name} — left {scoops(v['amount_left'])}" + (f" · {v['temperature_c']:g}°" if v.get("temperature_c") is not None else "")
+        return f"{s} — {e['note']}" if e.get("note") else s
     s = f"{name} — {_dm(e['start_date'])} to {_dm(e['last_date'])}" if f == "dates" else f"{name} — {e['temperature']:g}°" if f == "temperature" else name
+    if e.get("product"):
+        s = f"{name} — {e['product']} {_dm(e['start_date'])} to {_dm(e['last_date'])}"
     if f == "dates" and e.get("antepsin_start"):
         s += f" · Antepsin {_dm(e['antepsin_start'])} to {_dm(e['antepsin_last'])}"
     if f == "dates" and e.get("race_date"):
@@ -192,10 +208,24 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
                 raise HTTPException(422, f"{h['name']}: last date is before start date")
             extra = _race_plan(body.type, h["name"], e)
             vals = {"start_date": e.start_date, "last_date": e.last_date, **extra}
+            if body.type == "antibiotics":
+                import meds
+                if e.product not in meds.ANTIBIOTICS.values():
+                    raise HTTPException(422, f"{h['name']}: choose the antibiotic")
+                vals["product"] = e.product
             if e.note:
                 vals["note"] = e.note
             out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals, "note": e.note, "start_date": e.start_date, "last_date": e.last_date,
+                        **({"product": e.product} if body.type == "antibiotics" else {}),
                         **{k: extra[k] for k in ("race_date", "antepsin_start", "antepsin_last") if k in extra}})
+            continue
+        if f == "leavers":
+            if e.amount_left not in LEFT:
+                raise HTTPException(422, f"{h['name']}: choose the amount left")
+            if e.temperature is not None and not 30 <= e.temperature <= 45:
+                raise HTTPException(422, f"{h['name']}: enter a temperature in °C (30–45)")
+            vals = {"amount_left": e.amount_left, **({"temperature_c": round(e.temperature, 1)} if e.temperature is not None else {}), **({"note": e.note} if e.note else {})}
+            out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals, "note": e.note})
             continue
         if f == "temperature" and (e.temperature is None or not 30 <= e.temperature <= 45):
             raise HTTPException(422, f"{h['name']}: enter a temperature in °C (30–45)")
@@ -213,6 +243,24 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
     return out
 
 
+async def _observe(member, entry: dict, src: dict, text: str, notes: str) -> dict:
+    """A feeding observation in the horse record (Left their oats behind, Leavers)."""
+    import ledger
+    ex = await _already("observations", src)
+    if ex:
+        return {"collection": "observations", "id": ex["id"]}
+    at = src["at"]
+    doc = {"id": uid(), "kind": "observations", "subtype": "observation", "horse_id": entry["horse_id"], "horse_ids": [entry["horse_id"]],
+           "text": text, "notes": notes, "category": "feeding", "status": "open", "occurred_at": at,
+           "created_at": now_iso(), "occurred_precision": "reported", "occurred_date": local_date(at), "created_by": member["user_id"],
+           "version": 1, "source": src}
+    await db.observations.insert_one(doc)
+    await record_event(member["user_id"], "observations.created", [entry["horse_id"]], at, doc["text"],
+                       ref={"collection": "observations", "id": doc["id"]}, source=src, status="observed")
+    await ledger.sync(member["user_id"], "observations", doc, src)
+    return {"collection": "observations", "id": doc["id"]}
+
+
 async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
     """Write the entry straight into the existing records the intelligence layer already reads."""
     label = TYPES[t]["label"]
@@ -227,29 +275,29 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
                                            "client_id": f"structured|{source['message_id']}|{i}", "notes": entry.get("note")}, src)
         return {"collection": "measurements", "id": r["id"]}
     if t == "oats_left":
-        import ledger
-        ex = await _already("observations", src)
-        if ex:
-            return {"collection": "observations", "id": ex["id"]}
-        doc = {"id": uid(), "kind": "observations", "subtype": "observation", "horse_id": entry["horse_id"], "horse_ids": [entry["horse_id"]],
-               "text": "Left their oats behind" + (f" — {entry['note']}" if entry.get("note") else ""), "notes": entry.get("note") or "Reported in chat", "category": "feeding", "status": "open", "occurred_at": at,
-               "created_at": now_iso(), "occurred_precision": "reported", "occurred_date": local_date(at), "created_by": member["user_id"],
-               "version": 1, "source": src}
-        await db.observations.insert_one(doc)
-        await record_event(member["user_id"], "observations.created", [entry["horse_id"]], at, doc["text"],
-                           ref={"collection": "observations", "id": doc["id"]}, source=src, status="observed")
-        await ledger.sync(member["user_id"], "observations", doc, src)
-        return {"collection": "observations", "id": doc["id"]}
+        return await _observe(member, entry, src, "Left their oats behind" + (f" — {entry['note']}" if entry.get("note") else ""), entry.get("note") or "Reported in chat")
+    if t == "leavers":
+        v = entry["values"]
+        txt = f"Leaver — left {scoops(v['amount_left'])}" + (f" · {v['temperature_c']:g}°" if v.get("temperature_c") is not None else "")
+        if v.get("temperature_c") is not None:  # the temperature also goes in the horse's readings
+            from treatments import add_measurement
+            await add_measurement(member, {"horse_id": entry["horse_id"], "type": "temperature", "value": str(v["temperature_c"]), "unit": "C",
+                                           "occurred_at": at, "occurred_precision": "time", "occurred_date": local_date(at),
+                                           "client_id": f"structured|{source['message_id']}|{i}", "notes": f"Leaver — left {scoops(v['amount_left'])}"}, src)
+        return await _observe(member, entry, src, txt + (f" — {entry['note']}" if entry.get("note") else ""), entry.get("note") or "Reported in chat (Leavers)")
     # medication: a reported instruction/treatment period (draft), never an administration
     from treatments import create_instruction
     from accounts import potential_charges
+    import meds
+    if t == "antibiotics":
+        label = entry["product"]
+        t = next(k for k, v in meds.ANTIBIOTICS.items() if v == label)
     ins = await _already("treatment_instructions", src) or await create_instruction(member, {"horse_id": entry["horse_id"], "product": label, "start_date": entry["start_date"], "end_date": entry["last_date"],
                                             "reason": "Reported treatment period (structured chat message); not a record of administration"
                                                       + (f". Note: {entry['note']}" if entry.get("note") else ""), "notes": entry.get("note")}, src)
     desc = f"{label} course {_dm(entry['start_date'])}–{_dm(entry['last_date'])} (reported in chat, not confirmed as given)"
     ch = await potential_charges(member["user_id"], [entry["horse_id"]], "MED", desc, entry["start_date"],
                                  {**{k: source[k] for k in ("message_id", "channel_id")}, "op_id": ins.get("op_id"), "structured": True}, f"structured|{source['message_id']}|{i}")
-    import meds
     await meds.attach(member, ins["id"], t)  # from a trainer, vet or barn manager it becomes a daily checklist in Dailies
     ids = [c["id"] for c in ch]
     if entry.get("antepsin_start"):  # the corresponding Antepsin course: its own instruction (and Dailies course), same message, same horse

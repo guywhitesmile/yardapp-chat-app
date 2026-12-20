@@ -15,8 +15,15 @@ router = APIRouter(prefix="/api")
 
 # structured chat categories that run as a daily checklist in Dailies; others can be added here later
 COURSES = {"peptizole": {"label": "Peptizole", "schedule": "once_daily"}, "antepsin": {"label": "Antepsin", "schedule": "once_daily"}}
-BY_LABEL = {v["label"]: k for k, v in COURSES.items()}
-PHASES = [("starters", "Starters"), ("continuing", "Continuing"), ("finishers", "Finishers")]
+# each antibiotic picked in the Antibiotics chat category runs as its own Dailies card
+ANTIBIOTICS = {"doxivet": "Doxivet", "wondercef": "Wondercef", "demo3": "Demo 3"}
+COURSES.update({k: {"label": v, "schedule": "once_daily", "antibiotic": True} for k, v in ANTIBIOTICS.items()})
+BY_LABEL = {"Peptizole": "peptizole", "Antepsin": "antepsin"}  # older chat cards picked up by backfill (antibiotics only ever come from their own category)
+PHASES = [("starters", "Starters"), ("continuing", "Continuers"), ("finishers", "Finishers")]
+
+
+def tubes_txt(n: int) -> str:
+    return f"{n} tube{'' if n == 1 else 's'}"
 
 
 def _d(s: str) -> _date:
@@ -89,7 +96,7 @@ def _adm_view(a: dict | None) -> dict | None:
     if not a:
         return None
     return {"id": a["id"], "status": a["status"], "administered_at": a.get("administered_at"), "recorded_at": a.get("recorded_at"),
-            "by": a.get("administered_by"), "by_name": a.get("confirmed_by_name"), "reason": a.get("reason")}
+            "by": a.get("administered_by"), "by_name": a.get("confirmed_by_name"), "reason": a.get("reason"), "tubes": a.get("tubes")}
 
 
 def day_state(d: str, a: dict | None) -> str:
@@ -162,11 +169,13 @@ async def meds_day(date: str = "", member: dict = Depends(active_member)):
         if not (c["start_date"] <= day <= c["end_date"]):
             phase = "continuing"
         log_ = adms.get(c["id"], {})
+        prev = [x for k, x in sorted(log_.items()) if k < day and x["status"] == "given" and x.get("tubes")]
         rows.append({"instruction_id": c["id"], "type": c["course"]["type"], "phase": phase, "horse": {"id": c["horse_id"], "name": hs.get(c["horse_id"], {}).get("name", "?")},
                      "start_date": c["start_date"], "last_date": c["end_date"], "day_no": (_d(day) - _d(c["start_date"])).days + 1, "total": _days(c["start_date"], c["end_date"]),
                      "given": sum(1 for x in log_.values() if x["status"] == "given"), "state": day_state(day, a), "adm": _adm_view(a),
                      "course_status": c["course"]["status"], "outside_schedule": not live, "author": c["course"].get("issued_by_name"),
-                     "source": {k: (c.get("source") or {}).get(k) for k in ("channel_id", "message_id")}, "note": c.get("notes")})
+                     "source": {k: (c.get("source") or {}).get(k) for k in ("channel_id", "message_id")}, "note": c.get("notes"),
+                     "tubes_default": prev[-1]["tubes"] if prev else 1})  # the amount given last time on this course, else 1 tube
     live_by = {}
     for r in rows:
         if r["course_status"] == "scheduled" and not r["outside_schedule"]:
@@ -185,7 +194,7 @@ async def meds_day(date: str = "", member: dict = Depends(active_member)):
             rs = [r for r in rows if r["type"] == k and r["phase"] == p]
             if rs:
                 sections.append({"key": f"{k}_{p}", "type": k, "phase": p, "label": f"{v['label']} {pl}", "rows": rs})
-    return {"date": day, "today": t, "sections": sections, "count": len(rows), "given": sum(1 for r in rows if r["state"] == "given"),
+    return {"date": day, "today": t, "sections": sections, "courses": [{"type": k, "label": v["label"], "antibiotic": bool(v.get("antibiotic"))} for k, v in COURSES.items()], "count": len(rows), "given": sum(1 for r in rows if r["state"] == "given"),
             "open": sum(1 for r in rows if r["state"] in ("due", "not_confirmed")), "can_manage": has_perm(member, "meds.manage")}
 
 
@@ -196,6 +205,14 @@ class ConfirmIn(BaseModel):
     status: str = "given"
     administered_at: Optional[str] = None
     reason: Optional[str] = None
+    tubes: int = 1
+
+    @field_validator("tubes")
+    @classmethod
+    def _t(cls, v):
+        if v not in (1, 2):
+            raise ValueError("tubes must be 1 or 2")
+        return v
 
     @field_validator("status")
     @classmethod
@@ -241,7 +258,8 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
     label = COURSES[ins["course"]["type"]]["label"]
     src = {**{k: (ins.get("source") or {}).get(k) for k in ("channel_id", "message_id", "item_idx")}, "instruction_id": ins["id"]}
     doc = base_doc(member["user_id"], instruction_id=ins["id"], horse_id=ins["horse_id"], product=label, medication=ins["course"]["type"],
-                   planned_dose="", unit="", route="", due_at=f"{body.date}T12:00:00+00:00", local_date=body.date, scheduled_date=body.date,
+                   planned_dose=str(body.tubes) if body.status == "given" else "", unit=(" tube" if body.tubes == 1 else " tubes") if body.status == "given" else "", route="",
+                   tubes=body.tubes if body.status == "given" else None, due_at=f"{body.date}T12:00:00+00:00", local_date=body.date, scheduled_date=body.date,
                    status="given" if body.status == "given" else "omitted", administered_at=at, administered_by=member["user_id"],
                    confirmed_by_name=member.get("name"), recorded_at=now_iso(), reason=body.reason, client_id=body.client_id,
                    occurrence_key=f"med:{ins['id']}:{body.date}:{uid()}", med_key=f"{ins['id']}:{body.date}", source=src)
@@ -252,7 +270,7 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
         if ex and ex.get("client_id") == body.client_id:
             return {"ok": True, "repeat": True, "administration": _adm_view(ex)}
         raise HTTPException(409, f"Already recorded by {(ex or {}).get('confirmed_by_name') or 'someone else'} at {_clock((ex or {}).get('administered_at'))}")
-    what = "given" if body.status == "given" else "not given"
+    what = f"given ({tubes_txt(body.tubes)})" if body.status == "given" else "not given"
     await record_event(member["user_id"], f"administration.{doc['status']}", [ins["horse_id"]], at,
                        f"{label} {what} — confirmed by {member.get('name')} (day {(_d(body.date) - _d(ins['start_date'])).days + 1} of {_days(ins['start_date'], ins['end_date'])})",
                        ref={"collection": "administrations", "id": doc["id"]}, source=src, status="confirmed" if body.status == "given" else "observed")

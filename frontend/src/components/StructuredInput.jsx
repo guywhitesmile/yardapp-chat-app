@@ -10,7 +10,12 @@ export const STYPES = [
   { key: "antepsin", label: "Antepsin", fields: "dates" },
   { key: "oats_left", label: "Left their oats behind", fields: "none" },
   { key: "temperatures", label: "Temperatures", fields: "temperature" },
+  { key: "antibiotics", label: "Antibiotics", fields: "dates", aliases: ["antibiotic", "doxivet", "wondercef"] },
+  { key: "leavers", label: "Leavers", fields: "leavers", aliases: ["leaver", "left feed", "scoops"] },
 ];
+export const ANTIBIOTICS = ["Doxivet", "Wondercef", "Demo 3"];
+const LEFT = ["1/2", "1", "2", "3"];
+export const scoops = (a) => `${a} scoop${a === "2" || a === "3" ? "s" : ""}`;
 const BLUE = "#2f6b4f";
 const todayISO = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
 // The chat categories beyond the first four come from the server (fields, search words, this person's most used), kept on the phone.
@@ -43,7 +48,10 @@ export function draftProblems(s) {
   if (!t || !d.horse) return [];
   if (t.fields === "form") return formProblems(t, d.v || {});
   if (t.fields === "dates" && t.key === "peptizole" && d.mode === "race") return [...(!d.race ? ["Race date"] : []), ...(!d.days ? ["Number of days"] : [])];
-  if (t.fields === "dates") return [...(!d.start ? ["Start date"] : []), ...(!d.last ? ["Last date"] : d.start && d.last < d.start ? ["Last date after start"] : [])];
+  const ab = t.key === "antibiotics" && !d.product ? ["Antibiotic"] : [];
+  if (t.fields === "dates") return [...ab, ...(!d.start ? ["Start date"] : []), ...(!d.last ? ["Last date"] : d.start && d.last < d.start ? ["Last date after start"] : [])];
+  const tempOk = () => { const v = parseFloat(String(d.temp).replace(",", ".")); return v >= 30 && v <= 45; };
+  if (t.fields === "leavers") return [...(!d.left ? ["Amount left"] : []), ...(d.temp && !tempOk() ? ["Temperature 30–45 °C"] : [])];
   if (t.fields === "temperature") { const v = parseFloat(String(d.temp).replace(",", ".")); return v >= 30 && v <= 45 ? [] : ["Temperature 30–45 °C"]; }
   return [];
 }
@@ -75,12 +83,13 @@ const toEntry = (d, t) => {
   const pep = t?.key === "peptizole", race = pep && d.mode === "race" && d.race, ant = pep && d.ant ? antepsinFor(d) : null;
   return { horse_id: d.horse.id, horse_name: d.horse.name, start_date: d.start || undefined, last_date: d.last || undefined,
     temperature: d.temp ? parseFloat(String(d.temp).replace(",", ".")) : undefined, note: (d.note || "").trim() || undefined,
-    ...(race ? { race_date: d.race, days: d.days } : {}), ...(ant ? { antepsin_start: ant.start, antepsin_last: ant.last } : {}) };
+    ...(race ? { race_date: d.race, days: d.days } : {}), ...(ant ? { antepsin_start: ant.start, antepsin_last: ant.last } : {}),
+    ...(t?.key === "antibiotics" ? { product: d.product } : {}), ...(t?.fields === "leavers" ? { amount_left: d.left } : {}) };
 };
 export const allEntries = (s) => [...s.entries, ...(draftValid(s) ? [toEntry(s.draft, tdef(s))] : [])];
 export const draftBlocked = (s) => !!s.draft.horse && !draftValid(s);
 const dm = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
-const baseLine = (t, e) => t.fields === "form" ? `${e.horse_name} — ${formSummary(t, e.values || {})}` : t.fields === "dates" ? `${e.horse_name} — ${dm(e.start_date)} to ${dm(e.last_date)}${e.antepsin_start ? ` · Antepsin ${dm(e.antepsin_start)} to ${dm(e.antepsin_last)}` : ""}${e.race_date ? ` · race ${dm(e.race_date)}` : ""}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
+const baseLine = (t, e) => t.fields === "form" ? `${e.horse_name} — ${formSummary(t, e.values || {})}` : t.fields === "leavers" ? `${e.horse_name} — left ${scoops(e.amount_left)}${e.temperature != null ? ` · ${e.temperature}°` : ""}` : t.fields === "dates" ? `${e.horse_name} — ${e.product ? `${e.product} ` : ""}${dm(e.start_date)} to ${dm(e.last_date)}${e.antepsin_start ? ` · Antepsin ${dm(e.antepsin_start)} to ${dm(e.antepsin_last)}` : ""}${e.race_date ? ` · race ${dm(e.race_date)}` : ""}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
 export const entryLine = (t, e) => (e.note ? `${baseLine(t, e)} — ${e.note}` : baseLine(t, e));
 
 export function StructuredBar({ onOpen, open }) {
@@ -291,7 +300,7 @@ function keepInView(panel, el) {
 }
 
 export function StructuredPanel({ s, set, horses, maxH }) {
-  const horseRef = useRef(), tempRef = useRef(), noteRef = useRef(), dateRef = useRef();
+  const horseRef = useRef(), tempRef = useRef(), noteRef = useRef(), dateRef = useRef(), leftRef = useRef();
   const t = tdef(s);
   const d = s.draft;
   const skip = useMemo(() => new Set(s.entries.map((e) => e.horse_id)), [s.entries]);
@@ -300,7 +309,7 @@ export function StructuredPanel({ s, set, horses, maxH }) {
   const add = (state = s) => {
     if (!draftValid(state)) return;
     const nd = { horse: null, hq: "", start: state.draft.start, last: state.draft.last, temp: "", note: "", v: { ...state.draft.v },
-      mode: state.draft.mode, race: state.draft.race, days: state.draft.days, customDays: state.draft.customDays, ant: state.draft.ant };  // dates and answers carry over; change them per horse if needed
+      mode: state.draft.mode, race: state.draft.race, days: state.draft.days, customDays: state.draft.customDays, ant: state.draft.ant, product: state.draft.product };  // dates and answers carry over; change them per horse if needed
     set({ ...state, entries: insertAt(state.entries, toEntry(state.draft, t), state.draft.at), draft: nd });
     refocus();
   };
@@ -308,7 +317,7 @@ export function StructuredPanel({ s, set, horses, maxH }) {
     if (!h) return setD({ hq });
     const next = { ...s, draft: { ...d, horse: h, hq: "" } };
     set(next);
-    if (t.fields === "dates") setTimeout(() => { document.activeElement?.blur?.(); const b = dateRef.current; b?.focus(); b?.scrollIntoView({ block: "nearest" }); }, 30);  // the date is the next thing to fill in
+    if (t.fields === "dates" || t.fields === "leavers") setTimeout(() => { document.activeElement?.blur?.(); const b = t.fields === "leavers" ? leftRef.current : dateRef.current; b?.focus(); b?.scrollIntoView({ block: "nearest" }); }, 30);  // the next thing to fill in
     else if (t.fields !== "form") setTimeout(() => (t.fields === "temperature" ? tempRef : noteRef).current?.focus(), 30);
   };
   const edit = (i) => {
@@ -318,7 +327,7 @@ export function StructuredPanel({ s, set, horses, maxH }) {
     const e = list[idx];
     set({ ...s, entries: list.filter((_, j) => j !== idx),
       draft: { horse: { id: e.horse_id, name: e.horse_name }, hq: "", start: e.start_date || "", last: e.last_date || "", temp: e.temperature ?? "", note: e.note || "", v: { ...(e.values || {}) }, at: idx,
-        mode: e.race_date ? "race" : "custom", race: e.race_date || "", days: e.days || null, customDays: e.days && ![12, 16].includes(e.days), ant: !!e.antepsin_start } });
+        mode: e.race_date ? "race" : "custom", race: e.race_date || "", days: e.days || null, customDays: e.days && ![12, 16].includes(e.days), ant: !!e.antepsin_start, product: e.product, left: e.amount_left } });
   };
   const changeType = () => {
     if ((s.entries.length || d.horse) && !window.confirm("Change type? The horses you've added will be cleared.")) return;
@@ -338,6 +347,15 @@ export function StructuredPanel({ s, set, horses, maxH }) {
           <HorsePicker horses={horses} draft={d} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} />
           {t.fields === "form" && <FormFields t={t} v={d.v || {}} setV={(v) => setD({ v })} products={REG.products} compact={!!maxH} />}
           {t.fields === "dates" && t.key === "peptizole" && <PeptizolePlan d={d} setD={setD} dateRef={dateRef} />}
+          {t.key === "antibiotics" && <div className="flex gap-2 mt-2" data-testid="antibiotic-options">
+            {ANTIBIOTICS.map((a) => <button key={a} type="button" onClick={() => setD({ product: a })} className={seg(d.product === a)} data-testid={`antibiotic-${a.replace(/\W+/g, "-").toLowerCase()}`}>{a}</button>)}
+          </div>}
+          {t.fields === "leavers" && <>
+            <span className="block text-[12px] text-[#667781] mt-2 mb-1">Amount left (scoops)</span>
+            <div className="flex gap-2" data-testid="leavers-amount">
+              {LEFT.map((a, i) => <button key={a} ref={i === 0 ? leftRef : undefined} type="button" onClick={() => { setD({ left: a }); setTimeout(() => tempRef.current?.focus(), 30); }} className={seg(d.left === a)} data-testid={`leavers-amount-${a.replace("/", "-")}`}>{a}</button>)}
+            </div>
+          </>}
           {t.fields === "dates" && (t.key !== "peptizole" || d.mode !== "race") && (
             <div className="grid grid-cols-2 gap-3 mt-2">
               <DateField label="Start date" value={d.start} onChange={(v) => setD({ start: v, last: d.last && d.last < v ? "" : d.last })} testid="structured-start-date" btnRef={dateRef} />
@@ -345,9 +363,9 @@ export function StructuredPanel({ s, set, horses, maxH }) {
             </div>
           )}
           {t.fields === "dates" && t.key === "peptizole" && <AntepsinToggle d={d} setD={setD} />}
-          {t.fields === "temperature" && (
+          {(t.fields === "temperature" || t.fields === "leavers") && (
             <div className="flex items-center gap-2 mt-2">
-              <input ref={tempRef} type="text" inputMode="decimal" pattern="[0-9]*[.,]?[0-9]*" value={d.temp} placeholder="Temperature °C"
+              <input ref={tempRef} type="text" inputMode="decimal" pattern="[0-9]*[.,]?[0-9]*" value={d.temp} placeholder={t.fields === "leavers" ? "Temperature °C (optional)" : "Temperature °C"}
                 onChange={(e) => setD({ temp: e.target.value.replace(/[^0-9.,]/g, "") })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
                 className={fieldCls} data-testid="structured-temperature-input" />
               <span className="text-[15px] text-[#667781]">°C</span>

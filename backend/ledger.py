@@ -654,6 +654,10 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
             course_note[i["id"]] = ("Not scheduled in Dailies — only a trainer, vet or barn manager can issue a course" if st_ == "not_scheduled"
                                    else "Not scheduled — the same course was already sent")
     ops = [o for o in ops if not any(l.get("collection") == "treatment_instructions" and l["id"] in in_checklist for l in o.get("links") or [])]
+    leavers = await leavers_day(date, member)
+    lv_msgs = {r["message_id"] for r in leavers}
+    if lv_msgs:  # Leavers show as their own card in Horse Monitoring, not again as feeding/temperature rows
+        ops = [o for o in ops if not (o.get("evidence") and all(ev.get("message_id") in lv_msgs for ev in o["evidence"]))]
     note_of = lambda o: next((course_note[l["id"]] for l in o.get("links") or [] if l.get("collection") == "treatment_instructions" and l["id"] in course_note), None)
     hs = await horses_by_id({h for o in ops for h in o.get("horse_ids") or []})
     past = date < today_local()
@@ -684,7 +688,26 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     import meds
     out["meds"] = await meds.meds_day(date, member)
     out["counts"]["treatments"] = out["meds"]["open"]
+    out["leavers"] = leavers
+    if leavers:
+        out["counts"]["monitoring"] = out["counts"].get("monitoring", 0) + len(leavers)
     return out
+
+
+async def leavers_day(date: str, member: dict) -> list:
+    """The day's Leavers from the chats (horse, scoops left, temperature), in the order they were reported."""
+    from datetime import date as _d, timedelta
+    from core import allowed_horse_ids, local_date, get_config
+    d0 = _d.fromisoformat(date)
+    rows = await find_all("structured_entries", {"type": "leavers", "withdrawn": {"$ne": True}, "status": "saved",
+                                                 "reported_at": {"$gte": (d0 - timedelta(days=1)).isoformat(), "$lt": (d0 + timedelta(days=2)).isoformat()}},
+                          sort=[("reported_at", 1)], limit=500)
+    allowed = await allowed_horse_ids(member)
+    th = float((await get_config("thresholds", {"temperature_c": 38.5}))["temperature_c"])
+    return [{"id": r["id"], "horse": {"id": r["horse_id"], "name": r["horse_name"]}, "amount_left": r["values"].get("amount_left"),
+             "temperature_c": r["values"].get("temperature_c"), "high": (r["values"].get("temperature_c") or 0) >= th, "note": r["values"].get("note"),
+             "reported_at": r["reported_at"], "by": r.get("sender_name"), "message_id": r["message_id"], "channel_id": r.get("channel_id")}
+            for r in rows if local_date(r["reported_at"]) == date and (allowed is None or r["horse_id"] in allowed)]
 
 
 @router.get("/accounts/daily")

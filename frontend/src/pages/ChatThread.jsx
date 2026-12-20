@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache, retryable, readCache, refreshChatsCopy } from "@/lib/api";
 import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
-import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked, typeDef, formSummary, useStructuredTypes } from "@/components/StructuredInput";
+import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked, typeDef, formSummary, useStructuredTypes, scoops } from "@/components/StructuredInput";
 import { MessageMenu, noteLongPressEnd } from "@/components/chat/MessageMenu";
 import { DeleteSheet, ForwardSheet, InfoSheet, ReactionsSheet, Sheet } from "@/components/chat/ChatSheets";
 import { haptic } from "@/lib/haptic";
@@ -117,7 +117,7 @@ function Ticks({ m }) {
 const dmy = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
 function StructuredTable({ s }) {
   const ft = typeDef(s.type);
-  const generic = !ft && !["peptizole", "antepsin", "oats_left", "temperatures"].includes(s.type);
+  const generic = !ft && !["peptizole", "antepsin", "oats_left", "temperatures", "antibiotics", "leavers"].includes(s.type);
   const line = (e) => (ft ? formSummary(ft, e.values || {}) : Object.entries(e.values || {}).filter(([k]) => k !== "kind" && k !== "note").map(([, v]) => v).join(" · "));
   if (ft?.fields === "form" || generic) return (
     <div className="text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]" data-testid="msg-structured">
@@ -131,17 +131,19 @@ function StructuredTable({ s }) {
       ))}
     </div>
   );
-  const dates = s.type === "peptizole" || s.type === "antepsin", temp = s.type === "temperatures";
-  const cols = dates ? "grid-cols-[1fr_auto_auto]" : temp ? "grid-cols-[1fr_auto]" : "grid-cols-1";
+  const dates = ["peptizole", "antepsin", "antibiotics"].includes(s.type), temp = s.type === "temperatures", lv = s.type === "leavers";
+  const cols = dates || lv ? "grid-cols-[1fr_auto_auto]" : temp ? "grid-cols-[1fr_auto]" : "grid-cols-1";
   return (
     <div className={`grid ${cols} gap-x-3 gap-y-1.5 text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]`} data-testid="msg-structured">
       <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c] self-end"><FileText className="h-4 w-4 shrink-0" />{s.label}{s.entries.some((e) => e.values?.antepsin_start) ? " + Antepsin" : ""}</p>
       {dates && <><p className="text-[12px] text-[#667781] self-end text-right">Start date</p><p className="text-[12px] font-bold text-[#b42318] self-end text-right">Last date</p></>}
       {temp && <p />}
+      {lv && <><p className="text-[12px] text-[#667781] self-end text-right">Left</p><p className="text-[12px] text-[#667781] self-end text-right">Temp</p></>}
       {s.entries.map((e, i) => (
         <div key={e.id} className="contents" data-testid={`msg-structured-row-${e.horse_id}`}>
           {i > 0 && <div className="col-span-full border-t border-[#e3e5e8] my-[5px]" />}
           <div className="min-w-0"><p className="font-bold">{e.horse_name}</p>
+            {e.values?.product && <p className="text-[13.5px] leading-[17px] font-semibold text-[#7a4b12]" data-testid={`msg-antibiotic-${e.horse_id}`}>{e.values.product}</p>}
             {e.values?.race_date && <p className="text-[13px] leading-[17px] text-[#56625a]" data-testid={`msg-race-${e.horse_id}`}>Race {dmy(e.values.race_date)} · {e.values.days} {e.values.days === 1 ? "day" : "days"}</p>}
             {e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>
           {dates && <><p className="text-right tabular-nums">{dmy(e.values.start_date)}</p><p className="text-right tabular-nums font-bold text-[#b42318]">{dmy(e.values.last_date)}</p></>}
@@ -150,6 +152,7 @@ function StructuredTable({ s }) {
             <p className="text-right tabular-nums text-[15px] text-[#2b3d57]">{dmy(e.values.antepsin_start)}</p><p className="text-right tabular-nums text-[15px] font-bold text-[#b42318]">{dmy(e.values.antepsin_last)}</p>
           </>}
           {temp && <p className="text-right tabular-nums">{e.values.temperature_c}°</p>}
+          {lv && <><p className="text-right tabular-nums whitespace-nowrap" data-testid={`msg-left-${e.horse_id}`}>{scoops(e.values.amount_left)}</p><p className="text-right tabular-nums">{e.values.temperature_c != null ? `${e.values.temperature_c}°` : "—"}</p></>}
         </div>
       ))}
     </div>
@@ -536,7 +539,8 @@ export function ChatThreadInner() {
         // shown in the chat exactly as the saved card will look, so nothing changes when the server's copy arrives
         preview: { type: st.type, label, entries: sEntries.map((e, i) => ({ id: `p${i}`, horse_id: e.horse_id, horse_name: e.horse_name,
           values: e.values ? { ...e.values, note: e.note } : { start_date: e.start_date, last_date: e.last_date, temperature_c: e.temperature == null ? undefined : Math.round(e.temperature * 10) / 10, note: e.note,
-            ...(e.race_date ? { race_date: e.race_date, days: e.days } : {}), ...(e.antepsin_start ? { antepsin_start: e.antepsin_start, antepsin_last: e.antepsin_last } : {}) } })) } };
+            ...(e.race_date ? { race_date: e.race_date, days: e.days } : {}), ...(e.antepsin_start ? { antepsin_start: e.antepsin_start, antepsin_last: e.antepsin_last } : {}),
+            ...(e.product ? { product: e.product } : {}), ...(e.amount_left ? { amount_left: e.amount_left } : {}) } })) } };
       setSt(emptyStructured()); setAtBottom(true);
       const r = await deliver(item, (e) => { outbox.remove(item.client_id); setSt(snap); toast.error(errMsg(e)); });  // refused (e.g. a horse not allowed): the form comes back as it was
       if (r) {

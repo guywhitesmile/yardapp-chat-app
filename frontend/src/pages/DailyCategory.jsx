@@ -5,6 +5,27 @@ import { Spinner, ErrorNote } from "@/components/Shell";
 import { Sec, Item, OpSheet, STATE_LABEL, shortDate } from "@/components/v3";
 import { GROUPS, DailiesHeader, useDay } from "@/pages/Dailies";
 import { MedChecklist } from "@/components/MedChecklist";
+import { Link } from "react-router-dom";
+import { chatLink } from "@/components/horse/records";
+import { scoops } from "@/components/StructuredInput";
+
+// Horse Monitoring: the day's Leavers from the chats, as one list
+function LeaversCard({ rows }) {
+  return (
+    <section className="mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-testid="leavers-card">
+      <h2 className="px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px] bg-[#6b4f1d] flex items-center justify-between">Leavers<span className="text-[15px] font-bold text-white/85 tnum" data-testid="leavers-count">{rows.length}</span></h2>
+      <div className="grid grid-cols-[1fr_76px_56px] gap-x-2 px-4 py-2 bg-[#f3efe4] text-[12px] font-semibold text-[#6b746d] uppercase tracking-[0.04em]"><span>Horse</span><span className="text-right">Left</span><span className="text-right">Temp</span></div>
+      {rows.map((r) => (
+        <Link key={r.id} to={chatLink(r) || "#"} className="grid grid-cols-[1fr_76px_56px] gap-x-2 items-center px-4 py-2.5 border-t border-[#eef0ea] active:bg-[#f4f6f1] transition-colors" data-testid={`leaver-row-${r.id}`}>
+          <span className="min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{r.horse.name}</b>
+            <small className="block text-[12px] text-[#8a948c] truncate">{fmtTime(r.reported_at)}{r.by ? ` · ${r.by}` : ""}{r.note ? ` · ${r.note}` : ""}</small></span>
+          <span className="text-right text-[15px] font-semibold text-[#18261e] tnum whitespace-nowrap" data-testid={`leaver-left-${r.id}`}>{scoops(r.amount_left)}</span>
+          <span className={`text-right text-[15px] font-bold tnum ${r.high ? "text-[#B42318]" : "text-[#18261e]"}`} data-testid={`leaver-temp-${r.id}`}>{r.temperature_c != null ? `${r.temperature_c}°` : "—"}</span>
+        </Link>
+      ))}
+    </section>
+  );
+}
 
 const SECTIONS = [
   ["Needs checking", (s, r) => r.abnormal || r.needs_review || s === "unconfirmed"], ["Done", (s) => s === "reported_completed" || s === "verified_completed"],
@@ -45,6 +66,7 @@ export default function DailyCategory() {
   const { data: d, error, loading } = useFetch(meds ? null : `/dailies2?date=${date}`, [date]);
   const label = (GROUPS.find(([k]) => k === group) || [])[1] || "Other";
   const rows = d?.groups?.[group] || [];
+  const leavers = group === "monitoring" ? d?.leavers || [] : [];
   const q = date === todayDublin() ? "" : `?date=${date}`;
   return (
     <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid={`daily-category-${group}${sub ? `-${sub}` : ""}`}>
@@ -52,9 +74,10 @@ export default function DailyCategory() {
       <div className={meds ? "" : "px-4"}>
         <ErrorNote error={error} />
         {meds ? <MedChecklist date={date} only={sub} />
-          : loading && !d ? <Spinner /> : rows.length > 0 ? <>
+          : loading && !d ? <Spinner /> : rows.length > 0 || leavers.length > 0 ? <>
+          {leavers.length > 0 && <LeaversCard rows={leavers} />}
           <OpRows rows={rows} d={d} date={date} onOpen={setOpen} />
-          <p className="text-[12px] text-[#8a948c] mt-5 text-center">Tap any item for the messages, charges and history</p>
+          {rows.length > 0 && <p className="text-[12px] text-[#8a948c] mt-5 text-center">Tap any item for the messages, charges and history</p>}
         </> : <p className="text-[15px] text-[#56625a] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>}
       </div>
       <OpSheet id={open} onClose={() => setOpen(null)} />
