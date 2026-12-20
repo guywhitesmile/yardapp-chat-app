@@ -1,6 +1,6 @@
 """Structured chat messages: horse data entered once in the chat, posted as a compact list, and saved as records
 directly (never sent through AI interpretation, so no duplicate records)."""
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -28,6 +28,10 @@ class EntryIn(BaseModel):
     temperature: Optional[float] = None
     note: Optional[str] = None
     values: Optional[dict] = None
+    race_date: Optional[str] = None  # Peptizole worked back from a race: off 4 days before
+    days: Optional[int] = None
+    antepsin_start: Optional[str] = None  # the corresponding Antepsin course for the same horse, in the same message
+    antepsin_last: Optional[str] = None
 
     @field_validator("note")
     @classmethod
@@ -62,6 +66,10 @@ def _line(t: str, name: str, e: dict) -> str:
         s = f"{name} — {summary(t, e['values'])}"
         return f"{s} — {e['note']}" if e.get("note") else s
     s = f"{name} — {_dm(e['start_date'])} to {_dm(e['last_date'])}" if f == "dates" else f"{name} — {e['temperature']:g}°" if f == "temperature" else name
+    if f == "dates" and e.get("antepsin_start"):
+        s += f" · Antepsin {_dm(e['antepsin_start'])} to {_dm(e['antepsin_last'])}"
+    if f == "dates" and e.get("race_date"):
+        s += f" · race {_dm(e['race_date'])}"
     return f"{s} — {e['note']}" if e.get("note") else s
 
 
@@ -130,6 +138,37 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
     return {"collection": "structured_entries"}
 
 
+def _race_plan(t: str, name: str, e) -> dict:
+    """Race date and corresponding Antepsin (Peptizole only), re-checked here so a wrong date can never be saved:
+    Peptizole stops 4 days before the race and runs `days` days up to then; Antepsin starts 3 days after Peptizole and ends the day before the race."""
+    out = {}
+    if t != "peptizole":
+        if e.race_date or e.antepsin_start or e.antepsin_last:
+            raise HTTPException(422, "Race dates and a linked Antepsin course only apply to Peptizole")
+        return out
+    try:
+        s, l = date.fromisoformat(e.start_date), date.fromisoformat(e.last_date)
+        race = date.fromisoformat(e.race_date) if e.race_date else None
+        a_s = date.fromisoformat(e.antepsin_start) if e.antepsin_start else None
+        a_l = date.fromisoformat(e.antepsin_last) if e.antepsin_last else None
+    except ValueError:
+        raise HTTPException(422, f"{name}: a date is not valid")
+    if race:
+        if not e.days or not 1 <= e.days <= 16:
+            raise HTTPException(422, f"{name}: choose 1–16 days of Peptizole")
+        if l != race - timedelta(days=4) or s != l - timedelta(days=e.days - 1):
+            raise HTTPException(422, f"{name}: Peptizole dates don't match the race date — pick the race date again")
+        out.update(race_date=race.isoformat(), days=e.days)
+    if bool(a_s) != bool(a_l):
+        raise HTTPException(422, f"{name}: Antepsin needs a start and a last date")
+    if a_s:
+        end = race - timedelta(days=1) if race else l + timedelta(days=3)
+        if a_s != s + timedelta(days=3) or a_l != end:
+            raise HTTPException(422, f"{name}: Antepsin dates don't match the Peptizole course — add it again")
+        out.update(antepsin_start=a_s.isoformat(), antepsin_last=a_l.isoformat())
+    return out
+
+
 async def _validate(member, body: StructuredIn) -> list[dict]:
     if body.type not in TYPES:
         raise HTTPException(400, "Unknown input type")
@@ -151,6 +190,13 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
                 raise HTTPException(422, f"{h['name']}: start and last dates are required")
             if e.last_date < e.start_date:
                 raise HTTPException(422, f"{h['name']}: last date is before start date")
+            extra = _race_plan(body.type, h["name"], e)
+            vals = {"start_date": e.start_date, "last_date": e.last_date, **extra}
+            if e.note:
+                vals["note"] = e.note
+            out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals, "note": e.note, "start_date": e.start_date, "last_date": e.last_date,
+                        **{k: extra[k] for k in ("race_date", "antepsin_start", "antepsin_last") if k in extra}})
+            continue
         if f == "temperature" and (e.temperature is None or not 30 <= e.temperature <= 45):
             raise HTTPException(422, f"{h['name']}: enter a temperature in °C (30–45)")
         if f == "form":
@@ -205,7 +251,16 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
                                  {**{k: source[k] for k in ("message_id", "channel_id")}, "op_id": ins.get("op_id"), "structured": True}, f"structured|{source['message_id']}|{i}")
     import meds
     await meds.attach(member, ins["id"], t)  # from a trainer, vet or barn manager it becomes a daily checklist in Dailies
-    return {"collection": "treatment_instructions", "id": ins["id"], "potential_charge_ids": [c["id"] for c in ch]}
+    ids = [c["id"] for c in ch]
+    if entry.get("antepsin_start"):  # the corresponding Antepsin course: its own instruction (and Dailies course), same message, same horse
+        src2 = {**source, "item_idx": 1000 + i}
+        a = await _already("treatment_instructions", src2) or await create_instruction(member, {"horse_id": entry["horse_id"], "product": "Antepsin", "start_date": entry["antepsin_start"],
+                                                "end_date": entry["antepsin_last"], "reason": "Reported treatment period (structured chat message, with Peptizole); not a record of administration"}, src2)
+        ch2 = await potential_charges(member["user_id"], [entry["horse_id"]], "MED", f"Antepsin course {_dm(entry['antepsin_start'])}–{_dm(entry['antepsin_last'])} (reported in chat, not confirmed as given)",
+                                      entry["antepsin_start"], {**{k: source[k] for k in ("message_id", "channel_id")}, "op_id": a.get("op_id"), "structured": True}, f"structured|{source['message_id']}|{1000 + i}")
+        await meds.attach(member, a["id"], "antepsin")
+        ids += [c["id"] for c in ch2]
+    return {"collection": "treatment_instructions", "id": ins["id"], "potential_charge_ids": ids}
 
 
 @router.get("/structured/types")

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, X, Search, Pencil, CalendarDays } from "lucide-react";
-import { format, parseISO } from "date-fns";
+import { format, parseISO, addDays } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { toast } from "sonner";
@@ -42,6 +42,7 @@ export function draftProblems(s) {
   const t = tdef(s), d = s.draft;
   if (!t || !d.horse) return [];
   if (t.fields === "form") return formProblems(t, d.v || {});
+  if (t.fields === "dates" && t.key === "peptizole" && d.mode === "race") return [...(!d.race ? ["Race date"] : []), ...(!d.days ? ["Number of days"] : [])];
   if (t.fields === "dates") return [...(!d.start ? ["Start date"] : []), ...(!d.last ? ["Last date"] : d.start && d.last < d.start ? ["Last date after start"] : [])];
   if (t.fields === "temperature") { const v = parseFloat(String(d.temp).replace(",", ".")); return v >= 30 && v <= 45 ? [] : ["Temperature 30–45 °C"]; }
   return [];
@@ -64,12 +65,22 @@ export function draftValid(s) {
   if (!t || !d.horse) return false;
   return draftProblems(s).length === 0;
 }
-const toEntry = (d, t) => (t?.fields === "form" ? { horse_id: d.horse.id, horse_name: d.horse.name, values: formValues(t, d.v || {}), note: (d.note || "").trim() || undefined } : { horse_id: d.horse.id, horse_name: d.horse.name, start_date: d.start || undefined, last_date: d.last || undefined,
-  temperature: d.temp ? parseFloat(String(d.temp).replace(",", ".")) : undefined, note: (d.note || "").trim() || undefined });
+// Peptizole worked back from a race: off Peptizole 4 days before the race, running `days` days up to then (calendar maths, so month ends are always right)
+const shiftDay = (iso, n) => format(addDays(parseISO(iso), n), "yyyy-MM-dd");
+export const racePlan = (race, days) => { const last = shiftDay(race, -4); return { start: shiftDay(last, -(days - 1)), last }; };
+// the corresponding Antepsin: starts 3 days after Peptizole, ends the day before the race (with custom dates the race is taken as 4 days after the last day)
+export const antepsinFor = (d) => (d.start && d.last ? { start: shiftDay(d.start, 3), last: d.mode === "race" && d.race ? shiftDay(d.race, -1) : shiftDay(d.last, 3) } : null);
+const toEntry = (d, t) => {
+  if (t?.fields === "form") return { horse_id: d.horse.id, horse_name: d.horse.name, values: formValues(t, d.v || {}), note: (d.note || "").trim() || undefined };
+  const pep = t?.key === "peptizole", race = pep && d.mode === "race" && d.race, ant = pep && d.ant ? antepsinFor(d) : null;
+  return { horse_id: d.horse.id, horse_name: d.horse.name, start_date: d.start || undefined, last_date: d.last || undefined,
+    temperature: d.temp ? parseFloat(String(d.temp).replace(",", ".")) : undefined, note: (d.note || "").trim() || undefined,
+    ...(race ? { race_date: d.race, days: d.days } : {}), ...(ant ? { antepsin_start: ant.start, antepsin_last: ant.last } : {}) };
+};
 export const allEntries = (s) => [...s.entries, ...(draftValid(s) ? [toEntry(s.draft, tdef(s))] : [])];
 export const draftBlocked = (s) => !!s.draft.horse && !draftValid(s);
 const dm = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
-const baseLine = (t, e) => t.fields === "form" ? `${e.horse_name} — ${formSummary(t, e.values || {})}` : t.fields === "dates" ? `${e.horse_name} — ${dm(e.start_date)} to ${dm(e.last_date)}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
+const baseLine = (t, e) => t.fields === "form" ? `${e.horse_name} — ${formSummary(t, e.values || {})}` : t.fields === "dates" ? `${e.horse_name} — ${dm(e.start_date)} to ${dm(e.last_date)}${e.antepsin_start ? ` · Antepsin ${dm(e.antepsin_start)} to ${dm(e.antepsin_last)}` : ""}${e.race_date ? ` · race ${dm(e.race_date)}` : ""}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
 export const entryLine = (t, e) => (e.note ? `${baseLine(t, e)} — ${e.note}` : baseLine(t, e));
 
 export function StructuredBar({ onOpen, open }) {
@@ -228,6 +239,49 @@ function DateField({ label, value, onChange, min, strong, testid }) {
 }
 
 const insertAt = (list, e, at) => (at == null ? [...list, e] : [...list.slice(0, at), e, ...list.slice(at)]);
+const dmy2 = (iso) => (iso ? format(parseISO(iso), "dd/MM/yyyy") : "");
+const seg = (on) => `flex-1 h-9 rounded-lg text-[14px] font-semibold border transition-colors ${on ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white text-[#1f3a2e] border-[#cfd8cc] active:bg-[#eef1ea]"}`;
+
+// Peptizole: "Race Date" works the course back from the race; "Custom Dates" is the normal start/last picker
+function PeptizolePlan({ d, setD }) {
+  const mode = d.mode || "custom";
+  const pickDays = (n, custom = false) => setD({ days: n, customDays: custom, ...(d.race ? racePlan(d.race, n) : {}) });
+  return (
+    <div className="mt-2" data-testid="pep-plan">
+      <div className="flex gap-2">
+        <button type="button" onClick={() => setD({ mode: "race", start: "", last: "", ...(d.race && d.days ? racePlan(d.race, d.days) : {}) })} className={seg(mode === "race")} data-testid="pep-mode-race">Race Date</button>
+        <button type="button" onClick={() => setD({ mode: "custom" })} className={seg(mode === "custom")} data-testid="pep-mode-custom">Custom Dates</button>
+      </div>
+      {mode === "race" && <>
+        <div className="mt-2"><DateField label="Race date" value={d.race || ""} onChange={(v) => setD({ race: v, ...(d.days ? racePlan(v, d.days) : { start: "", last: "" }) })} testid="pep-race-date" /></div>
+        {d.race && <div className="flex gap-2 mt-2">
+          <button type="button" onClick={() => pickDays(12)} className={seg(d.days === 12 && !d.customDays)} data-testid="pep-days-12">12 day</button>
+          <button type="button" onClick={() => pickDays(16)} className={seg(d.days === 16 && !d.customDays)} data-testid="pep-days-16">16 day</button>
+          <select value={d.customDays ? d.days : ""} onChange={(e) => e.target.value && pickDays(Number(e.target.value), true)}
+            className={`${seg(!!d.customDays)} px-2 text-center appearance-none`} data-testid="pep-days-custom">
+            <option value="">Custom days</option>
+            {Array.from({ length: 16 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} {n === 1 ? "day" : "days"}</option>)}
+          </select>
+        </div>}
+        {d.race && d.days && d.start && <p className="mt-2 text-[14px] text-[#18261e] rounded-lg bg-[#f1f5ef] px-2.5 py-1.5" data-testid="pep-race-summary">
+          Peptizole <b>{dmy2(d.start)}</b> to <b className="text-[#b42318]">{dmy2(d.last)}</b> · {d.days} {d.days === 1 ? "day" : "days"}, off 4 days before the race on {dmy2(d.race)}</p>}
+      </>}
+    </div>
+  );
+}
+
+function AntepsinToggle({ d, setD }) {
+  const a = antepsinFor(d);
+  return (
+    <div className="mt-2" data-testid="pep-antepsin">
+      <button type="button" onClick={() => setD({ ant: !d.ant })} className={`w-full h-9 rounded-lg text-[14px] font-semibold border flex items-center justify-center gap-1.5 ${d.ant ? "bg-[#2b3d57] text-white border-[#2b3d57]" : "bg-white text-[#2b3d57] border-[#c9d2de]"}`} data-testid="pep-antepsin-toggle">
+        {d.ant ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}{d.ant ? "Remove corresponding Antepsin" : "Add corresponding course of Antepsin"}
+      </button>
+      {d.ant && a && <p className="mt-1.5 text-[14px] text-[#18261e] rounded-lg bg-[#eef2f7] px-2.5 py-1.5" data-testid="pep-antepsin-summary">
+        Antepsin <b>{dmy2(a.start)}</b> to <b className="text-[#b42318]">{dmy2(a.last)}</b> · starts 3 days after Peptizole, ends the day before {d.mode === "race" ? "the race" : "the race (4 days after the last Peptizole)"}</p>}
+    </div>
+  );
+}
 // the field being typed in stays visible inside the panel while the keyboard is up
 function keepInView(panel, el) {
   if (!panel || !el?.getBoundingClientRect) return;
@@ -245,7 +299,8 @@ export function StructuredPanel({ s, set, horses, maxH }) {
   const refocus = () => setTimeout(() => horseRef.current?.focus(), 30);
   const add = (state = s) => {
     if (!draftValid(state)) return;
-    const nd = { horse: null, hq: "", start: state.draft.start, last: state.draft.last, temp: "", note: "", v: { ...state.draft.v } };  // dates and answers carry over; change them per horse if needed
+    const nd = { horse: null, hq: "", start: state.draft.start, last: state.draft.last, temp: "", note: "", v: { ...state.draft.v },
+      mode: state.draft.mode, race: state.draft.race, days: state.draft.days, customDays: state.draft.customDays, ant: state.draft.ant };  // dates and answers carry over; change them per horse if needed
     set({ ...state, entries: insertAt(state.entries, toEntry(state.draft, t), state.draft.at), draft: nd });
     refocus();
   };
@@ -261,7 +316,8 @@ export function StructuredPanel({ s, set, horses, maxH }) {
     if (draftValid(s)) { const at = d.at ?? list.length; list = insertAt(list, toEntry(d, t), at); if (at <= i) idx += 1; }  // keep the horse already being typed
     const e = list[idx];
     set({ ...s, entries: list.filter((_, j) => j !== idx),
-      draft: { horse: { id: e.horse_id, name: e.horse_name }, hq: "", start: e.start_date || "", last: e.last_date || "", temp: e.temperature ?? "", note: e.note || "", v: { ...(e.values || {}) }, at: idx } });
+      draft: { horse: { id: e.horse_id, name: e.horse_name }, hq: "", start: e.start_date || "", last: e.last_date || "", temp: e.temperature ?? "", note: e.note || "", v: { ...(e.values || {}) }, at: idx,
+        mode: e.race_date ? "race" : "custom", race: e.race_date || "", days: e.days || null, customDays: e.days && ![12, 16].includes(e.days), ant: !!e.antepsin_start } });
   };
   const changeType = () => {
     if ((s.entries.length || d.horse) && !window.confirm("Change type? The horses you've added will be cleared.")) return;
@@ -280,12 +336,14 @@ export function StructuredPanel({ s, set, horses, maxH }) {
           <EntryList t={t} s={s} set={set} onEdit={edit} />
           <HorsePicker horses={horses} draft={d} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} />
           {t.fields === "form" && <FormFields t={t} v={d.v || {}} setV={(v) => setD({ v })} products={REG.products} compact={!!maxH} />}
-          {t.fields === "dates" && (
+          {t.fields === "dates" && t.key === "peptizole" && <PeptizolePlan d={d} setD={setD} />}
+          {t.fields === "dates" && (t.key !== "peptizole" || d.mode !== "race") && (
             <div className="grid grid-cols-2 gap-3 mt-2">
               <DateField label="Start date" value={d.start} onChange={(v) => setD({ start: v, last: d.last && d.last < v ? "" : d.last })} testid="structured-start-date" />
               <DateField label="Last date" strong value={d.last} min={d.start || undefined} onChange={(v) => setD({ last: v })} testid="structured-last-date" />
             </div>
           )}
+          {t.fields === "dates" && t.key === "peptizole" && <AntepsinToggle d={d} setD={setD} />}
           {t.fields === "temperature" && (
             <div className="flex items-center gap-2 mt-2">
               <input ref={tempRef} type="text" inputMode="decimal" pattern="[0-9]*[.,]?[0-9]*" value={d.temp} placeholder="Temperature °C"
