@@ -57,10 +57,10 @@ function Giving({ n, setN, id }) {
 function Row({ r, p, tubes, setTubes, onTick, onOpen }) {
   const s = look(r, p);
   const id = `${r.instruction_id}`;
-  const giving = (s.k === "due" || s.k === "not_confirmed") && r.can_confirm;
+  const giving = (s.k === "due" || s.k === "not_confirmed") && r.can_confirm && !ANTIBIOTIC.has(r.type);
   return (
     <div className="flex items-center gap-0.5 pl-2.5 rounded-[12px] bg-white border border-[#e7e8e1]" data-testid={`med-row-${id}`}>
-      <Tick k={s.k} onTick={() => onTick(r, "given", null, tubes)} disabled={!r.can_confirm || !!p} testid={`med-tick-${id}`} />
+      <Tick k={s.k} onTick={() => onTick(r, "given", null, ANTIBIOTIC.has(r.type) ? null : tubes)} disabled={!r.can_confirm || !!p} testid={`med-tick-${id}`} />
       <div role="button" tabIndex={0} onClick={() => onOpen(r)} onKeyDown={(e) => e.key === "Enter" && onOpen(r)} className="flex-1 min-w-0 text-left py-2 pr-2.5 flex items-center gap-1.5 rounded-r-[12px] cursor-pointer active:bg-[#f4f6f1]" data-testid={`med-open-${id}`}>
         <span className="flex-1 min-w-0 leading-[1.25]">
           <b className="block text-[16px] font-bold text-[#18261e] truncate" data-testid={`med-horse-${id}`}>{r.horse.name}</b>
@@ -175,7 +175,7 @@ export function MedChecklist({ date, only }) {
     if (pend.some((i) => i.payload.instruction_id === r.instruction_id)) return;
     const cid = newId();
     outbox.add({ type: "med", channel_id: "med", client_id: cid, created_at: new Date().toISOString(),
-      payload: { client_id: cid, instruction_id: r.instruction_id, date, status, reason, tubes: n, administered_at: new Date().toISOString() } });
+      payload: { client_id: cid, instruction_id: r.instruction_id, date, status, reason, ...(n ? { tubes: n } : {}), administered_at: new Date().toISOString() } });
     outbox.flush();
   };
   if (!m) return loading ? <Spinner /> : error ? (

@@ -256,10 +256,11 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
     if not p or p > now_dt() + timedelta(minutes=5):
         raise HTTPException(422, "Administration time is not valid")
     label = COURSES[ins["course"]["type"]]["label"]
+    tubes = body.tubes if body.status == "given" and not COURSES[ins["course"]["type"]].get("antibiotic") else None  # antibiotics aren't given in tubes
     src = {**{k: (ins.get("source") or {}).get(k) for k in ("channel_id", "message_id", "item_idx")}, "instruction_id": ins["id"]}
     doc = base_doc(member["user_id"], instruction_id=ins["id"], horse_id=ins["horse_id"], product=label, medication=ins["course"]["type"],
-                   planned_dose=str(body.tubes) if body.status == "given" else "", unit=(" tube" if body.tubes == 1 else " tubes") if body.status == "given" else "", route="",
-                   tubes=body.tubes if body.status == "given" else None, due_at=f"{body.date}T12:00:00+00:00", local_date=body.date, scheduled_date=body.date,
+                   planned_dose=str(tubes) if tubes else "", unit=(" tube" if tubes == 1 else " tubes") if tubes else "", route="",
+                   tubes=tubes, due_at=f"{body.date}T12:00:00+00:00", local_date=body.date, scheduled_date=body.date,
                    status="given" if body.status == "given" else "omitted", administered_at=at, administered_by=member["user_id"],
                    confirmed_by_name=member.get("name"), recorded_at=now_iso(), reason=body.reason, client_id=body.client_id,
                    occurrence_key=f"med:{ins['id']}:{body.date}:{uid()}", med_key=f"{ins['id']}:{body.date}", source=src)
@@ -270,7 +271,7 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
         if ex and ex.get("client_id") == body.client_id:
             return {"ok": True, "repeat": True, "administration": _adm_view(ex)}
         raise HTTPException(409, f"Already recorded by {(ex or {}).get('confirmed_by_name') or 'someone else'} at {_clock((ex or {}).get('administered_at'))}")
-    what = f"given ({tubes_txt(body.tubes)})" if body.status == "given" else "not given"
+    what = (f"given ({tubes_txt(tubes)})" if tubes else "given") if body.status == "given" else "not given"
     await record_event(member["user_id"], f"administration.{doc['status']}", [ins["horse_id"]], at,
                        f"{label} {what} — confirmed by {member.get('name')} (day {(_d(body.date) - _d(ins['start_date'])).days + 1} of {_days(ins['start_date'], ins['end_date'])})",
                        ref={"collection": "administrations", "id": doc["id"]}, source=src, status="confirmed" if body.status == "given" else "observed")
