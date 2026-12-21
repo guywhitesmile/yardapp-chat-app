@@ -1,0 +1,240 @@
+import { createContext, useContext } from "react";
+import { Link } from "react-router-dom";
+import { ChevronRight, MessageCircle, FileText } from "lucide-react";
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
+import { fmtDT, fmtTime } from "@/lib/api";
+import { shortDate } from "@/components/v3";
+import { kindOf, stateOf, chatLink, opChat, medGroups, series } from "@/components/horse/records";
+import { typeDef, formSummary } from "@/components/StructuredInput";
+
+const dm = (d) => (d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "—");
+const live = (xs) => (xs || []).filter((x) => !x.withdrawn);
+export const Sub = ({ children }) => <p className="text-[12px] font-bold text-[#6B7280] uppercase tracking-wide mt-5 mb-1.5">{children}</p>;
+export const HasExtra = createContext(false);
+const Empty = ({ children }) => (useContext(HasExtra) ? null : <p className="text-[14px] text-[#9CA3AF] py-2">{children}</p>);
+const Pill = ({ k }) => <span className={`text-[11.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${k.cls}`}>{k.label}</span>;
+
+export function ChatLink({ to, testid }) {
+  if (!to) return null;
+  return <Link to={to} onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-[#1f8a44]" data-testid={testid}><MessageCircle className="h-3.5 w-3.5" />Original message</Link>;
+}
+
+export function OpRow({ op, hid, onOpen }) {
+  const st = stateOf(op, hid);
+  const when = op.occurred_precision === "time" && op.occurred_at ? fmtDT(op.occurred_at) : op.occurred_date ? shortDate(op.occurred_date) : `reported ${fmtDT(op.reported_at)}`;
+  return (
+    <button onClick={() => onOpen(op.id)} className="w-full text-left py-3 border-b border-[#F0F1F3] flex items-start gap-3" data-testid={`rec-op-${op.id}`}>
+      <span className="flex-1 min-w-0">
+        <span className="block text-[15px] font-medium leading-snug">{op.title}</span>
+        <span className="flex items-center gap-3 mt-1"><small className="text-[12.5px] text-[#6B7280]">{when}</small><ChatLink to={opChat(op)} /></span>
+      </span>
+      <Pill k={kindOf(st)} />
+    </button>
+  );
+}
+
+const COURSE_PILL = {
+  scheduled: { label: "Treatment scheduled", cls: "bg-[#E7F6EC] text-[#166534]" }, not_scheduled: { label: "Treatment instructed", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" },
+  duplicate: { label: "Duplicate — not scheduled", cls: "bg-[#FEF3C7] text-[#92400E]" }, cancelled: { label: "Treatment cancelled", cls: "bg-[#F3F4F6] text-[#6B7280]" },
+};
+const DAY = {
+  given: ["Administration confirmed", "text-[#15803D]"], not_given: ["Reported not given", "text-[#4B5563]"], not_confirmed: ["Administration not confirmed", "text-[#B45309]"],
+  due: ["Due today", "text-[#18261e]"], scheduled: ["Scheduled", "text-[#9CA3AF]"],
+};
+
+// one line per day of a Dailies course: an instruction is never shown as a dose given
+function CourseLog({ c, id }) {
+  return (
+    <span className="block mt-2 rounded-[10px] bg-[#F7F8F6] px-2.5 py-1.5" data-testid={`course-log-${id}`}>
+      <small className="block text-[12px] text-[#6B7280]">{c.given}/{c.total} confirmed · instructed by {c.issued_by_name || "chat"}{c.amended ? " · dates amended" : ""}</small>
+      {c.history.filter((h) => h.action !== "issued").map((h, i) => (
+        <small key={i} className="block text-[12px] text-[#92400E]" data-testid={`course-change-${id}-${i}`}>{h.action === "amended" ? `Amended by ${h.by_name}: ${dm(h.from.start_date)}–${dm(h.from.last_date)} → ${dm(h.start_date)}–${dm(h.last_date)}` : `Cancelled by ${h.by_name}: ${h.reason}`}</small>))}
+      {c.days.map((d) => {
+        const [l, cls] = DAY[d.state] || [d.state, ""];
+        return (<span key={d.date} className="flex justify-between gap-2 text-[12.5px] py-[1px]" data-testid={`course-day-${id}-${d.date}`}>
+          <span className="text-[#4B5563] tnum">{dm(d.date)}{d.outside_schedule ? " (outside current dates)" : ""}</span>
+          <span className={`font-semibold ${cls} text-right`}>{l}{d.adm?.tubes ? ` · ${d.adm.tubes} tube${d.adm.tubes === 1 ? "" : "s"}` : ""}{d.adm ? ` · ${d.adm.by_name} ${fmtTime(d.adm.administered_at)}` : ""}</span>
+        </span>);
+      })}
+    </span>
+  );
+}
+
+function MedRow({ t, onOpen }) {
+  const reported = t.status === "draft";
+  const pill = t.course_log ? COURSE_PILL[t.course_log.status] : null;
+  return (
+    <button onClick={() => t.op_id && onOpen(t.op_id)} className="w-full text-left py-3 border-b border-[#F0F1F3]" data-testid={`rec-med-${t.id}`}>
+      <span className="flex items-center justify-between gap-2"><b className="text-[15.5px]">{t.product}</b><Pill k={pill || (reported ? { label: "Instruction · reported", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" } : { label: (t.status || "").replaceAll("_", " ") || "Recorded", cls: "bg-[#EEF2FF] text-[#3730A3]" })} /></span>
+      <span className="grid grid-cols-2 gap-2 mt-1.5 text-[13.5px]">
+        <span><small className="block text-[11.5px] text-[#6B7280]">Start</small>{dm(t.start_date)}</span>
+        <span><small className="block text-[11.5px] text-[#6B7280]">Last day</small><b className="text-[#B42318]">{dm(t.end_date)}</b></span>
+      </span>
+      {[t.dose && `${t.dose}${t.unit || ""}`, t.route, t.frequency, t.notes].filter(Boolean).length > 0 && <small className="block mt-1 text-[13px] text-[#4B5563]">{[t.dose && `${t.dose}${t.unit || ""}`, t.route, t.frequency, t.notes].filter(Boolean).join(" · ")}</small>}
+      <span className="block mt-1"><ChatLink to={chatLink(t.source)} /></span>
+      {t.course_log && <CourseLog c={t.course_log} id={t.id} />}
+    </button>
+  );
+}
+
+export function Medication({ h, ops, hid, onOpen }) {
+  const g = medGroups(live(h.treatments));
+  const other = ops.filter((o) => !(o.links || []).some((l) => l.collection === "treatment_instructions"));
+  return (<>
+    <Sub>Current</Sub>{g.current.length ? g.current.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} />) : <Empty>Nothing running from the records.</Empty>}
+    {g.upcoming.length > 0 && <><Sub>Upcoming</Sub>{g.upcoming.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} />)}</>}
+    {other.length > 0 && <><Sub>Other medication messages</Sub>{other.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
+    {g.previous.length > 0 && <><Sub>Previous</Sub>{g.previous.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} />)}</>}
+    <p className="text-[12px] text-[#9CA3AF] mt-4">Medication from the chats is a reported instruction or period, not confirmation that a dose was given.</p>
+  </>);
+}
+
+export function Graph({ data, unit, testid }) {
+  if (data.length < 2) return null;
+  const day = (d) => new Date(d.at).toLocaleDateString("en-IE", { timeZone: "Europe/Dublin", day: "numeric", month: "short" });
+  const sameDay = new Set(data.map(day)).size < data.length;
+  const pts = data.map((d) => ({ x: sameDay ? `${day(d)} ${new Date(d.at).toLocaleTimeString("en-IE", { timeZone: "Europe/Dublin", hour: "2-digit", minute: "2-digit" })}` : day(d), v: d.v }));
+  const vs = data.map((d) => d.v), step = unit === "°" ? 0.5 : 5;
+  const lo = Math.floor((Math.min(...vs) - step / 2) / step) * step, hi = Math.ceil((Math.max(...vs) + step / 2) / step) * step;
+  const ticks = []; for (let t = lo; t <= hi + 1e-9; t += step) ticks.push(Number(t.toFixed(2)));
+  return (
+    <div className="h-[150px] -ml-3 mt-1" data-testid={testid}>
+      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 340, height: 150 }}>
+        <LineChart data={pts} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <CartesianGrid stroke="#F0F1F3" vertical={false} />
+          <XAxis dataKey="x" tick={{ fontSize: 11, fill: "#9CA3AF" }} tickLine={false} axisLine={false} minTickGap={18} />
+          <YAxis domain={[lo, hi]} ticks={ticks} tick={{ fontSize: 11, fill: "#9CA3AF" }} tickLine={false} axisLine={false} width={40} tickFormatter={(v) => (step < 1 ? Number(v).toFixed(1) : v)} />
+          <Tooltip formatter={(v) => [`${v}${unit}`, ""]} separator="" contentStyle={{ borderRadius: 12, fontSize: 12 }} />
+          <Line type="monotone" dataKey="v" stroke="#BE123C" strokeWidth={2.2} dot={{ r: 3 }} isAnimationActive={false} />
+        </LineChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function Readings({ title, data, unit, onOpen, testid }) {
+  if (!data.length) return null;
+  return (<>
+    <Sub>{title}</Sub>
+    <Graph data={data} unit={unit} testid={`${testid}-graph`} />
+    {[...data].reverse().map((m) => (
+      <button key={m.id} onClick={() => m.op_id && onOpen(m.op_id)} className="w-full text-left py-2.5 border-b border-[#F0F1F3] flex items-center gap-3" data-testid={`${testid}-${m.id}`}>
+        <b className="text-[16px] w-[72px] tnum">{m.v.toFixed(1)}{unit}</b>
+        <span className="flex-1 min-w-0"><small className="block text-[12.5px] text-[#6B7280]">{fmtDT(m.at)}{m.notes ? ` · ${m.notes}` : ""}</small></span>
+        <ChatLink to={chatLink(m.source)} />
+      </button>))}
+  </>);
+}
+
+export function Health({ h, ops, hid, onOpen }) {
+  const obs = live(h.observations);
+  const feed = obs.filter((o) => o.category === "feeding" || /oats|feed|ate|eating/i.test(o.text || ""));
+  const otherObs = obs.filter((o) => !feed.includes(o));
+  const rest = ops.filter((o) => !(o.links || []).some((l) => ["measurements", "observations"].includes(l.collection)));
+  const obsRow = (o) => (
+    <button key={o.id} onClick={() => o.op_id && onOpen(o.op_id)} className="w-full text-left py-2.5 border-b border-[#F0F1F3]" data-testid={`rec-obs-${o.id}`}>
+      <span className="block text-[15px]">{o.text}</span>
+      <span className="flex items-center gap-3 mt-0.5"><small className="text-[12.5px] text-[#6B7280]">{fmtDT(o.occurred_at)}</small><ChatLink to={chatLink(o.source)} /></span>
+    </button>);
+  const temps = series(live(h.measurements), "temperature"), weights = series(live(h.measurements), "weight");
+  return (<>
+    <Readings title="Temperatures" data={temps} unit="°" onOpen={onOpen} testid="rec-temp" />
+    <Readings title="Weights" data={weights} unit=" kg" onOpen={onOpen} testid="rec-weight" />
+    {feed.length > 0 && <><Sub>Feeding</Sub>{feed.map(obsRow)}</>}
+    {otherObs.length > 0 && <><Sub>Observations</Sub>{otherObs.map(obsRow)}</>}
+    {rest.length > 0 && <><Sub>Other monitoring</Sub>{rest.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
+    {!temps.length && !weights.length && !obs.length && !rest.length && <Empty>Nothing recorded from the chats yet.</Empty>}
+  </>);
+}
+
+export function Veterinary({ h, ops, hid, onOpen }) {
+  const vet = live(h.vet), vac = live(h.vaccinations), docs = h.documents || [];
+  return (<>
+    {vet.length > 0 && <><Sub>Procedures & findings</Sub>{vet.map((v) => (
+      <div key={v.id} className="py-2.5 border-b border-[#F0F1F3]" data-testid={`rec-vet-${v.id}`}>
+        <b className="text-[15px]">{v.procedure || v.reason || v.title || "Vet visit"}</b>
+        {[v.findings, v.results, v.diagnosis].filter(Boolean).map((x, i) => <p key={i} className="text-[14px] text-[#374151]">{x}</p>)}
+        <span className="flex items-center gap-3 mt-0.5"><small className="text-[12.5px] text-[#6B7280]">{fmtDT(v.occurred_at)}{v.vet_name ? ` · ${v.vet_name}` : ""}</small><ChatLink to={chatLink(v.source)} /></span>
+      </div>))}</>}
+    {ops.length > 0 && <><Sub>From the chats</Sub>{ops.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
+    {vac.length > 0 && <><Sub>Vaccinations</Sub>{vac.map((v) => <p key={v.id} className="py-2 border-b border-[#F0F1F3] text-[14.5px]">{v.vaccine || v.product} <small className="text-[#6B7280]">· {shortDate(v.occurred_at)}</small></p>)}</>}
+    {docs.length > 0 && <><Sub>Attachments</Sub>{docs.map((d) => <p key={d.id} className="py-2 border-b border-[#F0F1F3] text-[14.5px] flex items-center gap-2"><FileText className="h-4 w-4 text-[#6B7280]" />{d.filename}</p>)}</>}
+    {!vet.length && !ops.length && !vac.length && !docs.length && <Empty>Nothing recorded from the chats yet.</Empty>}
+  </>);
+}
+
+export function Care({ h, ops, hid, onOpen }) {
+  const svc = live(h.services);
+  const rest = ops.filter((o) => !(o.links || []).some((l) => l.collection === "service_requests"));
+  const SVC = { clipping: "Clipping", farrier: "Farrier", chiropractor: "Chiropractor", dressing: "Dressing" };
+  return (<>
+    {svc.length > 0 && <><Sub>Services</Sub>{svc.map((s) => {
+      const done = ["completed", "done"].includes(s.status);
+      return (
+        <button key={s.id} onClick={() => s.op_id && onOpen(s.op_id)} className="w-full text-left py-3 border-b border-[#F0F1F3] flex items-start gap-3" data-testid={`rec-svc-${s.id}`}>
+          <span className="flex-1 min-w-0"><b className="text-[15px]">{SVC[s.service] || s.service}</b>{s.detail || s.notes ? <span className="block text-[14px] text-[#374151]">{s.detail || s.notes}</span> : null}
+            <span className="flex items-center gap-3 mt-0.5"><small className="text-[12.5px] text-[#6B7280]">{done ? `done ${shortDate(s.occurred_date || s.completed_at)}` : s.requested_for ? `for ${shortDate(s.requested_for)}` : `asked ${shortDate(s.created_at)}`}</small><ChatLink to={chatLink(s.source)} /></span></span>
+          <Pill k={kindOf(done ? "reported_completed" : "instructed")} />
+        </button>);
+    })}</>}
+    {rest.length > 0 && <><Sub>From the chats</Sub>{rest.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
+    {!svc.length && !rest.length && <Empty>Nothing recorded from the chats yet.</Empty>}
+  </>);
+}
+
+export function Training({ ops, hid, onOpen }) {
+  return ops.length ? ops.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />) : <Empty>No trot-ups, gallops or exercise recorded from the chats yet.</Empty>;
+}
+
+export function Racing({ h, ops, hid, onOpen }) {
+  const mv = live(h.movements);
+  return (<>
+    {h.next_race && <div className="rounded-2xl bg-[#F5F3FF] p-3.5 mt-3" data-testid="rec-next-race"><small className="text-[12px] font-semibold text-[#6D28D9]">Next run</small><b className="block text-[16px]">{h.next_race.course || "Race"}</b><small className="text-[13px] text-[#4B5563]">{shortDate(h.next_race.date)} · {h.next_race.status}</small></div>}
+    {mv.length > 0 && <><Sub>Travel</Sub>{mv.map((m) => <p key={m.id} className="py-2.5 border-b border-[#F0F1F3] text-[14.5px]">{m.to_label || m.destination || "Movement"} <small className="text-[#6B7280]">· {fmtDT(m.actual_at || m.planned_at)}</small></p>)}</>}
+    {ops.length > 0 && <><Sub>From the chats</Sub>{ops.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
+    {!h.next_race && !mv.length && !ops.length && <Empty>Nothing recorded from the chats yet.</Empty>}
+  </>);
+}
+
+export const VIEWS = { medication: Medication, veterinary: Veterinary, health: Health, training: Training, care: Care, racing: Racing };
+
+// Chat categories kept as their own record (vet board, trot-ups, clipping...). Weights and other medication show in the graph / medication lists instead, so never twice.
+const STRUCT_SECTION = { vet_board: "veterinary", stomach_scope: "veterinary", trot_up: "training", weights: "health", bandages: "care", clipping: "care", farrier: "care", other_medication: "medication" };
+const KIND_STATE = { instruction: "instructed", reported_completed: "reported_completed", observation: "observed" };
+export const structFor = (h, key) => (h.structured || []).filter((e) => STRUCT_SECTION[e.type] === key && !e.withdrawn
+  && !(["measurements", "treatment_instructions"].includes(e.record?.collection)));
+
+export function StructRows({ h, section }) {
+  const rows = structFor(h, section);
+  if (!rows.length) return null;
+  return (<>
+    <Sub>From the chats</Sub>
+    {rows.map((e) => {
+      const t = typeDef(e.type), v = e.values || {};
+      const title = e.type === "stomach_scope" ? "Stomach scope" : e.type === "vet_board" ? v.procedure : e.type_label;
+      const k = v.kind === "update" ? { label: "Update", cls: "bg-[#FFF7ED] text-[#9A3412]" } : kindOf(KIND_STATE[v.kind] || "observed");
+      return (
+        <div key={e.id} className="py-3 border-b border-[#F0F1F3] flex items-start gap-3" data-testid={`rec-struct-${e.id}`}>
+          <span className="flex-1 min-w-0">
+            <b className="block text-[15px] font-medium leading-snug">{title}</b>
+            <span className="block text-[14px] text-[#374151]">{t ? formSummary(t, v) : ""}</span>
+            {v.note && <span className="block text-[13px] text-[#6B7280]">{v.note}</span>}
+            <span className="flex items-center gap-3 mt-1"><small className="text-[12.5px] text-[#6B7280]">{fmtDT(e.reported_at)} · {e.sender_name || ""}</small><ChatLink to={chatLink(e)} /></span>
+          </span>
+          <Pill k={k} />
+        </div>);
+    })}
+  </>);
+}
+
+export function SectionCard({ s, n, latest, onOpen }) {
+  const Icon = s.icon;
+  return (
+    <button onClick={onOpen} className="w-full flex items-center gap-3 py-3 border-b border-[#e7e8e1] text-left active:bg-[#eef1ea] transition-colors" data-testid={`horse-section-${s.key}`}>
+      <span className="h-10 w-10 rounded-[12px] flex items-center justify-center shrink-0 bg-[#e9ede5]"><Icon className="h-[20px] w-[20px] text-[#1f3a2e]" strokeWidth={2} /></span>
+      <span className="flex-1 min-w-0"><b className="block text-[16px] font-bold text-[#18261e]">{s.label}</b><small className="block text-[13.5px] text-[#56625a] truncate">{latest || "Nothing recorded yet"}</small></span>
+      {n > 0 && <span className="text-[13.5px] text-[#56625a] tnum">{n}</span>}
+      <ChevronRight className="h-[18px] w-[18px] text-[#9aa39c] shrink-0" />
+    </button>
+  );
+}

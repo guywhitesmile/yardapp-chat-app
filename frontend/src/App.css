@@ -1,0 +1,49 @@
+.App-logo {
+    height: 40vmin;
+    pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .App-logo {
+        animation: App-logo-spin infinite 20s linear;
+    }
+}
+
+.App-header {
+    background-color: #0f0f10;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-size: calc(10px + 2vmin);
+    color: white;
+}
+
+.App-link {
+    color: #61dafb;
+}
+
+@keyframes App-logo-spin {
+    from {
+        transform: rotate(0deg);
+    }
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+/* Read-only historical replay view: actions that would change records are hidden. The server refuses them regardless. */
+.ya-ro :is([data-testid^="composer-"], [data-testid^="charge-"][data-testid$="-btn"], [data-testid^="charge-detail-input"], [data-testid^="charge-detail-send"],
+  [data-testid="charge-reason-input"], [data-testid="charge-amount-input"], [data-testid^="charge-more"], [data-testid^="dup-"], [data-testid^="yardman-manual"],
+  [data-testid^="attention-reply-input-"], [data-testid^="attention-send-"], [data-testid^="attention-voice-"], [data-testid^="attention-verify-"],
+  [data-testid^="proposal-"][data-testid$="-btn"], [data-testid^="proposal-item-accept-"], [data-testid^="msg-ack-"], [data-testid^="msg-reply-"],
+  [data-testid="transcript-edit"], [data-testid="transcript-save"], [data-testid="thread-archive"], [data-testid="invoice-reviewed-btn"],
+  [data-testid="invoice-upload-input"], [data-testid^="inv-line-candidate-"], [data-testid$="-save"], [data-testid$="-submit"], [data-testid="quick-temp-input"],
+  [data-testid^="chats-"][data-testid$="-btn"], [data-testid="new-chat-create"], [data-testid="race-add-btn"], [data-testid="svc-request-btn"],
+  [data-testid="appt-book-btn"], [data-testid="export-create-btn"], [data-testid^="export-post-"], [data-testid^="ym-"], [data-testid="push-enable-btn"],
+  [data-testid^="acc-approve-"], [data-testid^="acc-query-"], [data-testid^="msg-react-"], [data-testid^="chat-options-"], [data-testid="thread-options"],
+  [data-testid="chats-mark-read-item"], [data-testid="inbox-mark-all-read"], [data-testid="view-as-select"], [data-testid="push-test-btn"]):not([data-testid="replay-page"] *) {
+  display: none !important;
+}
+

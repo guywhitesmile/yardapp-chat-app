@@ -1,0 +1,55 @@
+import { Pill, Stethoscope, HeartPulse, Footprints, Scissors, Truck } from "lucide-react";
+
+// The six horse record sections. Every operation from the chats (structured or AI-read) lands in one by its category.
+export const SECTIONS = [
+  { key: "medication", label: "Medication", icon: Pill, ink: "#4F46E5", tint: "#EEF2FF" },
+  { key: "veterinary", label: "Veterinary", icon: Stethoscope, ink: "#0E7490", tint: "#ECFEFF" },
+  { key: "health", label: "Health & Monitoring", icon: HeartPulse, ink: "#BE123C", tint: "#FFF1F2" },
+  { key: "training", label: "Training & Exercise", icon: Footprints, ink: "#15803D", tint: "#F0FDF4" },
+  { key: "care", label: "Horse Care", icon: Scissors, ink: "#B45309", tint: "#FFFBEB" },
+  { key: "racing", label: "Racing & Travel", icon: Truck, ink: "#6D28D9", tint: "#F5F3FF" },
+];
+export const SECTION = Object.fromEntries(SECTIONS.map((s) => [s.key, s]));
+
+const CAT = {
+  treatments: "medication", medication: "medication", vet: "veterinary", vaccination: "veterinary",
+  monitoring: "health", observation: "health", feed: "health", feeding: "health", weight: "health", temperature: "health",
+  exercise: "training", training: "training", gallops: "training", trot_up: "training",
+  clipping: "care", farriery: "care", farrier: "care", chiropractor: "care", dressing: "care", care: "care",
+  movements: "racing", racing_travel: "racing", racing: "racing", travel: "racing",
+};
+const GROUP = { vet_treatments: "veterinary", veterinary: "veterinary", treatments: "medication", monitoring: "health", exercise_feeding: "training", services: "care", racing_movements: "racing" };
+export const sectionOf = (op) => CAT[op.category] || GROUP[op.group] || null;
+
+const INSTR = new Set(["instructed", "planned", "rescheduled", "unconfirmed", "not_yet_reported"]);
+const DONE = new Set(["reported_completed", "verified_completed"]);
+export const stateOf = (op, hid) => (op.horse_outcomes || {})[hid] || op.state;
+export function kindOf(state) {
+  if (INSTR.has(state)) return { label: "Instruction", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" };
+  if (DONE.has(state)) return { label: state === "verified_completed" ? "Done · verified" : "Done", cls: "bg-[#E7F6EC] text-[#166534]" };
+  if (state === "observed") return { label: "Noted", cls: "bg-[#F3F4F6] text-[#374151]" };
+  if (state === "cancelled" || state === "confirmed_not_done") return { label: "Not done", cls: "bg-[#FEF2F2] text-[#B91C1C]" };
+  return { label: "Recorded", cls: "bg-[#F3F4F6] text-[#374151]" };
+}
+export const linked = (op, coll) => (op.links || []).some((l) => l.collection === coll);
+export const chatLink = (src) => (src?.channel_id && src?.message_id ? `/chat/${src.channel_id}?m=${src.message_id}` : null);
+export const opChat = (op) => chatLink((op.evidence || []).find((e) => e.message_id && e.channel_id));
+
+const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
+// Reported medication periods: current, upcoming or previous by their dates.
+export function medGroups(treatments) {
+  const t = today(), g = { current: [], upcoming: [], previous: [] };
+  for (const x of treatments || []) {
+    if (["cancelled", "withdrawn"].includes(x.status)) { g.previous.push(x); continue; }
+    if (x.start_date && x.start_date > t) g.upcoming.push(x);
+    else if (x.end_date && x.end_date < t) g.previous.push(x);
+    else if (x.status === "completed" || x.status === "stopped") g.previous.push(x);
+    else g.current.push(x);
+  }
+  g.upcoming.sort((a, b) => (a.start_date || "").localeCompare(b.start_date || ""));
+  g.previous.sort((a, b) => (b.end_date || b.start_date || "").localeCompare(a.end_date || a.start_date || ""));
+  return g;
+}
+export const series = (ms, type) => (ms || []).filter((m) => m.type === type && !m.withdrawn && m.value !== "" && !Number.isNaN(Number(m.value)))
+  .map((m) => ({ ...m, v: Number(m.value), at: m.occurred_at || m.created_at }))
+  .sort((a, b) => (a.at || "").localeCompare(b.at || ""));

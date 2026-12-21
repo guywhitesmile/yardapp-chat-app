@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YardApp — design proposal v3 (for approval)</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+<style>
+:root{--g:#0B3D2E;--g2:#1F6B4F;--ink:#0F172A;--mut:#6B7280;--hair:#ECEEF0;--amber:#B45309;--bg:#F4F5F4}
+*{box-sizing:border-box;margin:0}body{background:var(--bg);font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:var(--ink);padding:40px 32px 60px;-webkit-font-smoothing:antialiased}
+.hd{max-width:1500px;margin:0 auto 28px}.hd h1{font-size:22px;font-weight:800;letter-spacing:-.02em}.hd p{color:var(--mut);font-size:13.5px;margin-top:6px;max-width:900px;line-height:1.5}
+.grid{display:flex;flex-wrap:wrap;gap:40px;max-width:1500px;margin:0 auto}
+.lab{font-size:12px;font-weight:700;color:var(--mut);letter-spacing:.06em;text-transform:uppercase;margin:0 0 12px 6px}
+.phone{width:393px;height:852px;background:#fff;border-radius:54px;box-shadow:0 0 0 11px #111,0 0 0 12px #333,0 40px 80px -20px rgba(0,0,0,.35);overflow:hidden;position:relative}
+.sb{height:54px;display:flex;justify-content:space-between;align-items:flex-end;padding:0 30px 8px 36px;font-size:15px;font-weight:600}
+.sb i{display:inline-flex;gap:5px}.isl{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:124px;height:36px;background:#000;border-radius:20px}
+.scr{height:798px;overflow:hidden;padding:0 20px 120px}
+.big{font-size:34px;font-weight:800;letter-spacing:-.03em;margin:6px 0 2px}
+.dt{display:flex;align-items:center;justify-content:space-between;margin:4px 0 18px}.dt .d{font-size:15px;font-weight:600;color:var(--ink)}.dt .d small{color:var(--mut);font-weight:500;margin-left:6px}
+.ib{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--ink)}.ib.s{background:#F3F4F6}
+.row{display:flex;align-items:center;gap:14px;padding:15px 2px;border-bottom:1px solid var(--hair)}
+.row .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:#F2F6F4;color:var(--g)}
+.row .t{flex:1;min-width:0}.row .t b{font-size:16px;font-weight:600;display:block}.row .t span{font-size:13px;color:var(--mut)}
+.row .n{font-size:15px;color:var(--mut);font-weight:500}.chev{color:#C4C8CD}
+.acc{background:linear-gradient(180deg,#F5F9F7,#fff);border-radius:20px;padding:16px 16px 14px;margin-bottom:10px}
+.acc .top{display:flex;align-items:center;justify-content:space-between}.acc .top b{font-size:13px;color:var(--g);font-weight:700;letter-spacing:.02em}
+.acc .v{font-size:28px;font-weight:800;letter-spacing:-.02em;margin-top:6px}.acc .v small{font-size:14px;color:var(--mut);font-weight:500;margin-left:6px}
+.acc .m{font-size:13px;color:var(--mut);margin-top:3px}
+.na{display:flex;align-items:center;gap:12px;padding:13px 2px;border-bottom:1px solid var(--hair)}
+.dot{width:8px;height:8px;border-radius:50%;background:#D97706;flex:none}
+.sec{font-size:13px;font-weight:700;color:var(--mut);margin:22px 2px 2px;letter-spacing:.01em}
+.it{padding:14px 2px;border-bottom:1px solid var(--hair)}.it b{font-size:16px;font-weight:700}.it p{font-size:15px;margin-top:2px}.it small{font-size:13px;color:var(--mut);display:block;margin-top:3px}
+.pl{color:var(--mut)}.tag{font-size:12px;color:var(--g2);font-weight:600}.can{color:#9CA3AF;text-decoration:line-through}
+.nav{position:absolute;left:18px;right:18px;bottom:26px;height:66px;border-radius:33px;background:rgba(255,255,255,.86);backdrop-filter:blur(20px);
+ box-shadow:0 10px 30px -8px rgba(15,23,42,.18),0 0 0 1px rgba(15,23,42,.05);display:flex;justify-content:space-around;align-items:center}
+.nav div{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;font-weight:600;color:#9CA3AF;width:72px;padding:7px 0;border-radius:24px}
+.nav .on{color:var(--g);background:#EEF4F1}
+.back{display:flex;align-items:center;gap:2px;color:var(--g);font-size:16px;font-weight:500;margin:6px 0 4px -6px}
+.ch{padding:14px 2px;border-bottom:1px solid var(--hair);display:flex;align-items:center;gap:12px}.ch .t{flex:1}.ch b{font-size:16px;font-weight:700}.ch p{font-size:14px;color:#374151;margin-top:1px}
+.amt{font-size:17px;font-weight:700;text-align:right}.amt small{display:block;font-size:12px;color:var(--mut);font-weight:500}
+.btns{display:flex;gap:8px;margin-top:10px}.b{height:34px;padding:0 16px;border-radius:17px;font-size:14px;font-weight:600;display:inline-flex;align-items:center;border:1px solid #E5E7EB;color:var(--ink)}
+.b.p{background:var(--g);border-color:var(--g);color:#fff}
+.warn{font-size:13px;color:var(--amber);font-weight:600;margin-top:4px;display:flex;gap:6px;align-items:center}
+.kv{display:flex;justify-content:space-between;padding:12px 2px;border-bottom:1px solid var(--hair);font-size:15px}.kv span{color:var(--mut)}
+.bub{background:#F3F4F6;border-radius:18px 18px 18px 6px;padding:10px 13px;font-size:15px;line-height:1.35;max-width:88%;margin-top:8px}
+.bub small{display:block;font-size:12px;color:var(--mut);margin-bottom:2px;font-weight:600}
+.q{font-size:20px;font-weight:700;letter-spacing:-.01em;line-height:1.3;margin-top:10px}
+.cmp{position:absolute;left:16px;right:16px;bottom:112px;display:flex;gap:10px;align-items:center}
+.cmp .in{flex:1;height:48px;border-radius:24px;background:#F3F4F6;display:flex;align-items:center;padding:0 18px;color:#9CA3AF;font-size:15px}
+.cmp .mic{width:48px;height:48px;border-radius:50%;background:var(--g);display:grid;place-items:center;color:#fff}
+.hero{display:flex;gap:10px;margin:14px 0 6px}.hc{flex:1;background:#F7F8F8;border-radius:16px;padding:12px}.hc span{font-size:12px;color:var(--mut);font-weight:600}.hc b{display:block;font-size:17px;margin-top:3px}.hc small{font-size:12px;color:var(--mut)}
+.feed .it{display:flex;gap:12px}.feed .ln{width:8px;display:flex;flex-direction:column;align-items:center;padding-top:7px}.feed .ln i{width:7px;height:7px;border-radius:50%;background:var(--g2)}
+.feed .ln.o i{background:#D1D5DB}
+</style></head><body>
+<div class="hd"><h1>YardApp — design proposal v3</h1>
+<p>High-fidelity mockups for approval, with fictional data. Chats and the four-tab floating navigation keep their current look. Nothing on these screens is built yet. Every row is a view of the same operation and charge records.</p></div>
+<div class="grid">
+
+<div><p class="lab">1 · Dailies</p><div class="phone"><div class="isl"></div><div class="sb"><span>9:41</span><i><i data-lucide="signal" width="16"></i><i data-lucide="wifi" width="16"></i><i data-lucide="battery-full" width="20"></i></i></div><div class="scr">
+<div style="display:flex;justify-content:space-between;align-items:center"><div class="big">Dailies</div><div style="display:flex;gap:4px"><div class="ib s"><i data-lucide="calendar" width="18"></i></div><div class="ib s"><i data-lucide="ellipsis" width="18"></i></div></div></div>
+<div class="dt"><div class="ib"><i data-lucide="chevron-left" width="20"></i></div><div class="d">Tuesday 8 December<small>Today</small></div><div class="ib"><i data-lucide="chevron-right" width="20" color="#D1D5DB"></i></div></div>
+<div class="acc"><div class="top"><b>ACCOUNTS</b><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+<div class="v">€155.00<small>to review</small></div><div class="m">4 charges today · 2 from earlier days · 1 with no amount yet</div></div>
+<div class="na"><span class="dot"></span><div style="flex:1;font-size:15px"><b style="font-weight:600">2 questions</b> <span style="color:var(--mut)">· Copper Tide bute start, “Bob”</span></div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+<div class="row"><div class="ic"><i data-lucide="stethoscope" width="18"></i></div><div class="t"><b>Veterinary &amp; Treatments</b><span>Scope booked · 2 courses running</span></div><div class="n">4</div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+<div class="row"><div class="ic"><i data-lucide="thermometer" width="18"></i></div><div class="t"><b>Horse Monitoring</b><span>11 temps · 1 high · lost shoe</span></div><div class="n">13</div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+<div class="row"><div class="ic"><i data-lucide="footprints" width="18"></i></div><div class="t"><b>Exercise &amp; Feeding</b><span>Easy days, trot-up</span></div><div class="n">6</div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+<div class="row"><div class="ic"><i data-lucide="scissors" width="18"></i></div><div class="t"><b>Horse Services</b><span>Farrier · clipping Fri</span></div><div class="n">3</div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+<div class="row" style="border:0"><div class="ic"><i data-lucide="truck" width="18"></i></div><div class="t"><b>Racing &amp; Movements</b><span>2 declared for Punchestown</span></div><div class="n">2</div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+</div><div class="nav"><div><i data-lucide="message-circle" width="22"></i>Chats</div><div class="on"><i data-lucide="notebook-pen" width="22"></i>Dailies</div><div><i data-lucide="search" width="22"></i>Horses</div><div><i data-lucide="circle-user" width="22"></i>You</div></div></div></div>
+
+<div><p class="lab">2 · Dailies › Horse Services</p><div class="phone"><div class="isl"></div><div class="sb"><span>9:41</span><i><i data-lucide="signal" width="16"></i><i data-lucide="wifi" width="16"></i><i data-lucide="battery-full" width="20"></i></i></div><div class="scr">
+<div class="back"><i data-lucide="chevron-left" width="22"></i>Dailies</div><div class="big" style="font-size:30px">Horse Services</div><div style="color:var(--mut);font-size:14px;margin-bottom:8px">Tuesday 8 December</div>
+<div class="sec">DONE</div>
+<div class="it"><b>Knockeen Lantern</b><p>Front shoe replaced</p><small>Today, 10:40 · Pádraig</small></div>
+<div class="it"><b>Minella Mist</b><p>Trimmed and reshod all round</p><small>Today, 08:20 · Murphy Farriery · <span class="tag">verified</span></small></div>
+<div class="sec">PLANNED</div>
+<div class="it"><b>Copper Tide, Minella Mist</b><p class="pl">Clipping planned for Friday</p><small>Asked by Henry</small></div>
+<div class="sec">CANCELLED</div>
+<div class="it" style="border:0"><b>Minella Machine</b><p class="can">Chiropractor appointment</p><small>Ted, 12:10 · moved to next week</small></div>
+<p style="font-size:12px;color:#9CA3AF;margin-top:18px;text-align:center">Tap any item for messages, invoice and history</p>
+</div><div class="nav"><div><i data-lucide="message-circle" width="22"></i>Chats</div><div class="on"><i data-lucide="notebook-pen" width="22"></i>Dailies</div><div><i data-lucide="search" width="22"></i>Horses</div><div><i data-lucide="circle-user" width="22"></i>You</div></div></div></div>
+
+<div><p class="lab">3 · Accounts (Henry)</p><div class="phone"><div class="isl"></div><div class="sb"><span>9:41</span><i><i data-lucide="signal" width="16"></i><i data-lucide="wifi" width="16"></i><i data-lucide="battery-full" width="20"></i></i></div><div class="scr">
+<div class="back"><i data-lucide="chevron-left" width="22"></i>Dailies</div><div class="big" style="font-size:30px">Accounts</div>
+<div style="color:var(--mut);font-size:14px">€155.00 known · 1 without an amount · Yardman not connected</div>
+<div class="sec">TODAY</div>
+<div class="ch"><div class="t"><b>Knockeen Lantern</b><p>Farrier — replacement shoe</p><div class="btns"><span class="b">Query</span><span class="b p">Approve</span></div></div><div class="amt">€45.00</div></div>
+<div class="ch"><div class="t"><b>Copper Tide</b><p>Chiropractor</p><div class="btns"><span class="b">Query</span><span class="b p">Approve</span></div></div><div class="amt">€65.00</div></div>
+<div class="ch"><div class="t"><b>Minella Mist</b><p>Physio</p><div class="warn"><i data-lucide="circle-help" width="15"></i>Needs an amount before approval</div></div><div class="amt" style="color:var(--mut)">—</div></div>
+<div class="ch"><div class="t"><b>Minella Machine</b><p>Vet — scope</p><div class="warn"><i data-lucide="copy" width="15"></i>Possible duplicate — check first</div></div><div class="amt">€45.00</div></div>
+<div class="row"><div class="t"><b style="font-size:15px">Previous outstanding</b><span>2 charges · €80.00</span></div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+<div class="row" style="border:0"><div class="t"><b style="font-size:15px">Reviewed history</b><span>14 this week</span></div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+</div><div class="nav"><div><i data-lucide="message-circle" width="22"></i>Chats</div><div class="on"><i data-lucide="notebook-pen" width="22"></i>Dailies</div><div><i data-lucide="search" width="22"></i>Horses</div><div><i data-lucide="circle-user" width="22"></i>You</div></div></div></div>
+
+<div><p class="lab">4 · Charge details</p><div class="phone"><div class="isl"></div><div class="sb"><span>9:41</span><i><i data-lucide="signal" width="16"></i><i data-lucide="wifi" width="16"></i><i data-lucide="battery-full" width="20"></i></i></div><div class="scr">
+<div class="back"><i data-lucide="chevron-left" width="22"></i>Accounts</div>
+<div style="margin-top:10px;font-size:14px;color:var(--mut)">Knockeen Lantern</div><div class="big" style="font-size:28px;margin-top:2px">Farrier — replacement shoe</div>
+<div style="font-size:34px;font-weight:800;margin:6px 0 14px;letter-spacing:-.02em">€45.00</div>
+<div class="bub"><small>Pádraig · Racing · 10:40</small>Farrier's after putting Lantern's front shoe back on</div>
+<div class="bub"><small>Henry · Work · 07:15</small>Lantern lost a front, get Murphy out today</div>
+<div class="kv" style="margin-top:12px"><span>Invoice</span>Murphy Farriery #2231 · line 3</div>
+<div class="kv"><span>Rate</span>Farrier – replace shoe (signed off)</div>
+<div class="kv"><span>Owner</span>Knockeen Partnership · 100%</div>
+<div class="kv"><span>Status</span>Staff-reported · not verified</div>
+<div class="kv"><span>Yardman</span>Not checked — not connected</div>
+<div class="kv" style="border:0"><span>History</span>Flagged 10:41 · invoice matched 15:02</div>
+<div class="btns" style="margin-top:14px"><span class="b">More</span><span class="b">Query</span><span class="b p" style="margin-left:auto;padding:0 28px">Approve</span></div>
+<p style="font-size:12px;color:#9CA3AF;margin-top:8px">More: decline, defer, amend, already in Yardman</p>
+</div><div class="nav"><div><i data-lucide="message-circle" width="22"></i>Chats</div><div class="on"><i data-lucide="notebook-pen" width="22"></i>Dailies</div><div><i data-lucide="search" width="22"></i>Horses</div><div><i data-lucide="circle-user" width="22"></i>You</div></div></div></div>
+
+<div><p class="lab">5 · Horse profile</p><div class="phone"><div class="isl"></div><div class="sb"><span>9:41</span><i><i data-lucide="signal" width="16"></i><i data-lucide="wifi" width="16"></i><i data-lucide="battery-full" width="20"></i></i></div><div class="scr">
+<div style="display:flex;justify-content:space-between;align-items:center"><div class="back"><i data-lucide="chevron-left" width="22"></i>Horses</div><div class="ib s"><i data-lucide="ellipsis" width="18"></i></div></div>
+<div class="big" style="font-size:32px">Knockeen Lantern</div><div style="color:var(--mut);font-size:14px">Top Yard · box 14 · in training</div>
+<div class="hero"><div class="hc"><span>Temperature</span><b>38.1°C</b><small>Today 08:15</small></div><div class="hc"><span>Treatment</span><b>None active</b><small>&nbsp;</small></div><div class="hc"><span>Next run</span><b>Punchestown</b><small>Sat · declared</small></div></div>
+<div class="sec">LATEST</div>
+<div class="feed"><div class="it"><div class="ln"><i></i></div><div><p style="font-weight:600;margin:0">Front shoe replaced</p><small>Today, 10:40 · Reported by Pádraig</small></div></div>
+<div class="it"><div class="ln"><i></i></div><div><p style="font-weight:600;margin:0">Temperature recorded</p><small>Today, 08:15 · 38.1°C</small></div></div>
+<div class="it"><div class="ln o"><i></i></div><div><p style="font-weight:600;margin:0">Lost front shoe at second lot</p><small>Today, 07:05 · Reported by Aoife</small></div></div></div>
+<div class="row" style="margin-top:6px"><div class="t"><b style="font-size:15px">Veterinary &amp; Treatments</b></div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+<div class="row"><div class="t"><b style="font-size:15px">Monitoring</b></div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+<div class="row"><div class="t"><b style="font-size:15px">Exercise &amp; Feeding</b></div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+<div class="row"><div class="t"><b style="font-size:15px">Services</b></div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+<div class="row" style="border:0"><div class="t"><b style="font-size:15px">Full history</b></div><i data-lucide="chevron-right" width="18" class="chev"></i></div>
+</div><div class="nav"><div><i data-lucide="message-circle" width="22"></i>Chats</div><div><i data-lucide="notebook-pen" width="22"></i>Dailies</div><div class="on"><i data-lucide="search" width="22"></i>Horses</div><div><i data-lucide="circle-user" width="22"></i>You</div></div></div></div>
+
+<div><p class="lab">6 · Needs attention</p><div class="phone"><div class="isl"></div><div class="sb"><span>9:41</span><i><i data-lucide="signal" width="16"></i><i data-lucide="wifi" width="16"></i><i data-lucide="battery-full" width="20"></i></i></div><div class="scr">
+<div class="back"><i data-lucide="chevron-left" width="22"></i>Dailies</div>
+<div style="margin-top:14px;font-size:14px;color:var(--mut)">Copper Tide · 1 of 2</div>
+<div class="q">When should the bute start, and how is it given?</div>
+<div class="bub" style="margin-top:16px"><small>Orla (vet) · Work · 08:12</small>Copper Tide to have 2g bute twice a day for 3 days</div>
+<div style="margin-top:16px;font-size:14px;color:#374151;line-height:1.5"><b style="font-weight:600">Prescribed:</b> 2 g bute, twice a day, 3 days<br><span style="color:var(--amber);font-weight:600">Won't start until a vet or trainer confirms it.</span></div>
+<div style="margin-top:14px;font-size:13px;color:var(--g);font-weight:600">Edit details</div>
+<div class="cmp"><div class="in">Reply…</div><div class="mic"><i data-lucide="mic" width="22"></i></div></div>
+</div><div class="nav"><div><i data-lucide="message-circle" width="22"></i>Chats</div><div class="on"><i data-lucide="notebook-pen" width="22"></i>Dailies</div><div><i data-lucide="search" width="22"></i>Horses</div><div><i data-lucide="circle-user" width="22"></i>You</div></div></div></div>
+
+</div><script>lucide.createIcons()</script></body></html>

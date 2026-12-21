@@ -1,0 +1,86 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ya-green: #1f8a44;
+  --ya-green-soft: #e8f5ec;
+  --ya-green-ink: #146c36;
+  --ya-pine: #0a3b1e;
+  --ya-ink: #111827;
+  --ya-muted: #6b7280;
+  --ya-line: #e5e7eb;
+  --ya-fill: #f1f3f4;
+}
+
+body {
+  margin: 0;
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: var(--ya-ink);
+  background: #fff;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 221 39% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 221 39% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 221 39% 11%;
+    --primary: 142 63% 33%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 200 7% 95%;
+    --secondary-foreground: 221 39% 11%;
+    --muted: 200 7% 95%;
+    --muted-foreground: 220 9% 46%;
+    --accent: 140 41% 94%;
+    --accent-foreground: 142 69% 25%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 220 13% 91%;
+    --input: 220 13% 91%;
+    --ring: 142 63% 33%;
+    --radius: 0.75rem;
+  }
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground; }
+}
+
+html, body, button, input, select, textarea, .font-diary, .font-mono, .font-serif, .font-sans, .recharts-wrapper {
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif !important;
+}
+.font-diary { font-weight: 700; letter-spacing: -0.01em; }
+@media (max-width: 640px) { input, select, textarea { font-size: 16px !important; } }
+.tnum { font-variant-numeric: tabular-nums; }
+.ya-scroll::-webkit-scrollbar { display: none; }
+.ya-scroll { scrollbar-width: none; }
+.ya-ruled { background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 39px, #eceef0 39px, #eceef0 40px); }
+.ya-fade { animation: yaFade .28s ease-out both; }
+.ya-drop { animation: yaDrop .32s cubic-bezier(.2,.9,.3,1.15) both; }
+@keyframes yaDrop { from { transform: translateY(-120%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes yaFade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.pb-safe { padding-bottom: calc(env(safe-area-inset-bottom) + 110px); }
+/* Every page starts below the iPhone status bar. #ya-top-edge is a real fixed, full-width, opaque bar at top:0: iOS 26+ only removes the status-bar blur when it finds one (pseudo-elements don't count). */
+:root { --sat: calc(env(safe-area-inset-top, 0px) + 12px); }
+html { overscroll-behavior-y: none; }
+#root { padding-top: var(--sat); }
+#ya-top-edge { position: fixed; top: 0; left: 0; right: 0; height: var(--sat); background-color: var(--ya-status, #fff); z-index: 45; pointer-events: none; }
+.wa-wallpaper {
+  background-color: #efeae2;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cg fill='none' stroke='%23000' stroke-opacity='0.055' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 40a14 14 0 1 1 28 0v16h-6V40a8 8 0 1 0-16 0v16h-6z'/%3E%3Ccircle cx='150' cy='30' r='12'/%3E%3Cpath d='M144 28h0M156 28h0M144 35q6 5 12 0'/%3E%3Cpath d='M95 95l6 12 13 2-9 9 2 13-12-6-12 6 2-13-9-9 13-2z'/%3E%3Cpath d='M30 150c0-8 12-8 12 0 0-8 12-8 12 0 0 10-12 16-12 16s-12-6-12-16z'/%3E%3Crect x='160' y='140' width='30' height='22' rx='5'/%3E%3Cpath d='M170 140v-5h10v5M168 151h14'/%3E%3Cpath d='M110 180q15-20 30 0t30 0'/%3E%3Cpath d='M70 20l8 8m0-8l-8 8'/%3E%3Ccircle cx='200' cy='90' r='5'/%3E%3Cpath d='M10 100q10-12 20 0M60 200l10-14 10 14z'/%3E%3C/g%3E%3C/svg%3E");
+}
+.wa-bubble { box-shadow: 0 1px 0.5px rgba(11, 20, 26, 0.13); }
+.wa-thread, .wa-thread * { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Helvetica, Arial, sans-serif !important; letter-spacing: -0.2px; }
+.wa-thread textarea { font-size: 17px !important; }
+.wa-mono { font-family: ui-monospace, Menlo, "SF Mono", Consolas, monospace !important; letter-spacing: 0; }
+
+@media print {
+  .no-print { display: none !important; }
+  .print-open [data-state="closed"] { display: block !important; }
+  body { background: #fff; }
+}
+
+[data-debug-wrapper="true"] { display: contents !important; }

@@ -1,0 +1,71 @@
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { toast } from "sonner";
+import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
+import { Spinner } from "@/components/Shell";
+import ProposalCard from "@/components/ProposalCard";
+import { Reply } from "@/components/NeedsAttention";
+import { useMe, can } from "@/App";
+import { Page, Back, Bubble } from "@/components/v3";
+
+function Clarify({ x, reload, staff }) {
+  const me = useMe();
+  const [adv, setAdv] = useState(false);
+  const p = x.plain;
+  return (<div data-testid={`attention-item-${x.proposal.id}-${x.proposal.items[0].idx}`}>
+    <h2 className="text-[20px] font-bold tracking-[-0.01em] leading-snug mt-2.5" data-testid="attention-question">{p.still_needed[0] || "Is this right?"}</h2>
+    {p.still_needed.length > 1 && <p className="text-[15px] text-[#374151] mt-1">{p.still_needed.slice(1).join(" ")}</p>}
+    <div className="mt-4"><Bubble who={`${p.author || "Someone"} · ${fmtDT(p.at)}`}>{p.message}</Bubble></div>
+    {p.conversation.map((c, i) => <div key={i} className="flex justify-end"><div className="bg-[#EEF4F1] rounded-[18px_18px_6px_18px] px-3.5 py-2 text-[15px] mt-2 max-w-[85%]"><small className="block text-[12px] text-[#6B7280] font-semibold">{c.name}</small>{c.text}</div></div>)}
+    <div className="mt-4 text-[14px] text-[#374151] leading-relaxed" data-testid="attention-understood">
+      {p.medical ? <><b className="font-semibold">{p.label}:</b> {p.reported || p.summary}<br />
+        <span className="text-[#B45309] font-semibold" data-testid="attention-stage">{p.stage} — nothing is given from it until a vet or trainer confirms it.</span></>
+        : <><b className="font-semibold">Understood:</b> {p.summary}</>}
+    </div>
+    <div className="mt-4"><Reply x={x} reload={reload} /></div>
+    {(can(me, "tasks.manage_all") || can(me, "treat.authorise")) && <button type="button" className="mt-3 text-[13px] text-[#0B3D2E] font-semibold" onClick={() => setAdv(!adv)} data-testid="attention-advanced">{adv ? "Hide details" : "Edit details"}</button>}
+    {adv && <ProposalCard proposal={{ ...x.proposal, canManage: true }} staff={staff} onChange={reload} mine={x.proposal.author_id === me.user_id} />}
+  </div>);
+}
+
+function Activity({ x, reload }) {
+  const a = x.activity;
+  const verify = async () => { try { await api.post(`/activities/${a.id}/verify`); toast.success("Verified"); reload(); } catch (e) { toast.error(errMsg(e)); } };
+  return (<div data-testid={`attention-activity-${a.id}`}>
+    <h2 className="text-[20px] font-bold leading-snug mt-2.5">{x.kind === "verify_activity" ? "Was this vet work done as reported?" : "Was this vet work done?"}</h2>
+    <p className="text-[15px] mt-3"><Link to={`/horses/${a.horse_id}`} className="font-bold">{a.horse_names?.join(", ")}</Link> — {a.text}</p>
+    <p className="text-[13px] text-[#6B7280] mt-1">{x.reason}{a.reported_by ? ` · ${a.reported_by}` : ""}</p>
+    {x.kind === "verify_activity" && <button className="mt-4 h-[38px] px-6 rounded-full bg-[#0B3D2E] text-white text-[14px] font-semibold" onClick={verify} data-testid={`attention-verify-${a.id}`}>Verify</button>}
+  </div>);
+}
+
+const Conflict = ({ x }) => (<div data-testid={`attention-conflict-${x.op.id}`}>
+  <h2 className="text-[20px] font-bold leading-snug mt-2.5">{x.reason}</h2>
+  <p className="text-[15px] mt-3">{x.op.title} · {x.op.occurred_date || ""}</p>
+  <p className="text-[13px] text-[#6B7280] mt-1">Open the horse's record to see both messages. Nothing has been changed automatically.</p>
+</div>);
+
+export default function AttentionPage() {
+  const { data, loading, reload } = useFetch("/attention");
+  const { data: staff } = useFetch("/staff");
+  const [i, setI] = useState(0);
+  const items = data || [];
+  const x = items[Math.min(i, items.length - 1)];
+  const horse = x?.plain?.horses?.join(", ") || x?.activity?.horse_names?.join(", ") || x?.op?.title || "";
+  return (
+    <Page testid="attention-page">
+      <Back to="/dailies" label="Dailies" />
+      {loading && !data ? <Spinner /> : !items.length ? <p className="text-[17px] font-semibold mt-8" data-testid="attention-empty">Nothing needs you right now.</p> : <>
+        <div className="flex items-center justify-between mt-3.5">
+          <p className="text-[14px] text-[#6B7280]" data-testid="attention-position">{horse} · {Math.min(i, items.length - 1) + 1} of {items.length}</p>
+          <div className="flex gap-1">
+            <button disabled={i === 0} onClick={() => setI(i - 1)} className="h-8 w-8 grid place-items-center rounded-full bg-[#F3F4F6] disabled:opacity-30" aria-label="Previous" data-testid="attention-prev"><ChevronLeft className="h-4 w-4" /></button>
+            <button disabled={i >= items.length - 1} onClick={() => setI(i + 1)} className="h-8 w-8 grid place-items-center rounded-full bg-[#F3F4F6] disabled:opacity-30" aria-label="Next" data-testid="attention-next"><ChevronRight className="h-4 w-4" /></button>
+          </div>
+        </div>
+        {x.proposal ? <Clarify key={x.proposal.id + x.proposal.items[0].idx} x={x} reload={reload} staff={staff} /> : x.activity ? <Activity x={x} reload={reload} /> : <Conflict x={x} />}
+      </>}
+    </Page>
+  );
+}

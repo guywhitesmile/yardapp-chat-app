@@ -1,0 +1,195 @@
+import { useState } from "react";
+import { useParams } from "react-router-dom";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { useFetch, todayDublin, fmtTime } from "@/lib/api";
+import { Spinner, ErrorNote } from "@/components/Shell";
+import { Sec, Item, OpSheet, STATE_LABEL, shortDate } from "@/components/v3";
+import { GROUPS, DailiesHeader, useDay } from "@/pages/Dailies";
+import { MedChecklist } from "@/components/MedChecklist";
+import { HriResult } from "@/pages/Portal";
+import { Link } from "react-router-dom";
+import { chatLink } from "@/components/horse/records";
+import { scoops } from "@/components/StructuredInput";
+
+const dm = (d) => (d ? new Date(d + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "");
+const meta = (r) => [fmtTime(r.at), r.by, r.note].filter(Boolean).join(" · ");
+
+// every Dailies card opens with a down chevron; it shows its count when closed
+function DropCard({ title, color, n, head, cols, testid, children, empty = "Nothing in the chats for this day" }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-testid={testid}>
+      <button type="button" onClick={() => setOpen(!open)} className="w-full px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px] flex items-center gap-2 text-left" style={{ background: color }} aria-expanded={open} data-testid={`${testid}-toggle`}>
+        <span className="flex-1">{title}</span><span className="text-[15px] font-bold text-white/85 tnum" data-testid={`${testid}-count`}>{n}</span>
+        <ChevronDown className={`h-5 w-5 text-white/85 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (n ? <>
+        {head && <div className={`grid ${cols} gap-x-2 px-4 py-2 bg-[#f3efe4] text-[12px] font-semibold text-[#6b746d] uppercase tracking-[0.04em]`}>{head.map((h, i) => <span key={h} className={i ? "text-right" : ""}>{h}</span>)}</div>}
+        {children}
+      </> : <p className="px-4 py-4 text-[14px] text-[#8a948c]" data-testid={`${testid}-empty`}>{empty}</p>)}
+    </section>
+  );
+}
+
+// one horse line inside a card, opening the chat message it came from
+function CardRow({ r, cols = "grid-cols-[1fr_auto]", line, sub, right, testid }) {
+  const to = chatLink(r);
+  const body = <>
+    <span className="min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{r.horse.name}</b>
+      {line && <span className="block text-[14px] text-[#374151]">{line}</span>}
+      {sub && <small className="block text-[12px] text-[#8a948c] truncate">{sub}</small>}</span>
+    <span className="text-right">{right}</span>
+  </>;
+  const cls = `grid ${cols} gap-x-3 items-center px-4 py-2.5 border-t border-[#eef0ea]`;
+  return to ? <Link to={to} className={`${cls} active:bg-[#f4f6f1] transition-colors`} data-testid={testid}>{body}</Link> : <div className={cls} data-testid={testid}>{body}</div>;
+}
+
+const Val = ({ children, warn, testid }) => <span className={`text-[15px] font-bold tnum whitespace-nowrap ${warn ? "text-[#B42318]" : "text-[#18261e]"}`} data-testid={testid}>{children}</span>;
+
+const LV_COLS = "grid-cols-[1fr_76px_56px]";
+function MonitoringCards({ c, leavers }) {
+  return <>
+    <DropCard title="Temperatures" color="#8a3324" n={c.temperatures.length} head={["Horse", "Temp"]} cols="grid-cols-[1fr_auto]" testid="temps-card">
+      {c.temperatures.map((r) => <CardRow key={r.id} r={r} sub={meta(r)} right={<Val warn={r.high} testid={`temp-${r.id}`}>{r.value}°</Val>} testid={`temp-row-${r.id}`} />)}
+    </DropCard>
+    <DropCard title="Leavers" color="#6b4f1d" n={leavers.length} cols={LV_COLS} head={["Horse", "Left", "Temp"]} testid="leavers-card">
+      {leavers.map((r) => (
+        <Link key={r.id} to={chatLink(r) || "#"} className={`grid ${LV_COLS} gap-x-2 items-center px-4 py-2.5 border-t border-[#eef0ea] active:bg-[#f4f6f1] transition-colors`} data-testid={`leaver-row-${r.id}`}>
+          <span className="min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{r.horse.name}</b>
+            <small className="block text-[12px] text-[#8a948c] truncate">{meta({ ...r, at: r.reported_at })}</small></span>
+          <span className="text-right text-[15px] font-semibold text-[#18261e] tnum whitespace-nowrap" data-testid={`leaver-left-${r.id}`}>{scoops(r.amount_left)}</span>
+          <span className={`text-right text-[15px] font-bold tnum ${r.high ? "text-[#B42318]" : "text-[#18261e]"}`} data-testid={`leaver-temp-${r.id}`}>{r.temperature_c != null ? `${r.temperature_c}°` : "—"}</span>
+        </Link>
+      ))}
+    </DropCard>
+    <DropCard title="Left their oats behind" color="#7a5a2b" n={c.oats_left.length} testid="oats-card">
+      {c.oats_left.map((r) => <CardRow key={r.id} r={r} sub={meta(r)} testid={`oats-row-${r.id}`} />)}
+    </DropCard>
+    <DropCard title="Weights" color="#2b3d57" n={c.weights.length} head={["Horse", "Weight"]} cols="grid-cols-[1fr_auto]" testid="weights-card">
+      {c.weights.map((r) => <CardRow key={r.id} r={r} testid={`weight-row-${r.id}`}
+        sub={r.racing ? <span className="text-[#2b3d57] font-semibold" data-testid={`weight-racing-${r.id}`}>Racing weight{r.racecourse ? ` · ${r.racecourse}` : ""}</span> : meta(r)}
+        right={r.requested ? <span className="text-[13px] font-semibold text-[#B45309]" data-testid={`weight-requested-${r.id}`}>Requested</span> : <Val testid={`weight-${r.id}`}>{Number(r.value)} kg</Val>} />)}
+    </DropCard>
+    <DropCard title="Bandages / Poultices" color="#3f5b4b" n={c.bandages.length} testid="bandages-card">
+      {c.bandages.map((r) => <CardRow key={r.id} r={r} testid={`bandage-row-${r.id}`} line={[r.type, r.location, r.when, r.frequency].filter(Boolean).join(" · ")}
+        sub={[r.status, r.last ? `${dm(r.start)} – ${dm(r.last)}` : dm(r.start), r.note].filter(Boolean).join(" · ")} />)}
+    </DropCard>
+    <DropCard title="Trot-ups" color="#4a3f6b" n={c.trot_ups.length} testid="trotups-card">
+      {c.trot_ups.map((r) => <CardRow key={r.id} r={r} testid={`trotup-row-${r.id}`} sub={meta(r)}
+        line={r.mode === "Result" ? `Result: ${r.result}` : `To trot up${r.when && r.when !== "Not specified" ? ` · ${r.when === "Specific time" ? r.time || "" : r.when.toLowerCase()}` : ""}`} />)}
+    </DropCard>
+  </>;
+}
+
+// Horse Services: Farrier and Clipping each as a card; ticked off in the farrier's / clipper's own Dailies
+function JobCard({ title, color, rows, d, onOpen, testid }) {
+  return (
+    <DropCard title={title} color={color} n={rows.length} testid={testid}>
+      {rows.map((r) => {
+        const done = r.portal_done;
+        const st = done ? "reported_completed" : d?.past ? r.state_on_day : r.state;
+        return (
+          <button key={r.row_id} type="button" onClick={() => onOpen(r.op_id)} className="w-full flex items-center gap-3 px-4 py-2.5 border-t border-[#eef0ea] text-left active:bg-[#f4f6f1]" data-testid={`${testid}-row-${r.row_id}`}>
+            <span className="flex-1 min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{r.horses.filter(Boolean).join(", ") || "—"}</b>
+              <span className="block text-[14px] text-[#374151]">{r.title}</span>
+              <small className={`block text-[12.5px] font-semibold ${done ? "text-[#15803D]" : "text-[#8a948c]"}`} data-testid={`${testid}-status-${r.row_id}`}>
+                {done ? `Done by ${done.word}${done.by ? ` · ${done.by}` : ""} ${fmtTime(done.at)}` : STATE_LABEL[st] || st}</small></span>
+            <ChevronRight className="h-4 w-4 text-[#C4C8CD] shrink-0" />
+          </button>
+        );
+      })}
+    </DropCard>
+  );
+}
+
+const Went = ({ on }) => <span className={`text-[12px] font-bold ${on ? "text-[#15803D]" : on === false ? "text-[#B42318]" : "text-[#8a948c]"}`}>{on ? "Went" : on === false ? "Didn't go" : "Going"}</span>;
+
+// Racing / Transport: one card per racecourse from Going Racing, updated as the driver ticks on the day
+function TripCard({ t }) {
+  return (
+    <DropCard title={t.racecourse} color="#2b3d57" n={t.horses.length} testid={`daily-trip-${t.racecourse}`}>
+      <p className="px-4 py-2 text-[13px] text-[#56625a] bg-[#f3efe4]" data-testid={`daily-trip-info-${t.racecourse}`}>{t.miles_return != null ? `${t.miles_return} miles there & back` : "Distance not set yet"} · Driver: {t.driver || "not recorded yet"}</p>
+      {t.horses.map((h) => (
+        <div key={h.id} className="flex items-center gap-3 px-4 py-2.5 border-t border-[#eef0ea]" data-testid={`daily-trip-horse-${h.id}`}>
+          <span className="flex-1 min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{h.name}</b>
+            <span className="flex items-center gap-2 mt-0.5"><Went on={h.went} /><HriResult r={h.hri} testid={`daily-trip-hri-${h.id}`} /></span></span>
+          {h.weight_kg != null && <span className="text-right leading-tight"><Val testid={`daily-trip-weight-${h.id}`}>{h.weight_kg} kg</Val><small className="block text-[11.5px] text-[#8a948c]">Racing weight</small></span>}
+        </div>
+      ))}
+      <p className="px-4 pt-3 pb-1 text-[12px] font-bold uppercase tracking-[0.05em] text-[#6b746d] border-t border-[#e7e8e1]">Staff going</p>
+      {!t.staff.length && <p className="px-4 pb-3 text-[14px] text-[#8a948c]">No staff named in the chat</p>}
+      {t.staff.map((s) => (
+        <div key={s.id} className="flex items-center gap-3 px-4 py-2 border-t border-[#eef0ea]" data-testid={`daily-trip-staff-${s.id}`}>
+          <span className="flex-1 text-[15.5px] font-semibold text-[#18261e]">{s.name}</span><Went on={s.went} />
+        </div>
+      ))}
+      {t.notes.length > 0 && <p className="px-4 py-2.5 border-t border-[#e7e8e1] text-[13.5px] text-[#56625a]">{t.notes.join(" · ")}</p>}
+    </DropCard>
+  );
+}
+
+const SECTIONS = [
+  ["Needs checking", (s, r) => r.abnormal || r.needs_review || s === "unconfirmed"], ["Done", (s) => s === "reported_completed" || s === "verified_completed"],
+  ["Planned", (s) => ["planned", "rescheduled", "instructed", "mixed"].includes(s)], ["Noted", (s) => s === "observed"],
+  ["Cancelled or not done", (s) => s === "cancelled" || s === "confirmed_not_done"], ["Not reported yet", (s) => s === "not_yet_reported"],
+];
+
+function when(r, date) {
+  if (r.precision === "time" && r.at) return `${r.date === date ? "" : shortDate(r.date) + ", "}${fmtTime(r.at)}`;
+  return r.date && r.date !== date ? shortDate(r.date) : r.date === date || r.precision === "reported" ? "Time not stated" : "Date not stated";
+}
+
+function OpRows({ rows, d, date, onOpen }) {
+  const st = (r) => (r.portal_done ? "reported_completed" : d?.past ? r.state_on_day : r.state);  // ticked off by the vet in their portal counts as done
+  const used = new Set();
+  return SECTIONS.map(([name, test]) => {
+    const list = rows.filter((r) => !used.has(r.row_id || r.op_id) && test(st(r), r));
+    list.forEach((r) => used.add(r.row_id || r.op_id));
+    if (!list.length) return null;
+    return (<div key={name} data-testid={`category-section-${name.split(" ")[0].toLowerCase()}`}>
+      <Sec>{name}</Sec>
+      {list.map((r) => (
+        <Item key={r.row_id || r.op_id} testid={`op-row-${r.row_id || r.op_id}`} onClick={() => onOpen(r.op_id)} title={r.horses.filter(Boolean).join(", ") + (r.partial ? " (+ others)" : "") || "—"}
+          line={r.title} muted={["planned", "rescheduled", "instructed"].includes(st(r))} strike={st(r) === "cancelled"}
+          warn={r.course_note || (r.abnormal ? "Above the yard's temperature threshold" : r.needs_review ? "Messages disagree — check" : st(r) === "unconfirmed" ? STATE_LABEL.unconfirmed : null)}
+          meta={`${when(r, date)}${d.past && r.state !== r.state_on_day ? ` · later: ${STATE_LABEL[r.state] || r.state}` : ""}`}
+          tag={r.portal_done ? `done by ${r.portal_done.word}${r.portal_done.by ? ` · ${r.portal_done.by}` : ""}` : r.verification === "verified" ? "verified" : ["reported_completed"].includes(st(r)) ? "reported, not verified" : null} />
+      ))}
+    </div>);
+  });
+}
+
+export default function DailyCategory() {
+  const { group, sub } = useParams();
+  const [date, setDate] = useDay();
+  const [open, setOpen] = useState(null);
+  const meds = group === "treatments";
+  const { data: d, error, loading } = useFetch(meds ? null : `/dailies2?date=${date}`, [date]);
+  const label = (GROUPS.find(([k]) => k === group) || [])[1] || "Other";
+  const all = d?.groups?.[group] || [];
+  const svc = group === "services";
+  const farrier = svc ? all.filter((r) => r.category === "farriery") : [];
+  const clipping = svc ? all.filter((r) => r.category === "clipping") : [];
+  const rows = svc ? all.filter((r) => !["farriery", "clipping"].includes(r.category)) : all;
+  const trips = group === "racing_movements" ? d?.trips || [] : [];
+  const cards = group === "monitoring" && d?.cards;
+  const q = date === todayDublin() ? "" : `?date=${date}`;
+  return (
+    <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid={`daily-category-${group}${sub ? `-${sub}` : ""}`}>
+      <DailiesHeader title={label} date={date} setDate={setDate} back={sub ? `/dailies/c/${group}${q}` : `/dailies${q}`} backLabel={sub ? "Back" : "Dailies"} />
+      <div className={meds ? "" : "px-4"}>
+        <ErrorNote error={error} />
+        {meds ? <MedChecklist date={date} only={sub} /> : loading && !d ? <Spinner /> : d && <>
+          {cards && <MonitoringCards c={cards} leavers={d.leavers || []} />}
+          {svc && <JobCard title="Farrier" color="#5b4a3a" rows={farrier} d={d} onOpen={setOpen} testid="farrier-card" />}
+          {svc && <JobCard title="Clipping" color="#3d4a5c" rows={clipping} d={d} onOpen={setOpen} testid="clipping-card" />}
+          {trips.map((t) => <TripCard key={t.racecourse} t={t} />)}
+          <OpRows rows={rows} d={d} date={date} onOpen={setOpen} />
+          {rows.length > 0 && <p className="text-[12px] text-[#8a948c] mt-5 text-center">Tap any item for the messages, charges and history</p>}
+          {!rows.length && !cards && !svc && !trips.length && <p className="text-[15px] text-[#56625a] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>}
+        </>}
+      </div>
+      <OpSheet id={open} onClose={() => setOpen(null)} />
+    </div>
+  );
+}

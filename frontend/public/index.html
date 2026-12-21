@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <style>html,body{margin:0}html{background:#f8f7f2}</style>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <meta name="theme-color" content="#1f3a2e" />
+        <meta name="description" content="YardApp — Henry de Bromhead Racing operations" />
+        <link rel="manifest" href="%PUBLIC_URL%/manifest.json" />
+        <link rel="apple-touch-icon" sizes="180x180" href="%PUBLIC_URL%/apple-touch-icon.png" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-title" content="HdeB Racing" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1320x2868.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1206x2622.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1290x2796.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1179x2556.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1284x2778.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1170x2532.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1125x2436.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1242x2688.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2)" href="/splash/828x1792.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2)" href="/splash/750x1334.png" />
+        <link rel="apple-touch-startup-image" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3)" href="/splash/1242x2208.png" />
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+        <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+        <!--
+        manifest.json provides metadata used when your web app is installed on a
+        user's mobile device or desktop. See https://developers.google.com/web/fundamentals/web-app-manifest/
+        -->
+        <!--
+        Notice the use of %PUBLIC_URL% in the tags above.
+        It will be replaced with the URL of the `public` folder during the build.
+        Only files inside the `public` folder can be referenced from the HTML.
+
+        Unlike "/favicon.ico" or "favicon.ico", "%PUBLIC_URL%/favicon.ico" will
+        work correctly both with client-side routing and a non-root public URL.
+        Learn how to configure a non-root public URL by running `npm run build`.
+        -->
+        <title>HdeB Racing</title>
+        <script>window.addEventListener("error",function(e){if(e.error instanceof DOMException&&e.error.name==="DataCloneError"&&e.message&&e.message.includes("PerformanceServerTiming")){e.stopImmediatePropagation();e.preventDefault()}},true);</script>
+        <script async src="https://assets.emergent.sh/scripts/emergent-main.js"></script>
+    </head>
+    <body>
+        <div id="ya-top-edge" aria-hidden="true" style="position:fixed;top:0;left:0;right:0;height:calc(env(safe-area-inset-top) + 12px);background-color:var(--ya-status,#fff);z-index:45;pointer-events:none"></div>
+        <noscript>You need to enable JavaScript to run this app.</noscript>
+        <div id="root" style="padding-top:calc(env(safe-area-inset-top) + 12px)"><div id="ya-boot" style="font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,sans-serif;background:#fff;min-height:100vh;max-width:560px;margin:0 auto;line-height:1.5"></div><script>
+(function(){var b=document.getElementById("ya-boot"),p=location.pathname,ok=false;
+try{var who=JSON.parse(localStorage.getItem("ya_me")||"null"),ck=/(?:^|; )__client_uat[^=]*=([^;]*)/.exec(document.cookie);
+ok=!!(who&&who.user_id&&(localStorage.getItem("ya_auto")==="1"||(ck&&ck[1]&&ck[1]!=="0")));/* only a recognised, still signed-in user ever sees saved content */
+if(ok){var L=JSON.parse(localStorage.getItem("ya_last")||"null");if(p==="/"&&!location.search&&L&&L.u===who.user_id&&L.p&&L.p!=="/"&&Date.now()-L.at<864e5){history.replaceState(null,"",L.p);p=location.pathname;}
+var s=JSON.parse(localStorage.getItem("ya_snap:"+p)||"null");
+if(s&&p.indexOf("/dailies")===0&&((s.q||"")!==location.search||s.d!==new Date().toLocaleDateString("en-CA",{timeZone:"Europe/Dublin"})))s=null;/* a Dailies screen from another date (or yesterday's 'today') is never shown */
+if(s&&s.h&&s.u===who.user_id){if(s.c)document.documentElement.style.setProperty("--ya-status",s.c);if(s.b)document.body.style.background=s.b;
+var o=document.createElement("div");o.id="ya-snap";o.setAttribute("aria-hidden","true");o.setAttribute("data-path",p);o.setAttribute("data-y",String(s.y||0));
+o.style.cssText="position:fixed;inset:0;z-index:60;overflow:hidden;background:"+(s.b||"#f8f7f2")+";padding-top:calc(env(safe-area-inset-top) + 12px)";o.innerHTML=s.h;document.body.appendChild(o);
+for(var k=0;k<o.children.length;k++){if(s.y&&getComputedStyle(o.children[k]).position!=="fixed")o.children[k].style.marginTop="-"+s.y+"px";}
+var ts=o.querySelectorAll("[data-snap-top]");for(var i=0;i<ts.length;i++){ts[i].scrollTop=+ts[i].getAttribute("data-snap-top");}
+setTimeout(function(){var x=document.getElementById("ya-snap");if(x&&x.parentNode)x.parentNode.removeChild(x);},8000);}}}catch(_){}
+if(p==="/"||p.indexOf("/chat/")===0||p.indexOf("/horses")===0){document.documentElement.style.setProperty("--ya-status","#1f3a2e");}
+if(p.indexOf("/chat/")===0){b.style.background="#f5f4ef";return;}if(p!=="/"){b.style.background="#f8f7f2";return;}b.style.background="#f8f7f2";
+var e=function(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});};
+var t=function(iso){if(!iso)return"";var d=new Date(iso),o={timeZone:"Europe/Dublin"};var a=d.toLocaleDateString("en-IE",o),n=new Date();if(a===n.toLocaleDateString("en-IE",o))return d.toLocaleTimeString("en-IE",{timeZone:"Europe/Dublin",hour:"2-digit",minute:"2-digit"});if(a===new Date(n-864e5).toLocaleDateString("en-IE",o))return"Yesterday";return d.toLocaleDateString("en-IE",{timeZone:"Europe/Dublin",day:"2-digit",month:"2-digit"});};
+var sv=function(d){return'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';};
+var me={};try{me=JSON.parse(localStorage.getItem("ya_me")||"{}")||{};}catch(_){}
+var tabs=[["Chats",'<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>']];if(me.features&&me.features.tasks)tabs.push(["Tasks",'<path d="M3 17l2 2 4-4M3 7l2 2 4-4M13 6h8M13 12h8M13 18h8"/>']);
+tabs.push(["Dailies",'<path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4M2 10h4M2 14h4M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/>'],["Horse Dailies<span style=\"display:block;font-size:9px;font-weight:500\">(Demo)</span>",'<rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M12 11h4M12 16h4M8 11h.01M8 16h.01"/>',"font-size:10.5px;line-height:11px;white-space:nowrap;text-align:center"],["Horses",'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'],["You",'<path d="M18 20a6 6 0 0 0-12 0"/><circle cx="12" cy="10" r="4"/><circle cx="12" cy="12" r="10"/>']);
+var un=0;try{(JSON.parse(localStorage.getItem("ya_cache:/channels")||"null")||{data:[]}).data.forEach(function(x){if(!x.archived)un+=x.unread||0;});}catch(_){}
+var nav='<div style="position:fixed;bottom:12px;left:0;right:0;z-index:40;display:flex;justify-content:center;padding:0 12px"><div style="width:100%;max-width:480px;border-radius:999px;background:rgba(255,255,255,.8);-webkit-backdrop-filter:blur(40px) saturate(1.5);backdrop-filter:blur(40px) saturate(1.5);border:1px solid rgba(0,0,0,.06);box-shadow:0 6px 24px rgba(0,0,0,.12);padding:6px 6px;display:flex;justify-content:space-between">'+tabs.map(function(x,i){return'<span style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0;border-radius:999px;'+(i?"color:#111111":"background:rgba(0,0,0,.07);color:#1f8a44")+'"><span style="position:relative;display:flex">'+sv(x[1])+(!i&&un>0?'<span style="position:absolute;top:-6px;left:15px;height:18px;min-width:18px;padding:0 4px;box-sizing:border-box;border-radius:999px;background:#e5484d;color:#fff;font-size:11px;font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px #fff">'+(un>99?"99+":un)+'</span>':'')+'</span>'+'<span style="font-size:12px;font-weight:500;line-height:1.3;'+(x[2]||"")+'">'+x[0]+'</span></span>';}).join("")+'</div></div>';
+var h='<div style="background:#1f3a2e;color:#fff;padding:12px 16px 16px"><div style="display:flex;align-items:center;gap:10px"><span style="height:40px;width:40px;border-radius:10px;background:#fff;display:flex;align-items:center;justify-content:center"><img src="/img/hdeb-logo.png" alt="" style="height:28px"></span><span style="line-height:1.25"><b style="display:block;font-size:18px;letter-spacing:-0.3px">YardApp</b><span style="display:block;font-size:11.5px;color:rgba(255,255,255,.75)">Henry de Bromhead Racing</span></span></div>'
++'<div style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:12px"><strong style="font-size:32px;line-height:1;font-weight:800;letter-spacing:-0.025em">Chats</strong><span style="height:48px;width:'+(innerWidth<=360?112:140)+'px;border-radius:12px;background:#e4eae0;color:#1f3a2e;font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center">+ New chat</span></div>'
++'<div style="margin-top:14px;display:flex;gap:10px"><div style="flex:1;height:48px;border-radius:12px;background:#fff;padding-left:40px;display:flex;align-items:center;font-size:16px;color:#6f7a72">Search chats</div><span style="height:48px;width:'+(innerWidth<=360?112:140)+'px;border-radius:12px;border:1px solid rgba(255,255,255,.8);font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:center">Ask YardApp</span></div></div>'
++'<div style="display:flex;gap:4px;padding:12px 12px 8px;border-bottom:1px solid #e7e8e1">'+["All","Unread","Favorites","Groups"].map(function(l,i){return'<span style="height:40px;padding:0 12px;border-radius:10px;font-size:14.5px;font-weight:600;display:flex;align-items:center;'+(i?"color:#56625a":"background:#e4eae0;color:#1f3a2e")+'">'+l+'</span>';}).join("")+'</div>'
++'<div style="display:flex;align-items:center;gap:24px;padding:16px 28px;border-bottom:1px solid #eeeff1;font-size:17px;font-weight:600;color:#6b7280"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#4b5563" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/></svg>Archived</div>';
+try{var c=ok&&JSON.parse(localStorage.getItem("ya_cache:/channels")||"null");(c&&c.data||[]).filter(function(x){return!x.archived;}).forEach(function(x){var m=x.last_message,pre=m?((m.author&&x.type==="group"&&x.name==="Work"?m.author.split(" ")[0]+": ":"")+m.text):"<i>No messages yet</i>";
+h+='<div style="display:flex;align-items:center;gap:12px;padding-left:16px;padding-right:0">'+(x.photo?'<img src="'+e(x.photo)+'" alt="" style="height:52px;width:52px;border-radius:50%;object-fit:cover;flex-shrink:0">':'<span style="height:52px;width:52px;border-radius:50%;background:#f1f3f4;flex-shrink:0"></span>')
++'<div style="flex:1;min-width:0;padding:12px 16px 12px 0;border-bottom:1px solid #eeeff1"><div style="display:flex;justify-content:space-between;gap:8px"><b style="font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+e(x.name)+'</b><span style="font-size:13px;'+(x.unread>0?"color:#e5484d;font-weight:600":"color:#6b7280")+'">'+e(t(m&&m.created_at))+'</span></div><div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-top:2px"><p style="margin:0;font-size:15px;color:#4b5563;line-height:1.375;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">'+(m?e(pre):pre)+'</p>'+(x.unread>0?'<span style="margin-top:2px;height:22px;min-width:22px;padding:0 6px;box-sizing:border-box;border-radius:999px;background:#e5484d;color:#fff;font-size:12.5px;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0">'+(x.unread>99?"99+":x.unread)+'</span>':'')+'</div></div></div>';});}catch(_){}
+b.innerHTML=h+nav;})();
+</script></div>
+        <!--
+      This HTML file is a template.
+      If you open it directly in the browser, you will see an empty page.
+
+      You can add webfonts, meta tags, or analytics to this file.
+      The build step will place the bundled scripts into the <body> tag.
+
+      To begin the development, run `npm start` or `yarn start`.
+      To create a production bundle, use `npm run build` or `yarn build`.
+    -->
+        <script>
+            !(function (t, e) {
+                var o, n, p, r;
+                e.__SV ||
+                    ((window.posthog = e),
+                    (e._i = []),
+                    (e.init = function (i, s, a) {
+                        function g(t, e) {
+                            var o = e.split(".");
+                            2 == o.length && ((t = t[o[0]]), (e = o[1])),
+                                (t[e] = function () {
+                                    t.push(
+                                        [e].concat(
+                                            Array.prototype.slice.call(
+                                                arguments,
+                                                0,
+                                            ),
+                                        ),
+                                    );
+                                });
+                        }
+                        ((p = t.createElement("script")).type =
+                            "text/javascript"),
+                            (p.crossOrigin = "anonymous"),
+                            (p.async = !0),
+                            (p.src =
+                                s.api_host.replace(
+                                    ".i.posthog.com",
+                                    "-assets.i.posthog.com",
+                                ) + "/static/array.js"),
+                            (r =
+                                t.getElementsByTagName(
+                                    "script",
+                                )[0]).parentNode.insertBefore(p, r);
+                        var u = e;
+                        for (
+                            void 0 !== a ? (u = e[a] = []) : (a = "posthog"),
+                                u.people = u.people || [],
+                                u.toString = function (t) {
+                                    var e = "posthog";
+                                    return (
+                                        "posthog" !== a && (e += "." + a),
+                                        t || (e += " (stub)"),
+                                        e
+                                    );
+                                },
+                                u.people.toString = function () {
+                                    return u.toString(1) + ".people (stub)";
+                                },
+                                o =
+                                    "init me ws ys ps bs capture je Di ks register register_once register_for_session unregister unregister_for_session Ps getFeatureFlag getFeatureFlagPayload isFeatureEnabled reloadFeatureFlags updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures on onFeatureFlags onSurveysLoaded onSessionId getSurveys getActiveMatchingSurveys renderSurvey canRenderSurvey canRenderSurveyAsync identify setPersonProperties group resetGroups setPersonPropertiesForFlags resetPersonPropertiesForFlags setGroupPropertiesForFlags resetGroupPropertiesForFlags reset get_distinct_id getGroups get_session_id get_session_replay_url alias set_config startSessionRecording stopSessionRecording sessionRecordingStarted captureException loadToolbar get_property getSessionProperty Es $s createPersonProfile Is opt_in_capturing opt_out_capturing has_opted_in_capturing has_opted_out_capturing clear_opt_in_out_capturing Ss debug xs getPageViewId captureTraceFeedback captureTraceMetric".split(
+                                        " ",
+                                    ),
+                                n = 0;
+                            n < o.length;
+                            n++
+                        )
+                            g(u, o[n]);
+                        e._i.push([i, s, a]);
+                    }),
+                    (e.__SV = 1));
+            })(document, window.posthog || []);
+            posthog.init("phc_DbsPb39SRc8z3EiQ6Dhj6ikv4H4rTKcht9d4sZSesceP", {
+                api_host: "https://ap.emergent.sh",
+                person_profiles: "identified_only", // or 'always' to create profiles for anonymous users as well,
+                session_recording: {
+                    recordCrossOriginIframes: true,
+                    capturePerformance: false,
+                },
+            });
+        </script>
+    </body>
+</html>
