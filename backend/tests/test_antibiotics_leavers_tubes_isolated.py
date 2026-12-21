@@ -79,11 +79,11 @@ class TestAntibiotics:
     def test_two_horses_two_antibiotics(self, s, ctx):
         a, b = ctx["h"][0], ctx["h"][1]
         r = post(s["trainer"], ctx["cid"], "antibiotics", [{"horse_id": a["id"], "start_date": D(0), "last_date": D(2), "product": "Doxivet", "note": "TEST_note"},
-                                                           {"horse_id": b["id"], "start_date": D(0), "last_date": D(2), "product": "Demo 3"}])
+                                                           {"horse_id": b["id"], "start_date": D(0), "last_date": D(2), "product": "Baytril"}])  # 'Demo 3' was renamed Baytril on 2026-12-21 (user's request)
         assert r.status_code == 200, r.text
         m = r.json()
         es = m["structured"]["entries"]
-        assert [e["status"] for e in es] == ["saved", "saved"] and [e["values"].get("product") for e in es] == ["Doxivet", "Demo 3"]
+        assert [e["status"] for e in es] == ["saved", "saved"] and [e["values"].get("product") for e in es] == ["Doxivet", "Baytril"]
         ins = {i["horse_id"]: i for i in db.treatment_instructions.find({"source.message_id": m["id"]}, {"_id": 0})}
         assert ins[a["id"]]["course"]["type"] == "doxivet" and ins[b["id"]]["course"]["type"] == "demo3"
         assert ins[a["id"]]["course"]["status"] == "scheduled"
@@ -117,8 +117,7 @@ class TestTubes:
         r = confirm(s["staff_a"], ins, D(0), tubes=2)
         assert r.status_code == 200, r.text
         row = next(x for x in rows(day(s["trainer"], D(0)), "doxivet_starters") if x["instruction_id"] == ins)
-        assert row["state"] == "given" and row["adm"]["tubes"] == 2
-        assert next(x for x in rows(day(s["trainer"], D(1)), "doxivet_continuing") if x["instruction_id"] == ins)["tubes_default"] == 2
+        assert row["state"] == "given" and row["adm"]["tubes"] is None  # antibiotics have no tubes (agreed 2026-12-20)
 
     def test_default_one_tube(self, s, ctx):
         b = ctx["h"][1]
@@ -127,7 +126,7 @@ class TestTubes:
         assert row["tubes_default"] == 1
         assert confirm(s["staff_a"], ins, D(0)).status_code == 200
         row = next(x for x in rows(day(s["trainer"], D(0)), "demo3_starters") if x["instruction_id"] == ins)
-        assert row["adm"]["tubes"] == 1
+        assert row["adm"]["tubes"] is None  # antibiotics have no tubes (agreed 2026-12-20)
 
 
 class TestLeavers:
@@ -153,8 +152,8 @@ class TestLeavers:
             for row in g:
                 assert not set(row["horses"]) & {a["name"], b["name"], c["name"]}, row
         hp = s["trainer"].get(f"{ISO}/api/horses/{a['id']}").json()
-        assert any(o["text"] == "Leaver — left 1/2 scoop · 38.6°" for o in hp["observations"])
+        assert any(o["text"] == "Leaver · left 1/2 scoop · 38.6°" for o in hp["observations"])
         assert any(m_["type"] == "temperature" and m_["value"] == "38.6" for m_ in hp["measurements"])
         hp = s["trainer"].get(f"{ISO}/api/horses/{b['id']}").json()
-        assert any(o["text"] == "Leaver — left 1 scoop" for o in hp["observations"])
+        assert any(o["text"] == "Leaver · left 1 scoop" for o in hp["observations"])
         assert not any(m_["type"] == "temperature" and m_.get("source", {}).get("message_id") == mid for m_ in hp["measurements"])

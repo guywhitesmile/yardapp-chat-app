@@ -136,7 +136,7 @@ export default function Dailies() {
       <DailiesHeader title="Dailies" date={date} setDate={setDate} right={<Menu date={date} />} />
       <ErrorNote error={error} />
       {loading && !d ? <Spinner /> : d && <>
-        {d.accounts && can(me, "accounts.view") && <AccountsCard a={d.accounts} date={date} />}
+        {/* the older Accounts & billing summary card is retired (history stays under You → Accounts & billing); Accounts is You → Accounts */}
         {date === today && <Attention />}
         <div className="mt-2">
           {groups.map(([k, label, Icon]) => (

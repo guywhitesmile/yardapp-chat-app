@@ -45,7 +45,7 @@ async def repair() -> dict:
     from structured import complete_structured
     from notify import message_push
     fixed = {"structured": 0, "push": 0}
-    for m in await find_all("messages", {"structured_pending": {"$exists": True}, "created_at": {"$lt": ago(30)}}, limit=50):
+    for m in await find_all("messages", {"structured_pending": {"$exists": True}, "deleted": {"$ne": True}, "created_at": {"$lt": ago(30)}}, limit=50):
         snap = (await db.message_identity.find_one({"message_id": m["id"]}, {"_id": 0, "snapshot": 1}) or {}).get("snapshot")
         member = snap or await db.users.find_one({"user_id": m["author_id"]}, {"_id": 0})
         try:
@@ -75,7 +75,7 @@ async def checks() -> dict:
         return out
     boots = await db.system_events.count_documents({"type": "boot", "crashed": True, "at": {"$gt": ago(900)}})
     out["restarts"] = (boots < 3, f"{boots} crash restart(s) in the last 15 minutes")
-    st = await db.messages.count_documents({"structured_pending": {"$exists": True}, "created_at": {"$lt": ago(300)}})
+    st = await db.messages.count_documents({"structured_pending": {"$exists": True}, "deleted": {"$ne": True}, "created_at": {"$lt": ago(300)}})
     out["structured_records"] = (st == 0, f"{st} structured message(s) still waiting for their horse records after 5 minutes" if st else "All saved")
     late_push = await db.messages.count_documents({"push_pending": True, "created_at": {"$lt": ago(600), "$gt": ago(86400)}})
     overdue = await db.jobs.count_documents({"type": "push_send", "status": "queued", "run_at": {"$lt": ago(600)}})

@@ -35,11 +35,15 @@ def _key(name: str) -> str:
 
 
 async def _yard_horses() -> dict:
-    hs = await find_all("horses", {"status": {"$ne": "departed"}}, proj={"_id": 0, "id": 1, "name": 1}, limit=5000)
-    out = {}
+    """Name -> register horse for matching HRI names. A name shared by two register horses maps to None (never guessed)."""
+    hs = await find_all("horses", {"status": {"$ne": "departed"}}, proj={"_id": 0, "id": 1, "name": 1, "hri_name": 1}, limit=5000)
+    out, seen = {}, {}
     for h in hs:
-        out.setdefault(h["name"].casefold(), h)
-        out.setdefault(_key(h["name"]), h)
+        for k in {h["name"].casefold(), _key(h["name"])}:
+            if k in seen and seen[k] != h["id"]:
+                out[k] = None
+            elif k not in seen:
+                seen[k], out[k] = h["id"], h
     return out
 
 

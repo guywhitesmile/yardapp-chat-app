@@ -55,13 +55,22 @@ async def publish_to_yardapp(horses: list, images: dict, run_id: str) -> dict:
         if not x.get("hri_id") and not x.get("test_horse"):  # made-up test horses are never linked to real HRI horses
             by_name.setdefault(norm(x.get("name")), []).append(x)
     at, added, linked = now_iso(), 0, 0
+    from collections import Counter
+    names_in_run = Counter(h["key"].split("#")[0] for h in horses if not by_hri.get(h["hri_id"]))
+    review = []
     for h in horses:
         info = {"status": h["status"], "racing_status": h["racing_status"], "owner_name": h["owner"], "colours_verified": h["verified"],
                 "colours_description": h["description"], "image_hash": h["image_hash"], "in_register": True, "synced_at": at, "run_id": run_id}
         cur = by_hri.get(h["hri_id"])
-        if not cur and len(by_name.get(h["key"].split("#")[0], [])) == 1:
-            cur = by_name[h["key"].split("#")[0]][0]
-            linked += 1
+        base = h["key"].split("#")[0]
+        cands = by_name.get(base, [])
+        if not cur and cands:
+            if len(cands) == 1 and names_in_run[base] == 1:  # one register horse and one HRI horse with this name: safe to link by name
+                cur = cands.pop()
+                linked += 1
+            else:  # same name on two HRI ids or two register horses: never guessed, kept for review, register untouched
+                review.append({"hri_id": h["hri_id"], "name": h["name"], "register_ids": [c["id"] for c in cands], "reason": "ambiguous_name"})
+                continue
         if cur:
             await db.horses.update_one({"id": cur["id"]}, {"$set": {"hri_id": h["hri_id"], "name": h["name"], "hri": info, "status": "active", "updated_at": at}})
         else:
@@ -79,7 +88,11 @@ async def publish_to_yardapp(horses: list, images: dict, run_id: str) -> dict:
         await db.hri_horses.update_many({"version": old_version}, {"$set": {"superseded_at": now_iso()}})  # kept, never deleted
     if changes:
         await db.hri_changes.insert_many([dict(c, run_id=run_id, created_at=now_iso()) for c in changes])
+    for r in review:
+        await db.hri_identity_reviews.update_one({"hri_id": r["hri_id"], "status": "open"}, {"$set": {**r, "run_id": run_id, "seen_at": at},
+                                                 "$setOnInsert": {"created_at": at, "status": "open"}}, upsert=True)
     return {"total": len(horses), "active": sum(h["racing_status"] == ACTIVE for h in horses), "unmatched": sum(not h["verified"] for h in horses),
+            "identity_reviews": len(review),
             "changes": len(changes), "added_to_register": added, "linked_existing": linked, "marked_departed": len(gone)}
 
 

@@ -149,7 +149,11 @@ async def reconcile_flagged(actor_id: str, real: list, horse_id: str, service_co
 
 async def potential_charges(actor_id: str, horse_ids: list, service_code: str, description: str, service_date: str,
                             source: dict, ref_key: str, request_ids: dict | None = None) -> list[dict]:
-    """Charges flagged from chat before the work is confirmed done; never exported until approved."""
+    """Charges flagged from chat before the work is confirmed done; never exported until approved.
+    Retired 2026-12-21: Accounts-by-day (portals.accounts_day) is the single Accounts calculation, driven by confirmed activity only.
+    Existing candidates are kept untouched; no new ones are made unless config legacy_billing.enabled is switched back on."""
+    if not (await get_config("legacy_billing", {})).get("enabled"):
+        return []
     out = []
     for hid in horse_ids or [None]:
         owners = (await owners_on(hid, service_date) if hid else []) or [{"account_id": None, "share": "1"}]

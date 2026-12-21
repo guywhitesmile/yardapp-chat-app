@@ -18,7 +18,7 @@ const GROUPS = [
   ]],
   ["Accounts", [
     { to: "/accounts/day", label: "Accounts", icon: CalendarDays, perm: "accounts.daily" },
-    { to: "/accounts", label: "Accounts & billing", icon: Receipt, perm: "accounts.view" },
+    { to: "/accounts", label: "Accounts & billing (retired — history only)", icon: Receipt, perm: "accounts.manage" },
     { to: "/invoices", label: "Invoice inbox", icon: FileInput, perm: "accounts.view" },
   ]],
   ["Portals", [

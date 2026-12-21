@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from core import db, uid, now_iso, now_dt, log, require_perm, find_all, CURRENT_ENV
+from core import db, uid, now_iso, now_dt, log, require_perm, find_all, CURRENT_ENV, get_config, set_config
+from pydantic import BaseModel
 
 router = APIRouter(prefix="/api")
 LEASE_S = 240
@@ -74,6 +75,8 @@ async def blocked(job: dict) -> bool:
 
 
 async def claim(worker: str, scan: int = 25) -> dict | None:
+    if not (await get_config("ai_processing", {"enabled": True})).get("enabled", True):
+        return None  # AI reading switched off by an administrator: messages stay queued (nothing lost) and the app works as normal
     now = now_iso()
     cands = await find_all("processing_jobs", {"$or": [{"status": "queued", "run_at": {"$lte": now}}, {"status": "running", "lease_until": {"$lt": now}}]},
                            sort=[("msg_at", 1)], limit=scan, proj={"_id": 0, "id": 1, "msg_at": 1, "created_at": 1, "channel_id": 1, "status": 1, "token": 1, "attempts": 1,
@@ -226,7 +229,19 @@ async def processing_status(member: dict = Depends(require_perm("users.manage"))
     runs = await find_all("processing_recovery_runs", {}, sort=[("started_at", -1)], limit=10, proj={"_id": 0})
     fallback = await db.processing_jobs.count_documents({"identity": {"$regex": "^current_role_fallback"}})
     return {"counts": counts, "failed": failed, "recovery_runs": runs, "recovery_interval_s": RECOVERY_S,
-            "dependency_window_s": DEPENDENCY_WINDOW_S, "workers": WORKERS, "identity_fallback_jobs": fallback}
+            "dependency_window_s": DEPENDENCY_WINDOW_S, "workers": WORKERS, "identity_fallback_jobs": fallback,
+            "ai_enabled": (await get_config("ai_processing", {"enabled": True})).get("enabled", True)}
+
+
+class AiSwitchIn(BaseModel):
+    enabled: bool
+
+
+@router.post("/admin/processing/switch")
+async def ai_switch(body: AiSwitchIn, member: dict = Depends(require_perm("users.manage"))):
+    """Turns AI reading of normal messages on or off. Off: messages stay queued and are read when it is turned back on."""
+    await set_config("ai_processing", {"enabled": body.enabled, "by": member["user_id"], "by_name": member.get("name"), "at": now_iso()}, member["user_id"])
+    return {"ai_enabled": body.enabled}
 
 
 @router.post("/admin/processing/recover")

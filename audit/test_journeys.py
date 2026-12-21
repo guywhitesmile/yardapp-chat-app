@@ -89,8 +89,9 @@ class TestPeptizoleAntepsin:
         # an instruction alone is never a dose: Accounts-by-day has nothing until a tick
         assert not [x for x in accounts()[0]["treatments"]["horses"] if x["horse"]["id"] == h["id"]]
         # the legacy Accounts list does get a 'potential' MED charge per owner straight from the instruction
-        legacy = list(DB.charge_candidates.find({"source.message_id": mid, "service_code": "MED"}, {"_id": 0, "status": 1, "account_id": 1, "amount": 1}))
-        assert legacy and all(c["status"] == "potential" for c in legacy)
+        # rule changed 2026-12-21 (single Accounts system): the older Accounts list no longer gets a charge from an instruction
+        legacy = list(DB.charge_candidates.find({"source.message_id": mid}, {"_id": 0}))
+        assert legacy == []
         c1 = f"AUDIT_{uuid.uuid4()}"
         t = call("demo_staff_a", "POST", "/api/meds/confirm", json={"client_id": c1, "instruction_id": rows["peptizole"]["instruction_id"], "date": today(), "status": "given", "tubes": 2})
         assert t.status_code == 200, t.text
@@ -154,27 +155,27 @@ def test_portal_journey(kind, form, values, portal, user, section):
     assert r.status_code == 200, r.text
     rows = [x for x in call(user, "GET", f"/api/portal/{portal}?date={today()}").json()["rows"] if h["name"] in x["horses"]]
     assert len(rows) == 1
-    assert not [j for j in accounts()[0][section]["jobs"] if h["name"] in j["horses"]]  # nothing chargeable until ticked
+    secs = lambda: accounts()[0]
+    if section == "farrier":  # farrier work is not charged to owners (rule confirmed 2026-12-21): never in Accounts
+        assert "farrier" not in secs()
+    else:
+        assert not [j for j in secs()[section]["jobs"] if h["name"] in j["horses"]]  # nothing chargeable until ticked
     t = call(user, "POST", f"/api/portal/{portal}/done", json={"date": today(), "row_id": rows[0]["row_id"]})
     assert t.status_code == 200
-    job = [j for j in accounts()[0][section]["jobs"] if h["name"] in j["horses"]]
-    assert job and job[0]["amount"] is None  # 'price to be set'
+    if section != "farrier":
+        job = [j for j in secs()[section]["jobs"] if h["name"] in j["horses"]]
+        assert job and job[0]["amount"] is None and job[0]["chargeability"] == "rule_to_agree"
     d = call("demo_trainer", "GET", f"/api/dailies2?date={today()}").json()
     grp = "veterinary" if kind == "vet" else "services"
     assert [x for x in d["groups"][grp] if x["row_id"] == rows[0]["row_id"] and x.get("portal_done")]
     # unticking removes it from Accounts again
     call(user, "POST", f"/api/portal/{portal}/done", json={"date": today(), "row_id": rows[0]["row_id"], "done": False})
-    assert not [j for j in accounts()[0][section]["jobs"] if h["name"] in j["horses"]]
+    if section != "farrier":
+        assert not [j for j in secs()[section]["jobs"] if h["name"] in j["horses"]]
 
 
-@pytest.mark.xfail(strict=True, reason="KNOWN GAP: deleting the chat message withdraws its plan, but a portal tick already recorded stays in Accounts-by-day")
-def test_deleted_message_leaves_portal_charge():
-    h = horse("D", 6)
-    r = structured("demo_trainer", "farrier", [{"horse_id": h["id"], "values": {"activity": "Trim", "status": "Requested", "date": today()}}])
-    row = [x for x in call("audit_farrier", "GET", f"/api/portal/farrier?date={today()}").json()["rows"] if h["name"] in x["horses"]][0]
-    call("audit_farrier", "POST", "/api/portal/farrier/done", json={"date": today(), "row_id": row["row_id"]})
-    assert call("demo_trainer", "POST", f"/api/messages/{r.json()['id']}/delete", json={"scope": "everyone"}).status_code == 200
-    assert not [j for j in accounts()[0]["farrier"]["jobs"] if h["name"] in j["horses"]]
+# (the former strict-xfail test_deleted_message_leaves_portal_charge is superseded by
+#  test_audit_findings.py::test_deleted_message_keeps_the_confirmed_service_for_review: confirmed work is kept and marked for review)
 
 
 # ---------------------------------------------------------------- Horse Monitoring cards

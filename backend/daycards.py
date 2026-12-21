@@ -20,8 +20,15 @@ async def monitoring(day: str, ok, th: float) -> tuple[dict, set]:
     oats = [o for o in await find_all("observations", {"category": "feeding", "occurred_date": day, "text": {"$regex": "^Left their oats behind"}}, sort=[("occurred_at", 1)], limit=1000)
             if ok(o["horse_id"])]
     reqs = [r for r in await _entries("weights", {"values.date": day, "values.mode": "Request weights"}, ok)]
-    bands = [r for r in await _entries("bandages", {"values.start": {"$lte": day}}, ok)
-             if (r["values"].get("last") or r["values"]["start"]) >= day]
+    STOP = ("Removed", "Stopped")
+    all_b = await _entries("bandages", {"values.start": {"$lte": day}}, ok)
+    stops = {}  # a later Removed / Stopped entry for the same horse ends the earlier ones from its day on
+    for r in all_b:
+        if r["values"].get("status") in STOP:
+            stops.setdefault(r["horse_id"], []).append((r["values"]["start"], r["reported_at"]))
+    ended = lambda r: any(sd <= day and at >= r["reported_at"] for sd, at in stops.get(r["horse_id"], []))
+    bands = [r for r in all_b if (r["values"]["start"] == day if r["values"].get("status") in STOP
+                                  else (r["values"].get("last") or r["values"]["start"]) >= day and not ended(r))]
     trots = await _entries("trot_up", {"values.date": day}, ok)
     hs = await horses_by_id({x["horse_id"] for x in ms + oats})
     us = await users_by_id({m.get("recorder_id") for m in ms} | {o.get("created_by") for o in oats})

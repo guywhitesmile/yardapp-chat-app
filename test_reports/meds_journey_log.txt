@@ -1,6 +1,6 @@
 1. Henry posted a Peptizole card for Minella Machine, Minella Mist, Knockeen Lantern 2026-12-21 to 2026-12-28; 3 courses scheduled
 2. Dailies 2026-12-21: 3 Peptizole Starters (due); 2026-12-24: 3 Continuing; 2026-12-28: 3 Finishers (scheduled); 2026-12-29 and 2026-12-20: none
-3. Aoife ticked Minella Machine for 2026-12-21: record c961757a-7203-4a63-9c28-c6887805817f keeps horse, medication, instruction, scheduled day, time given, name, user id and chat message
+3. Aoife ticked Minella Machine for 2026-12-21: record d4b12139-bbff-4e2d-9053-998b0d3b4776 keeps horse, medication, instruction, scheduled day, time given, name, user id and chat message
 4. Minella Machine profile: course instructed by Henry, 2026-12-21 'Administration confirmed · Aoife Murphy', later days 'Scheduled'
 5. Siobhán (second staff member) sees Minella Machine given by Aoife Murphy
 6. Same tick sent twice -> one record; 6 ticks at the same moment by two people -> exactly one saved, 5 told 'Already recorded by …'

@@ -31,6 +31,7 @@ INDEXES = {
                         U("med_key", partialFilterExpression={"med_key": {"$type": "string"}}), U("client_id", partialFilterExpression={"client_id": {"$type": "string"}}),
                         I("instruction_id", "scheduled_date")],
     "treatment_instructions": [U("id"), I("horse_id")], "measurements": [I("horse_id", "occurred_at"), I("local_date")],
+    "vet_jobs": [U("date", "row_id")], "farrier_jobs": [U("date", "row_id")], "clipping_jobs": [U("date", "row_id")], "transport_trips": [U("id")],
     "charge_candidates": [U("idempotency_key"), I("status"), I("service_date"), I("horse_id")], "invoices": [U("file_hash"), I("supplier_norm", "invoice_number")],
     "invoice_lines": [I("invoice_id")], "service_requests": [I("horse_id", "status")], "audit": [I("at"), I("entity", "entity_id")],
     "mailbox_ingestions": [U("message_id")], "staff_assignments": [I("barn_id", "shift")],
@@ -68,12 +69,17 @@ async def ensure_validation():
 
 
 async def ensure_indexes():
+    failed = []
     for coll, models in INDEXES.items():
         for m in models:
             try:
                 await db[coll].create_indexes([m])
             except Exception as exc:
+                failed.append(f"{coll}: {exc}")
                 log.error("ensure_indexes(%s): %s", coll, exc)
+    if failed:  # reported to the administrator by the reliability monitor (a missing unique index means duplicates are not blocked)
+        from core import set_config
+        await set_config("index_failures", {"at": __import__("core").now_iso(), "failed": failed[:20]}, "system")
 
 
 app = FastAPI(title="YardApp API")
@@ -144,6 +150,9 @@ async def startup():
     with suppress(Exception):
         CURRENT_ENV.set("main")
         await hri_routes.startup()
+    # duplicate protections (unique indexes) exist before the app answers its first request
+    CURRENT_ENV.set("main")
+    await ensure_indexes()
     for env in (ENVS if env_switch_allowed() else ["main"]):
         app.state.bg.append(asyncio.create_task(per_env(env)))
     app.state.index_task = app.state.bg[0]

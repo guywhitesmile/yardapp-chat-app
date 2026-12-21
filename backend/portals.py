@@ -12,6 +12,8 @@ from core import db, now_iso, find_all, require_perm, get_config, set_config, ho
 router = APIRouter(prefix="/api")
 
 # every racecourse in Ireland; distances (one way, miles) are set once in Accounts
+# kept for display/evidence; only ESTABLISHED products are owner charges today (antibiotics / other medication: rule to agree)
+ESTABLISHED = {"peptizole", "antepsin"}
 IRISH_COURSES = ["Ballinrobe", "Bellewstown", "Clonmel", "Cork", "Curragh", "Down Royal", "Downpatrick", "Dundalk", "Fairyhouse", "Galway",
                  "Gowran Park", "Kilbeggan", "Killarney", "Laytown", "Leopardstown", "Limerick", "Listowel", "Naas", "Navan", "Punchestown",
                  "Roscommon", "Sligo", "Thurles", "Tipperary", "Tramore", "Wexford"]
@@ -95,8 +97,23 @@ async def job_rows(kind: str, day: str, member: dict) -> list[dict]:
     coll, group, cat, _ = JOBS[kind]
     d = await dailies2(day, {**member, "role": "vet"})  # the visiting vet / farrier sees every horse with their kind of work that day
     done = {j["row_id"]: j for j in await find_all(coll, {"date": day, "done": True})}
+    # a cancelled request is no longer on the list (unless it had already been ticked as done)
     return [{"row_id": r["row_id"], "op_id": r["op_id"], "title": r["title"], "horses": r["horses"], "horse_ids": r.get("horse_ids") or [],
-             "state": r["state"], "done": done.get(r["row_id"])} for r in d["groups"].get(group, []) if not cat or r.get("category") == cat]
+             "state": r["state"], "done": done.get(r["row_id"])} for r in d["groups"].get(group, [])
+            if (not cat or r.get("category") == cat) and (r["state"] != "cancelled" or r["row_id"] in done)]
+
+
+async def _mark_source(op_id: str, to: str, frm: str, member: dict, note: str):
+    """The portal tick is the completion of the same activity: its plan / service request (and so Dailies and the horse record) move with it."""
+    import ledger
+    op = await db.operations.find_one({"id": op_id}, {"_id": 0, "links": 1})
+    for l in (op or {}).get("links") or []:
+        if l["collection"] in ("plans", "service_requests"):
+            r = await db[l["collection"]].update_one({"id": l["id"], "status": frm, "withdrawn": {"$ne": True}},
+                                                     {"$set": {"status": to, "updated_at": now_iso()}, "$inc": {"version": 1},
+                                                      "$push": {"history": {"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "from": frm, "to": to, "note": note}}})
+            if r.modified_count:
+                await ledger.sync(member["user_id"], l["collection"], await db[l["collection"]].find_one({"id": l["id"]}, {"_id": 0}))
 
 
 async def _day_view(kind: str, date: str, member: dict):
@@ -131,21 +148,35 @@ async def _tick(kind: str, body: VetDoneIn, member: dict):
     day = _day(body.date)
     if day > today_local():
         raise HTTPException(422, "Work can only be ticked on or after its day")
-    if not body.done:  # untick: kept as a record, just no longer done
-        r = await db[coll].update_one({"date": day, "row_id": body.row_id}, {"$set": {"done": False, "undone_by": member["user_id"], "undone_at": now_iso()}})
-        if not r.matched_count:
+    if not body.done:  # untick: kept as a record, just no longer done; the horse record says so too
+        j = await db[coll].find_one_and_update({"date": day, "row_id": body.row_id, "done": True}, {"$set": {"done": False, "undone_by": member["user_id"], "undone_by_name": member.get("name"), "undone_at": now_iso()}})
+        if not j:
+            if await db[coll].find_one({"date": day, "row_id": body.row_id}, {"_id": 1}):
+                return {"ok": True, "repeat": True}
             raise HTTPException(404, "That job was not ticked")
+        await record_event(member["user_id"], f"{kind}.undone", j.get("horse_ids") or [], now_iso(), f"{word} work un-ticked (not done): {j['title']} — {member.get('name')}",
+                           ref={"collection": coll, "id": body.row_id}, status="observed")
+        await _mark_source(j["op_id"], "planned", "reported_completed", member, f"{word} tick removed")
         return {"ok": True}
     row = next((r for r in await job_rows(kind, day, member) if r["row_id"] == body.row_id), None)
     if not row:
         raise HTTPException(404, "That job is not on this day's list")
     if row["done"]:
         return {"ok": True, "repeat": True}
+    if row["state"] == "cancelled":
+        raise HTTPException(409, "This request was cancelled")
     doc = {"date": day, "row_id": body.row_id, "op_id": row["op_id"], "title": row["title"], "horses": row["horses"], "horse_ids": row["horse_ids"],
            "done": True, "done_by": member["user_id"], "done_by_name": member.get("name"), "done_at": now_iso()}
-    await db[coll].update_one({"date": day, "row_id": body.row_id}, {"$set": doc}, upsert=True)
+    from pymongo.errors import DuplicateKeyError
+    try:  # only one tick wins when two phones tick at the same moment (unique date + row)
+        r = await db[coll].update_one({"date": day, "row_id": body.row_id, "done": {"$ne": True}}, {"$set": doc}, upsert=True)
+    except DuplicateKeyError:
+        return {"ok": True, "repeat": True}
+    if not (r.modified_count or r.upserted_id):
+        return {"ok": True, "repeat": True}
     await record_event(member["user_id"], f"{kind}.done", row["horse_ids"], doc["done_at"], f"{word} work done: {row['title']} — {member.get('name')}",
                        ref={"collection": coll, "id": body.row_id})
+    await _mark_source(row["op_id"], "reported_completed", "planned", member, f"Ticked done in the {word} portal")
     return {"ok": True}
 
 
@@ -171,14 +202,19 @@ def _trip_id(day: str, course: str) -> str:
 
 async def trips(day: str) -> list[dict]:
     """Going Racing messages for the day, one trip per racecourse, with what the driver ticked."""
-    ents = await find_all("structured_entries", {"type": "going_racing", "withdrawn": {"$ne": True}, "values.race_date": day}, sort=[("reported_at", 1)], limit=500)
+    ents = await find_all("structured_entries", {"type": "going_racing", "values.race_date": day, "withdrawn": {"$in": [True, False, None]}}, sort=[("reported_at", 1)], limit=500)
     state = {t["id"]: t for t in await find_all("transport_trips", {"date": day})}
     miles = {c["name"]: c["miles"] for c in await courses()}
     out = {}
     for e in ents:
         c = e["values"]["racecourse"]
-        t = out.setdefault(c, {"id": _trip_id(day, c), "date": day, "racecourse": c, "miles_one_way": miles.get(c), "horses": {}, "staff": {}, "notes": []})
-        t["horses"].setdefault(e["horse_id"], {"id": e["horse_id"], "name": e["horse_name"]})
+        st = state.get(_trip_id(day, c), {})
+        ticked = (st.get("horses") or {}).get(e["horse_id"], {}).get("went") is not None
+        if e.get("withdrawn") and not ticked:
+            continue  # a withdrawn plan drops off; a journey the driver already confirmed stays (marked for review)
+        snap = st.get("miles_one_way")  # the distance at the time of travel, so later changes don't rewrite old days
+        t = out.setdefault(c, {"id": _trip_id(day, c), "date": day, "racecourse": c, "miles_one_way": snap if snap is not None else miles.get(c), "horses": {}, "staff": {}, "notes": []})
+        t["horses"].setdefault(e["horse_id"], {"id": e["horse_id"], "name": e["horse_name"], **({"source_withdrawn": True} if e.get("withdrawn") else {})})
         for s in e["values"].get("staff") or []:
             t["staff"].setdefault(s["id"], {"id": s["id"], "name": s["name"]})
         if e["values"].get("note"):
@@ -225,9 +261,8 @@ async def transport_tick(body: TickIn, member: dict = Depends(require_perm("port
     if body.went is not None:
         upd[f"{key}.went"] = body.went
     if body.weight_kg is not None:
-        upd[f"{key}.weight_kg"] = round(body.weight_kg, 1)
-        upd[f"{key}.went"] = True
-    await db.transport_trips.update_one({"id": t["id"]}, {"$set": upd}, upsert=True)
+        upd[f"{key}.weight_kg"] = round(body.weight_kg, 1)  # a weight alone is not taken as proof the horse travelled (Went is ticked separately)
+    await db.transport_trips.update_one({"id": t["id"]}, {"$set": upd, "$setOnInsert": {"miles_one_way": t["miles_one_way"]}}, upsert=True)
     if body.weight_kg is not None:  # the racing weight also goes in the horse's weights (one reading per trip, corrected in place; shown in Dailies only on the Racing Weights card)
         cid, kg = f"trip|{t['id']}|{body.id}", round(body.weight_kg, 1)
         if await db.measurements.find_one({"client_id": cid}):
@@ -251,21 +286,40 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
     prices = {**PRICES, **(await get_config("price_list", {}))}
     adms = await find_all("administrations", {"local_date": day, "status": "given", "medication": {"$in": list(meds.COURSES)}}, sort=[("administered_at", 1)], limit=2000)
     hs = await horses_by_id({a["horse_id"] for a in adms})
+    from accounts import owners_on
+    accts = {a["id"]: a.get("name") for a in await find_all("accounts", {}, proj={"_id": 0, "id": 1, "name": 1}, limit=5000)}
+
+    async def owners(hid):  # owners on the day of the activity (dated shares), never simply today's HRI owner
+        rows = await owners_on(hid, day) if hid else []
+        return [{"account_id": o.get("account_id"), "name": accts.get(o.get("account_id")), "share": o.get("share")} for o in rows]
     by_h = defaultdict(list)
     for a in adms:
         n = a.get("tubes") or 1
         p = prices.get(a["medication"])
-        by_h[a["horse_id"]].append({"label": (a.get("product") or meds.COURSES[a["medication"]]["label"]) + (f" · dose {a['dose']}" if a["medication"] == "other" and a.get("dose") else ""), "qty": n if a.get("tubes") else None, "unit_price": p,
-                                    "amount": round(p * n, 2) if p is not None else None, "by": a.get("confirmed_by_name"), "at": a.get("administered_at")})
-    treat = [{"horse": {"id": h, "name": hs.get(h, {}).get("name", "?")}, "items": it} for h, it in sorted(by_h.items(), key=lambda x: hs.get(x[0], {}).get("name", ""))]
-    jobs = {k: [{"title": j["title"], "horses": j["horses"], "by": j.get("done_by_name"), "at": j.get("done_at"), "amount": None}
-                for j in await find_all(JOBS[k][0], {"date": day, "done": True}, sort=[("done_at", 1)])] for k in JOBS}
-    # one chargeable per trip that left the yard: racecourse, mileage, driver, horses that went (weight, HRI result) and staff that went
-    trip_rows = [{"racecourse": t["racecourse"], "miles_return": t["miles_return"], "miles_set": t["miles_one_way"] is not None, "driver": t["driver"],
-                  "horses": [{"name": h["name"], "weight_kg": h.get("weight_kg"), "hri": h.get("hri")} for h in t["horses"] if h.get("went")],
-                  "staff": [s["name"] for s in t["staff"] if s.get("went")], "amount": None}
+        rule = "established" if a["medication"] in ESTABLISHED else "rule_to_agree"  # only agreed rules are owner charges
+        by_h[a["horse_id"]].append({"id": f"adm:{a['id']}", "label": (a.get("product") or meds.COURSES[a["medication"]]["label"]) + (f" · dose {a['dose']}" if a["medication"] == "other" and a.get("dose") else ""),
+                                    "qty": n if a.get("tubes") else None, "unit_price": p if rule == "established" else None,
+                                    "amount": round(p * n, 2) if p is not None and rule == "established" else None, "chargeability": rule,
+                                    "by": a.get("confirmed_by_name"), "at": a.get("administered_at"), "source": {"collection": "administrations", "id": a["id"], "instruction_id": a.get("instruction_id")}})
+    treat = [{"horse": {"id": h, "name": hs.get(h, {}).get("name", "?")}, "owners": await owners(h), "items": it} for h, it in sorted(by_h.items(), key=lambda x: hs.get(x[0], {}).get("name", ""))]
+    jobs = {}
+    for k in ("vet", "clipping"):  # farrier work is not charged to owners (agreed 2026-12-21): it stays in Dailies, the Farrier portal and horse records only
+        rows = []
+        for j in await find_all(JOBS[k][0], {"date": day, "done": True}, sort=[("done_at", 1)]):
+            op = await db.operations.find_one({"id": j.get("op_id")}, {"_id": 0, "withdrawn": 1, "state": 1})
+            rows.append({"id": f"{k}:{day}:{j['row_id']}", "title": j["title"], "horses": j["horses"], "horse_ids": j.get("horse_ids") or [],
+                         "owners": {h: await owners(h) for h in j.get("horse_ids") or []}, "by": j.get("done_by_name"), "at": j.get("done_at"),
+                         "amount": None, "chargeability": "rule_to_agree", "source": {"collection": JOBS[k][0], "row_id": j["row_id"], "op_id": j.get("op_id")},
+                         "review": "The chat message for this was deleted — check before charging" if not op or op.get("withdrawn") else None})
+        jobs[k] = rows
+    # one item per trip with at least one horse confirmed on the lorry: racecourse, mileage at the time, driver, horses and staff that went
+    trip_rows = [{"id": f"trip:{t['id']}", "racecourse": t["racecourse"], "miles_return": t["miles_return"], "miles_set": t["miles_one_way"] is not None, "driver": t["driver"],
+                  "horses": [{"name": h["name"], "weight_kg": h.get("weight_kg"), "hri": h.get("hri"), "owners": await owners(h["id"])} for h in t["horses"] if h.get("went")],
+                  "staff": [s["name"] for s in t["staff"] if s.get("went")], "amount": None, "chargeability": "rule_to_agree",
+                  "review": "Going Racing message was deleted after the driver confirmed — check" if any(h.get("source_withdrawn") and h.get("went") for h in t["horses"]) else None}
                  for t in await trips(day)]
-    trip_rows = [t for t in trip_rows if t["horses"] or t["staff"]]
+    staff_only = [t for t in trip_rows if not t["horses"] and t["staff"]]  # staff travelled but no horse confirmed: evidence only (rule to agree)
+    trip_rows = [t for t in trip_rows if t["horses"]]
 
     def tot(items):
         known = [i["amount"] for i in items if i["amount"] is not None]
@@ -273,9 +327,8 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
     sections = [
         {"key": "treatments", "label": "Treatments & Medication", "horses": treat, **tot([i for h in treat for i in h["items"]])},
         {"key": "veterinary", "label": "Veterinary", "jobs": jobs["vet"], **tot(jobs["vet"])},
-        {"key": "farrier", "label": "Farrier", "jobs": jobs["farrier"], **tot(jobs["farrier"])},
         {"key": "clipping", "label": "Clipping", "jobs": jobs["clipping"], **tot(jobs["clipping"])},
-        {"key": "racing_transport", "label": "Racing / Transport", "trips": trip_rows, **tot(trip_rows)},
+        {"key": "racing_transport", "label": "Racing / Transport", "trips": trip_rows, "staff_only": staff_only, **tot(trip_rows)},
     ]
     return {"date": day, "today": today_local(), "sections": sections, "total": round(sum(s["total"] for s in sections), 2),
             "prices": prices, "racecourses": await courses()}

@@ -324,7 +324,7 @@ def heic_to_jpeg(raw: bytes) -> bytes:
 async def process_message(member: dict, msg: dict, force: bool = False, job_id: str | None = None):
     # confidentiality first: nothing from a confidential group is read, matched, or sent to any AI provider
     ch = await db.channels.find_one({"id": msg["channel_id"]}, {"_id": 0})
-    if not ch or ch.get("confidential"):
+    if not ch or ch.get("confidential") or ch.get("restricted"):  # restricted groups (e.g. Knockeen Accidents) are confidential too
         return
     text = (msg.get("transcript") or msg.get("text") or "").strip()
     images = []
