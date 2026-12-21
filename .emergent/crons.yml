@@ -7,6 +7,14 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: wheniwork-staff
+    description: "Refreshes the active staff roster from When I Work every morning"
+    cron: "30 5 * * *"
+    timezone: "Europe/Dublin"
+    endpoint: "{{BASE_URL}}/api/cron/wheniwork-sync"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
   - name: hri-declarations
     description: "Fetches the trainer's declared runners from HRI at 11:00 Dublin time (declarations close 10:00 two days before racing)"
     cron: "0 11 * * *"

@@ -108,14 +108,27 @@ function Hri() {
   </Card></Section>);
 }
 
+function Wiw() {
+  const { data, reload } = useFetch("/admin/wheniwork");
+  const [busy, setBusy] = useState(false);
+  const sync = async () => { setBusy(true); try { const r = (await api.post("/admin/wheniwork/sync")).data; r.error ? toast.error(r.error) : toast.success(`${r.count} active staff synced`); reload(); } catch (e) { toast.error(errMsg(e)); } setBusy(false); };
+  if (!data) return <Spinner />;
+  return (<Section title="When I Work staff (read-only)"><Card className="text-sm space-y-2" data-testid="wiw-card">
+    <p>Active staff are pulled from When I Work every morning at 05:30 so they can be picked in Going Racing, even without a YardApp login. Staff with a YardApp login (same email or phone) are matched to it.</p>
+    <p data-testid="wiw-status">{data.last_success_at ? `Last sync ${fmtDT(data.last_success_at)} · ${data.count} active · ${data.linked} with a YardApp login` : "Not synced yet"}</p>
+    {data.error && <p className="text-[#B42318]" data-testid="wiw-error">Last attempt failed: {data.error}</p>}
+    <Btn onClick={sync} disabled={busy || !data.configured} data-testid="wiw-sync-now">{busy ? "Syncing…" : "Sync staff now"}</Btn>
+  </Card></Section>);
+}
+
 export default function Admin() {
   const [tab, setTab] = useState("users");
   const [confirm, setConfirm] = useState("");
   return (
     <div className="max-w-[900px] mx-auto pb-safe" data-testid="admin-page">
       <PageHeader title="Administration" subtitle="Technical admin rights do not include owner rates or confidential incidents." />
-      <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{["users", "hri", "health", "config", "audit", "demo"].map((k) => <Btn key={k} variant={tab === k ? "primary" : "ghost"} onClick={() => setTab(k)} data-testid={`admin-tab-${k}`}>{k}</Btn>)}</div>
-      {tab === "users" && <Users />}{tab === "hri" && <Hri />}{tab === "health" && <><Reliability /><Health /><Processing /></>}{tab === "config" && <Config />}{tab === "audit" && <Audit />}
+      <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{["users", "hri", "staff", "health", "config", "audit", "demo"].map((k) => <Btn key={k} variant={tab === k ? "primary" : "ghost"} onClick={() => setTab(k)} data-testid={`admin-tab-${k}`}>{k}</Btn>)}</div>
+      {tab === "users" && <Users />}{tab === "hri" && <Hri />}{tab === "staff" && <Wiw />}{tab === "health" && <><Reliability /><Health /><Processing /></>}{tab === "config" && <Config />}{tab === "audit" && <Audit />}
       {tab === "demo" && <Section title="Reset synthetic demo dataset"><Card className="space-y-2"><p className="text-sm">Deletes all operational demo records and recreates the fictional dataset. Your own account is kept.</p>
         <input className={inputCls} placeholder="Type RESET DEMO DATA" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="demo-reset-confirm" />
         <Btn variant="danger" disabled={confirm !== "RESET DEMO DATA"} onClick={async () => { try { await api.post("/admin/demo-reset", { confirm }); toast.success("Demo data reset"); } catch (e) { toast.error(errMsg(e)); } }} data-testid="demo-reset-btn">Reset</Btn></Card></Section>}

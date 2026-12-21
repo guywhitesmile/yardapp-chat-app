@@ -43,11 +43,19 @@ STAFF_Q = {"role": {"$nin": ["pending", "visiting_vet"]}, "active": {"$ne": Fals
 async def staff_named(ids: list) -> list[dict]:
     if len(set(ids)) > 40:
         raise HTTPException(422, "Too many staff")
-    us = await find_all("users", {"user_id": {"$in": list(set(ids))}, **STAFF_Q}, proj={"_id": 0, "user_id": 1, "name": 1})
-    if len(us) != len(set(ids)):
+    by = {s["user_id"]: s["name"] for s in await racing_staff_list()}
+    if any(i not in by for i in ids):
         raise HTTPException(422, "Choose staff from the list")
-    by = {u["user_id"]: u["name"] for u in us}
     return [{"id": i, "name": by[i]} for i in dict.fromkeys(ids)]
+
+
+async def racing_staff_list() -> list[dict]:
+    """YardApp users (incl. lorry drivers) plus When I Work staff who have no YardApp login."""
+    us = await find_all("users", STAFF_Q, proj={"_id": 0, "user_id": 1, "name": 1, "role": 1}, limit=5000)
+    linked = {u["user_id"] for u in us}
+    ds = await find_all("staff_directory", {"active": True}, proj={"_id": 0, "id": 1, "name": 1, "user_id": 1, "positions": 1}, limit=5000)
+    extra = [{"user_id": d["id"], "name": d["name"], "role": "wheniwork", "positions": d.get("positions") or []} for d in ds if d.get("user_id") not in linked]
+    return sorted(us + extra, key=lambda x: x["name"].casefold())
 
 
 @router.get("/portal/racecourses")
@@ -57,7 +65,7 @@ async def get_courses(member: dict = Depends(require_perm("chat.use"))):
 
 @router.get("/portal/staff")
 async def racing_staff(member: dict = Depends(require_perm("chat.use"))):
-    return await find_all("users", STAFF_Q, proj={"_id": 0, "user_id": 1, "name": 1, "role": 1}, sort=[("name", 1)])
+    return await racing_staff_list()
 
 
 class MilesIn(BaseModel):

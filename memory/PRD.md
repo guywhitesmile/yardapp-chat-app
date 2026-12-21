@@ -559,6 +559,11 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - Tested in iteration_38 (isolated DB). A critical guard prefix bug (/api/me also matched /api/meds) was fixed afterwards.
 - 2026-12-21 You page restyled to match the other tabs: fixed green header (logo, title, name/role, view-as), grouped white cards (Yard, Accounts, Portals, Administration), notifications, inbox, install and sign out. /you, /accounts/day and /portal/* now use the green status-bar theme.
 - 2026-12-21 HRI declarations feed Going Racing.
+- 2026-12-21 When I Work staff sync (wiw.py, read-only).
+  - Login is email + password (WIW_EMAIL/WIW_PASSWORD; the W-Key is optional and not needed), then /2/login for the workplace, then /2/users and /2/positions.
+  - Staff are stored in staff_directory (id wiw:<id>; active from is_active, not deleted, not terminated; soft-inactive when missing) and linked to YardApp users by email or last-9-digit phone.
+  - Runs daily at 05:30 (cron wheniwork-staff) and from Administration > staff > "Sync staff now".
+  - The Going Racing staff picker (/portal/staff) merges YardApp users with unlinked When I Work staff. First sync: 59 active, 1 linked.
   - hri_client.fetch_declarations is a read-only login followed by GET /HRIWS/api/NonRunners/FetchDeclaredHorsesForNonRunners (the Non-Runners/Reserves screen).
   - hri_declarations.py stores rows in hri_declarations (key date|course|horse, active flag; HRI withdrawals are soft, and are only applied when HRI's answer was fully read). Status is kept in config hri_declarations_status.
   - A cron hri-declarations runs at 11:00 Dublin, LIVE only. A manual "Check HRI now" calls POST /api/portal/declarations/refresh (racing.manage/admin).
