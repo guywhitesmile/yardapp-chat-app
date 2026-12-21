@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, X, Search, Pencil, CalendarDays } from "lucide-react";
+import { Plus, X, Search, Pencil, CalendarDays, FileText, Activity } from "lucide-react";
 import { format, parseISO, addDays } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
@@ -162,12 +162,11 @@ function TypeSearch({ s, set }) {
           onKeyDown={(e) => { if (e.key === "Enter" && list[0]) choose(list[0]); }}
           className="flex-1 bg-transparent text-[15px] focus:outline-none" data-testid="structured-type-search" />
       </div>
-      <div className={`mt-1 ${s.all || n ? "max-h-[42dvh] overflow-y-auto overscroll-contain" : ""}`} data-testid="structured-type-list">
-        {list.map((t) => (
-          <button key={t.key} onClick={() => choose(t)} className="block w-full text-left px-2 py-2 text-[15px] rounded-md active:bg-[#e4eae0] hover:bg-[#f5f6f6]"
-            data-testid={`structured-type-${t.key}`}>{t.label}</button>
-        ))}
-        {n && !list.length && <p className="px-2 py-2 text-[14px] text-[#667781]" data-testid="structured-type-none">No category matches</p>}
+      <div className={`mt-2 grid grid-cols-2 gap-2 ${s.all || n ? "max-h-[42dvh] overflow-y-auto overscroll-contain" : ""}`} data-testid="structured-type-list">
+        {list.map((t) => { const I = ["dates", "racing"].includes(t.fields) ? FileText : Activity; return (
+          <button key={t.key} onClick={() => choose(t)} className={`flex items-center gap-2.5 min-h-[52px] px-3 py-2 text-left rounded-[12px] border border-[#dfe3da] text-[15.5px] font-bold leading-[19px] text-[#18261e] active:scale-[0.98] transition-transform ${I === FileText ? "bg-[#eef2ec]" : "bg-white"}`}
+            data-testid={`structured-type-${t.key}`}><I className="h-4 w-4 shrink-0 text-[#3d4f45]" /><span className="min-w-0">{t.label}</span></button>); })}
+        {n && !list.length && <p className="col-span-2 px-2 py-2 text-[14px] text-[#667781]" data-testid="structured-type-none">No category matches</p>}
       </div>
       {!n && <button onClick={() => set({ ...s, all: !s.all })} className="px-2 py-1.5 text-[14px] font-medium" style={{ color: BLUE }} data-testid="structured-view-all">{s.all ? "Show fewer" : "View all categories"}</button>}
     </div>
