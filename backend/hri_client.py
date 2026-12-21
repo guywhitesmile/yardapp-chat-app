@@ -128,3 +128,36 @@ async def fetch_all(creds: dict) -> tuple[list, list]:
             return horses, owners
         finally:
             await browser.close()
+
+
+DECLARED_PATH = "/NonRunners/FetchDeclaredHorsesForNonRunners"  # every horse this trainer has declared for an upcoming race
+
+
+async def fetch_declarations(creds: dict) -> list:
+    """Read-only: the trainer's declared runners, exactly as the HRI Non-Runners/Reserves screen loads them."""
+    async with async_playwright() as p:
+        browser = await _launch(p)
+        try:
+            ctx = await browser.new_context()
+            page = await ctx.new_page()
+            api_headers: dict = {}
+            def capture(req):
+                if "/HRIWS/api/" in req.url and req.headers.get("authorization"):
+                    api_headers["Authorization"] = req.headers["authorization"]
+            page.on("request", capture)
+            await _login(page, creds)
+            resp = await ctx.request.get(API_BASE + DECLARED_PATH, params={"encTrainerClientID": "", "isCorrespondence": "false"}, headers=api_headers, timeout=60000)
+            if resp.status in (401, 403):
+                raise HRIError(f"HRI refused access to declarations (HTTP {resp.status})")
+            if not resp.ok:
+                raise HRIError(f"HRI declarations request failed (HTTP {resp.status})")
+            try:
+                body = await resp.json()
+            except Exception:
+                raise HRIError("HRI declarations response was not JSON (session may have expired)")
+            rows = body.get("Results") if isinstance(body, dict) else body
+            if not isinstance(rows, list):
+                raise HRIError("HRI declarations response was not a list")
+            return rows
+        finally:
+            await browser.close()

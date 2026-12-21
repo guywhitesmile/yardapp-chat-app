@@ -34,13 +34,16 @@ async def courses() -> list[dict]:
 
 
 async def course_names() -> set:
-    return {c["name"] for c in await courses()}
+    return {c["name"] for c in await courses()} | set(await db.hri_declarations.distinct("racecourse"))
+
+
+STAFF_Q = {"role": {"$nin": ["pending", "visiting_vet"]}, "active": {"$ne": False}}  # yard staff and lorry drivers
 
 
 async def staff_named(ids: list) -> list[dict]:
     if len(set(ids)) > 40:
         raise HTTPException(422, "Too many staff")
-    us = await find_all("users", {"user_id": {"$in": list(set(ids))}, "role": {"$nin": ["pending", *PORTAL_ROLES]}}, proj={"_id": 0, "user_id": 1, "name": 1})
+    us = await find_all("users", {"user_id": {"$in": list(set(ids))}, **STAFF_Q}, proj={"_id": 0, "user_id": 1, "name": 1})
     if len(us) != len(set(ids)):
         raise HTTPException(422, "Choose staff from the list")
     by = {u["user_id"]: u["name"] for u in us}
@@ -54,7 +57,7 @@ async def get_courses(member: dict = Depends(require_perm("chat.use"))):
 
 @router.get("/portal/staff")
 async def racing_staff(member: dict = Depends(require_perm("chat.use"))):
-    return await find_all("users", {"role": {"$nin": ["pending", *PORTAL_ROLES]}, "active": {"$ne": False}}, proj={"_id": 0, "user_id": 1, "name": 1}, sort=[("name", 1)])
+    return await find_all("users", STAFF_Q, proj={"_id": 0, "user_id": 1, "name": 1, "role": 1}, sort=[("name", 1)])
 
 
 class MilesIn(BaseModel):

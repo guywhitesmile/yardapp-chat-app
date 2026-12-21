@@ -4,7 +4,7 @@ import { format, parseISO, addDays } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { toast } from "sonner";
-import { useFetch } from "@/lib/api";
+import { useFetch, api, errMsg } from "@/lib/api";
 
 export const STYPES = [
   { key: "peptizole", label: "Peptizole", fields: "dates" },
@@ -253,32 +253,50 @@ function DateField({ label, value, onChange, min, strong, testid, btnRef }) {
 
 const insertAt = (list, e, at) => (at == null ? [...list, e] : [...list.slice(0, at), e, ...list.slice(at)]);
 
-// Going Racing: the day, the racecourse and the staff going (kept for every horse added to the list)
-function RacingTrip({ d, setD, dateRef }) {
-  const { data: courses } = useFetch("/portal/racecourses");
+// Going Racing: the day, a racecourse with HRI declarations that day, its declared horses, and the staff going
+const chip = (on) => `h-9 px-3 rounded-full text-[14px] font-semibold border transition-colors ${on ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white text-[#1f3a2e] border-[#cfd8cc] active:bg-[#eef1ea]"}`;
+function RacingTrip({ s, set, dateRef }) {
+  const d = s.draft;
+  const { data: decl, reload } = useFetch(d.rdate ? `/portal/declarations?date=${d.rdate}` : null, [d.rdate]);
   const { data: staff } = useFetch("/portal/staff");
-  useEffect(() => { if (!d.rdate) setD({ rdate: format(addDays(new Date(), 1), "yyyy-MM-dd") }); }, [d.rdate, setD]);
+  const [q, setQ] = useState("");
+  useEffect(() => { if (!d.rdate) set({ ...s, draft: { ...d, rdate: format(addDays(new Date(), 1), "yyyy-MM-dd") } }); });  // tomorrow's racing by default
+  const meeting = (decl?.meetings || []).find((m) => m.racecourse === d.course);
   const sel = d.staff || [];
-  const toggle = (u) => {
-    const on = sel.includes(u.user_id);
-    const ids = on ? sel.filter((x) => x !== u.user_id) : [...sel, u.user_id];
-    setD({ staff: ids, staffNames: (staff || []).filter((s) => ids.includes(s.user_id)).map((s) => s.name) });
+  const names = (ids) => (staff || []).filter((u) => ids.includes(u.user_id)).map((u) => u.name);
+  const trip = (draft) => ({ race_date: draft.rdate, racecourse: draft.course, staff_ids: draft.staff || [], staff_names: draft.staffNames || [] });
+  // a new day or racecourse starts the horse list again; staff changes apply to every horse on the trip
+  const setTrip = (p, keep) => { const draft = { ...d, ...p }; set({ ...s, draft, entries: keep ? s.entries.map((e) => ({ ...e, ...trip(draft) })) : [] }); };
+  const toggleHorse = (h) => {
+    const on = s.entries.some((e) => e.horse_id === h.horse_id);
+    set({ ...s, entries: on ? s.entries.filter((e) => e.horse_id !== h.horse_id) : [...s.entries, { horse_id: h.horse_id, horse_name: h.name, ...trip(d) }] });
   };
+  const toggleStaff = (u) => { const ids = sel.includes(u.user_id) ? sel.filter((x) => x !== u.user_id) : [...sel, u.user_id]; setTrip({ staff: ids, staffNames: names(ids) }, true); setQ(""); };
+  const pull = () => api.post("/portal/declarations/refresh").then(() => { toast.success("Checking HRI — this takes about a minute"); setTimeout(reload, 60000); }).catch((e) => toast.error(errMsg(e)));
+  const shown = (staff || []).filter((u) => sel.includes(u.user_id) || (q.trim() && u.name.toLowerCase().includes(q.trim().toLowerCase())));
   return (
-    <div className="mt-2 space-y-2" data-testid="racing-trip">
+    <div className="mt-1 space-y-2.5" data-testid="racing-trip">
       <div className="grid grid-cols-2 gap-2">
-        <DateField label="Race day" value={d.rdate} onChange={(v) => setD({ rdate: v })} testid="racing-date" btnRef={dateRef} />
+        <DateField label="Race day" value={d.rdate} onChange={(v) => setTrip({ rdate: v, course: "" })} testid="racing-date" btnRef={dateRef} />
         <div className="min-w-0"><span className="block text-[12px] text-[#667781]">Racecourse</span>
-          <select value={d.course || ""} onChange={(e) => setD({ course: e.target.value })} className={`${fieldCls} ${d.course ? "text-[#111b21]" : "text-[#8696a0]"}`} data-testid="racing-course">
-            <option value="">Choose…</option>
-            {(courses || []).map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+          <select value={d.course || ""} onChange={(e) => setTrip({ course: e.target.value })} disabled={!decl?.meetings?.length} className={`${fieldCls} ${d.course ? "text-[#111b21]" : "text-[#8696a0]"}`} data-testid="racing-course">
+            <option value="">{decl?.meetings?.length ? "Choose…" : "None declared"}</option>
+            {(decl?.meetings || []).map((m) => <option key={m.racecourse} value={m.racecourse}>{m.racecourse} ({m.horses.length})</option>)}
           </select></div>
       </div>
-      <div><span className="block text-[12px] text-[#667781] mb-1">Staff going {sel.length > 0 && <b className="text-[#1f3a2e]">· {sel.length}</b>}</span>
-        <div className="flex flex-wrap gap-1.5 max-h-[96px] overflow-y-auto" data-testid="racing-staff">
-          {(staff || []).map((u) => { const on = sel.includes(u.user_id); return (
-            <button key={u.user_id} type="button" onClick={() => toggle(u)} className={`h-8 px-3 rounded-full text-[13.5px] font-semibold border transition-colors ${on ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white text-[#1f3a2e] border-[#cfd8cc]"}`} data-testid={`racing-staff-${u.user_id}`}>{u.name}</button>); })}
-        </div></div>
+      {decl && !decl.meetings.length && <p className="text-[13px] text-[#8a948c]" data-testid="racing-no-declarations">No HRI declarations for this day{decl.last_success_at ? ` (checked ${format(parseISO(decl.last_success_at), "dd/MM HH:mm")})` : ""}. <button type="button" onClick={pull} className="font-semibold underline" style={{ color: BLUE }} data-testid="racing-refresh">Check HRI now</button></p>}
+      {meeting && <div><span className="block text-[12px] text-[#667781] mb-1">Declared at {meeting.racecourse} — tap who's running {s.entries.length > 0 && <b className="text-[#1f3a2e]">· {s.entries.length}</b>}</span>
+        <div className="flex flex-wrap gap-1.5" data-testid="racing-declared">
+          {meeting.horses.map((h) => { const on = s.entries.some((e) => e.horse_id === h.horse_id); return (
+            <button key={h.name} type="button" disabled={!h.horse_id} onClick={() => toggleHorse(h)} className={`${chip(on)} disabled:opacity-40`} title={h.horse_id ? "" : "Not in YardApp's horse list"}
+              data-testid={`racing-horse-${h.horse_id || h.name}`}>{h.name}{h.race ? <span className="opacity-70 font-normal"> · {h.race}{h.off_time ? ` ${h.off_time}` : ""}</span> : null}</button>); })}
+        </div></div>}
+      {meeting && <div><span className="block text-[12px] text-[#667781] mb-1">Staff going {sel.length > 0 && <b className="text-[#1f3a2e]">· {sel.length}</b>}</span>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Start typing a name (staff or driver)" className={fieldCls} data-testid="racing-staff-search" />
+        <div className="flex flex-wrap gap-1.5 mt-1.5 max-h-[110px] overflow-y-auto" data-testid="racing-staff">
+          {shown.map((u) => <button key={u.user_id} type="button" onClick={() => toggleStaff(u)} className={chip(sel.includes(u.user_id))} data-testid={`racing-staff-${u.user_id}`}>{u.name}{u.role === "driver" ? " (driver)" : ""}</button>)}
+          {q.trim() && !shown.some((u) => !sel.includes(u.user_id)) && <span className="text-[13px] text-[#8a948c]">No staff match “{q}”</span>}
+        </div></div>}
     </div>
   );
 }
@@ -379,14 +397,14 @@ export function StructuredPanel({ s, set, horses, maxH }) {
             <span className="text-[15px] font-semibold" data-testid="structured-type-title">{t.label}</span>
             <button onClick={changeType} className="text-[13px]" style={{ color: BLUE }} data-testid="structured-change-type">Change</button>
           </div>
-          <EntryList t={t} s={s} set={set} onEdit={edit} />
-          <HorsePicker horses={horses} draft={d} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} />
+          {t.fields !== "racing" && <EntryList t={t} s={s} set={set} onEdit={edit} />}
+          {t.fields !== "racing" && <HorsePicker horses={horses} draft={d} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} />}
           {t.fields === "form" && <FormFields t={t} v={d.v || {}} setV={(v) => setD({ v })} products={REG.products} compact={!!maxH} />}
           {t.fields === "dates" && t.key === "peptizole" && <PeptizolePlan d={d} setD={setD} dateRef={dateRef} />}
           {t.key === "antibiotics" && <div className="flex gap-2 mt-2" data-testid="antibiotic-options">
             {ANTIBIOTICS.map((a) => <button key={a} type="button" onClick={() => setD({ product: a })} className={seg(d.product === a)} data-testid={`antibiotic-${a.replace(/\W+/g, "-").toLowerCase()}`}>{a}</button>)}
           </div>}
-          {t.fields === "racing" && <RacingTrip d={d} setD={setD} dateRef={dateRef} />}
+          {t.fields === "racing" && <RacingTrip s={s} set={set} dateRef={dateRef} />}
           {t.fields === "leavers" && <>
             <span className="block text-[12px] text-[#667781] mt-2 mb-1">Amount left (scoops)</span>
             <div className="flex gap-2" data-testid="leavers-amount">
@@ -408,14 +426,14 @@ export function StructuredPanel({ s, set, horses, maxH }) {
               <span className="text-[15px] text-[#667781]">°C</span>
             </div>
           )}
-          <input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "oats" || t.key === "oats_left" || t.fields === "temperature" ? "Note (optional), e.g. left 2 scoops" : "Note (optional)"} autoCapitalize="sentences"
+          {t.fields !== "racing" && <><input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "oats" || t.key === "oats_left" || t.fields === "temperature" ? "Note (optional), e.g. left 2 scoops" : "Note (optional)"} autoCapitalize="sentences"
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className={`${fieldCls} mt-2`} data-testid="structured-note-input" />
           <div className="flex items-center justify-between gap-2">
             <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>
             {draftProblems(s).length > 0 && (
               <span className="mt-2 text-[12px] text-[#c0392b] truncate" data-testid="structured-missing-hint">Still needed: {draftProblems(s).join(", ")}</span>
             )}
-          </div>
+          </div></>}
         </div>
       )}
     </div>

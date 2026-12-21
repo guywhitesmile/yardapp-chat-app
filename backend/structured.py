@@ -249,8 +249,12 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
                 raise HTTPException(422, f"{h['name']}: choose the race date")
             if e.racecourse not in await portals.course_names():
                 raise HTTPException(422, f"{h['name']}: choose the racecourse from the list")
+            decl = await db.hri_declarations.find_one({"date": e.race_date, "racecourse": e.racecourse, "horse_id": h["id"], "active": True}, {"_id": 0, "race": 1, "off_time": 1, "race_name": 1})
+            if not decl:  # only horses HRI shows as declared for that day and course
+                raise HTTPException(422, f"{h['name']} is not declared at {e.racecourse} on that day in HRI")
             staff = await portals.staff_named(e.staff_ids or [])
-            vals = {"race_date": e.race_date, "racecourse": e.racecourse, "staff": staff, **({"note": e.note} if e.note else {})}
+            vals = {"race_date": e.race_date, "racecourse": e.racecourse, "staff": staff, **({"note": e.note} if e.note else {}),
+                    **({"race": decl.get("race"), "off_time": decl.get("off_time")} if decl.get("race") or decl.get("off_time") else {})}
             out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals, "note": e.note})
             continue
         if f == "temperature" and (e.temperature is None or not 30 <= e.temperature <= 45):
