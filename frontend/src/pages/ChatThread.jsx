@@ -115,7 +115,23 @@ function Ticks({ m }) {
 }
 
 const dmy = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
+const dayName = (d) => new Date(`${d}T12:00:00`).toLocaleDateString("en-IE", { weekday: "short", day: "numeric", month: "short" });
+// Going Racing: one meeting per message — racecourse and day on top, the horses, then the staff going
+function RacingCard({ s }) {
+  const v = s.entries[0]?.values || {};
+  return (
+    <div className="text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]" data-testid="msg-structured">
+      <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}</p>
+      <p className="mt-0.5 text-[15px] font-bold text-[#1f3a2e]" data-testid="msg-racing-meeting">{v.racecourse} · {v.race_date ? dayName(v.race_date) : ""}</p>
+      <div className="mt-1.5 border-t border-[#e3e5e8] pt-1.5 space-y-1">
+        {s.entries.map((e) => <div key={e.id} data-testid={`msg-structured-row-${e.horse_id}`}><p className="font-bold">{e.horse_name}</p>{e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>)}
+      </div>
+      {v.staff?.length > 0 && <p className="mt-2 pt-1.5 border-t border-[#e3e5e8] text-[14px] leading-[19px] text-[#56625a]" data-testid="msg-racing-staff"><b className="text-[#18261e]">Staff:</b> {v.staff.map((x) => x.name).join(", ")}</p>}
+    </div>
+  );
+}
 function StructuredTable({ s }) {
+  if (s.type === "going_racing") return <RacingCard s={s} />;
   const ft = typeDef(s.type);
   const generic = !ft && !["peptizole", "antepsin", "oats_left", "temperatures", "antibiotics", "leavers"].includes(s.type);
   const line = (e) => (ft ? formSummary(ft, e.values || {}) : Object.entries(e.values || {}).filter(([k]) => k !== "kind" && k !== "note").map(([, v]) => v).join(" · "));
@@ -540,7 +556,8 @@ export function ChatThreadInner() {
         preview: { type: st.type, label, entries: sEntries.map((e, i) => ({ id: `p${i}`, horse_id: e.horse_id, horse_name: e.horse_name,
           values: e.values ? { ...e.values, note: e.note } : { start_date: e.start_date, last_date: e.last_date, temperature_c: e.temperature == null ? undefined : Math.round(e.temperature * 10) / 10, note: e.note,
             ...(e.race_date ? { race_date: e.race_date, days: e.days } : {}), ...(e.antepsin_start ? { antepsin_start: e.antepsin_start, antepsin_last: e.antepsin_last } : {}),
-            ...(e.product ? { product: e.product } : {}), ...(e.amount_left ? { amount_left: e.amount_left } : {}) } })) } };
+            ...(e.product ? { product: e.product } : {}), ...(e.amount_left ? { amount_left: e.amount_left } : {}),
+            ...(e.racecourse ? { race_date: e.race_date, racecourse: e.racecourse, staff: (e.staff_ids || []).map((id, i) => ({ id, name: (e.staff_names || [])[i] })) } : {}) } })) } };
       setSt(emptyStructured()); setAtBottom(true);
       const r = await deliver(item, (e) => { outbox.remove(item.client_id); setSt(snap); toast.error(errMsg(e)); });  // refused (e.g. a horse not allowed): the form comes back as it was
       if (r) {

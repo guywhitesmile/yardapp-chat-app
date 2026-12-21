@@ -40,12 +40,16 @@ const PAGES = {
   You: () => import("@/pages/You"), Treatments: () => import("@/pages/Treatments"), Services: () => import("@/pages/Services"), Racing: () => import("@/pages/Racing"),
   Travel: () => import("@/pages/Travel"), Incidents: () => import("@/pages/Incidents"), Accounts: () => import("@/pages/Accounts"), Invoices: () => import("@/pages/Invoices"),
   Admin: () => import("@/pages/Admin"), Imports: () => import("@/pages/Imports"), Replay: () => import("@/pages/Replay"),
+  AccountsDay: () => import("@/pages/AccountsDay"), Portal: () => import("@/pages/Portal"),
 };
 const [Tasks, Dailies, HorseDailiesDemo, DailyCategory, AccountsDaily, ChargeDetail, AttentionPage, Horses, HorseDetail, You, Treatments, Services, Racing, Travel,
-  Incidents, Accounts, Invoices, Admin, Imports, Replay] = Object.values(PAGES).map((f) => lazy(f));
+  Incidents, Accounts, Invoices, Admin, Imports, Replay, AccountsDay, PortalApp] = Object.values(PAGES).map((f) => lazy(f));
+const VetPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.VetPortal })));
+const TransportPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.TransportPortal })));
 const preloadPages = () => Object.values(PAGES).forEach((f) => f().catch(() => {}));
 
 const MeCtx = createContext(null);
+const isPortal = () => { try { return !!JSON.parse(localStorage.getItem("ya_me") || "null")?.portal; } catch { return false; } };
 export const useMe = () => useContext(MeCtx);
 export const can = (me, perm) => !!me?.perms?.includes(perm);
 
@@ -129,13 +133,14 @@ function Signed() {
     setSnapOwner(me?.user_id);
     // keep the saved Chats list fresh on every page, so the next open already shows the latest messages
     const syncChats = () => {
+      if (isPortal()) return;  // vets and drivers have no chats or yard Dailies
       if (document.visibilityState === "visible") api.get("/channels").then((r) => writeCache("/channels", freshChannels(r.data))).catch(() => {});
       else api.post("/presence", { active: false }).catch(() => {});  // left the app: lock-screen notifications take over
     };
     const poll = setInterval(() => { if (document.visibilityState === "visible") syncChats(); }, 4000);
     // today's Dailies kept ready too, so the Dailies tab opens with every number already there
-    const warm = setTimeout(() => warmDay(), 1500);
-    const warmPoll = setInterval(() => { if (document.visibilityState === "visible") warmDay(); }, 30000);
+    const warm = setTimeout(() => { if (!isPortal()) warmDay(); }, 1500);
+    const warmPoll = setInterval(() => { if (document.visibilityState === "visible" && !isPortal()) warmDay(); }, 30000);
     unlockSound();
     const stopSnap = startSnapshots();
     document.addEventListener("visibilitychange", syncChats);
@@ -159,6 +164,7 @@ function Signed() {
   if (err && !me) return <AuthPage><p className="text-sm text-[#991b1b]" role="alert" data-testid="me-error">{err}</p>{viewingReplay() && <Btn variant="ghost" onClick={() => setReplayView(false)} data-testid="replay-view-exit-error">Leave replay view</Btn>}</AuthPage>;
   if (!me) return <Spinner label="Opening YardApp" />;
   if (me.role === "pending") return <Pending me={me} />;
+  if (me.portal) return <MeCtx.Provider value={me}><Suspense fallback={<Spinner />}><PortalApp me={me} /></Suspense></MeCtx.Provider>;  // a visiting vet or lorry driver only ever sees their own dailies
   return (
     <MeCtx.Provider value={me}>
       <div className="min-h-[calc(100dvh-var(--sat))] bg-white">
@@ -185,6 +191,9 @@ function Signed() {
           <Route path="/travel" element={<Travel />} />
           <Route path="/incidents" element={<Incidents />} />
           <Route path="/accounts" element={<Accounts />} />
+          <Route path="/accounts/day" element={<AccountsDay />} />
+          <Route path="/portal/vet" element={<VetPortal me={me} back="/you" />} />
+          <Route path="/portal/transport" element={<TransportPortal me={me} back="/you" />} />
           <Route path="/invoices" element={<Invoices />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/imports" element={<Imports />} />

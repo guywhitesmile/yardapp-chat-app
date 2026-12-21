@@ -17,6 +17,7 @@ TYPES = {
     "temperatures": {"label": "Temperatures", "fields": "temperature"},
     "antibiotics": {"label": "Antibiotics", "fields": "dates"},
     "leavers": {"label": "Leavers", "fields": "leavers"},
+    "going_racing": {"label": "Going Racing", "fields": "racing"},
 }
 LEFT = ["1/2", "1", "2", "3"]  # scoops of feed left
 
@@ -42,6 +43,8 @@ class EntryIn(BaseModel):
     antepsin_last: Optional[str] = None
     product: Optional[str] = None  # Antibiotics: which one
     amount_left: Optional[str] = None  # Leavers: scoops left
+    racecourse: Optional[str] = None  # Going Racing
+    staff_ids: Optional[list[str]] = None
 
     @field_validator("note")
     @classmethod
@@ -78,6 +81,9 @@ def _line(t: str, name: str, e: dict) -> str:
     if f == "leavers":
         v = e["values"]
         s = f"{name} — left {scoops(v['amount_left'])}" + (f" · {v['temperature_c']:g}°" if v.get("temperature_c") is not None else "")
+        return f"{s} — {e['note']}" if e.get("note") else s
+    if f == "racing":
+        s = f"{name} — {e['values']['racecourse']} {_dm(e['values']['race_date'])}"
         return f"{s} — {e['note']}" if e.get("note") else s
     s = f"{name} — {_dm(e['start_date'])} to {_dm(e['last_date'])}" if f == "dates" else f"{name} — {e['temperature']:g}°" if f == "temperature" else name
     if e.get("product"):
@@ -151,6 +157,14 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
         return {"collection": "structured_entries"}
     await record_event(member["user_id"], f"structured.{t}", [hid], when, line, ref={"collection": "structured_entries", "type": t}, source=src,
                        status={"instruction": "planned", "reported_completed": "completed"}.get(v["kind"], "observed"))
+    if FORMS[t].get("section") == "veterinary" and not await _already("plans", src):  # vet work shows in Dailies > Veterinary and the Vet portal for its day
+        import ledger
+        done = v["kind"] == "reported_completed"
+        doc = {"id": uid(), "kind": "plans", "subtype": "instruction", "category": "vet", "horse_ids": [hid], "horse_id": hid, "text": line, "notes": entry.get("note"),
+               "status": "reported_completed" if done else "planned", "planned_for": day, "planned_date": day, "occurred_date": day, "occurred_precision": "date",
+               "occurred_at": when, "created_at": now_iso(), "updated_at": now_iso(), "created_by": member["user_id"], "version": 1, "source": src, "history": []}
+        await db.plans.insert_one(doc)
+        await ledger.sync(member["user_id"], "plans", doc, src)
     return {"collection": "structured_entries"}
 
 
@@ -227,6 +241,18 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
             vals = {"amount_left": e.amount_left, **({"temperature_c": round(e.temperature, 1)} if e.temperature is not None else {}), **({"note": e.note} if e.note else {})}
             out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals, "note": e.note})
             continue
+        if f == "racing":
+            import portals
+            try:
+                date.fromisoformat(e.race_date or "")
+            except ValueError:
+                raise HTTPException(422, f"{h['name']}: choose the race date")
+            if e.racecourse not in await portals.course_names():
+                raise HTTPException(422, f"{h['name']}: choose the racecourse from the list")
+            staff = await portals.staff_named(e.staff_ids or [])
+            vals = {"race_date": e.race_date, "racecourse": e.racecourse, "staff": staff, **({"note": e.note} if e.note else {})}
+            out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals, "note": e.note})
+            continue
         if f == "temperature" and (e.temperature is None or not 30 <= e.temperature <= 45):
             raise HTTPException(422, f"{h['name']}: enter a temperature in °C (30–45)")
         if f == "form":
@@ -240,7 +266,18 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
             vals["note"] = e.note
         out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals, "note": e.note,
                     **({"start_date": e.start_date, "last_date": e.last_date} if f == "dates" else {"temperature": round(e.temperature, 1)} if f == "temperature" else {})})
+    if f == "racing" and len({(o["values"]["race_date"], o["values"]["racecourse"]) for o in out}) > 1:
+        raise HTTPException(422, "One racecourse and date per message — send another for a second meeting")
     return out
+
+
+async def _going_racing(member, entry: dict, src: dict) -> dict:
+    v = entry["values"]
+    if not await _already("events", src, type="structured.going_racing"):
+        await record_event(member["user_id"], "structured.going_racing", [entry["horse_id"]], f"{v['race_date']}T12:00:00+00:00",
+                           f"Going racing: {v['racecourse']} {_dm(v['race_date'])}" + (f" — {entry['note']}" if entry.get("note") else ""),
+                           ref={"collection": "structured_entries", "type": "going_racing"}, source=src, status="planned")
+    return {"collection": "structured_entries"}
 
 
 async def _observe(member, entry: dict, src: dict, text: str, notes: str) -> dict:
@@ -268,6 +305,8 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
     src = {**source, "item_idx": i}
     if TYPES[t]["fields"] == "form":
         return await _record_form(member, t, entry, i, src)
+    if t == "going_racing":
+        return await _going_racing(member, entry, src)
     if t == "temperatures":
         from treatments import add_measurement
         r = await add_measurement(member, {"horse_id": entry["horse_id"], "type": "temperature", "value": str(entry["temperature"]), "unit": "C",
@@ -331,6 +370,8 @@ async def post_structured(cid: str, body: StructuredIn, member: dict = Depends(a
     entries = await _validate(member, body)
     label = TYPES[body.type]["label"]
     text = "\n".join([label] + [_line(body.type, e["horse_name"], e) for e in entries])
+    if body.type == "going_racing" and entries[0]["values"]["staff"]:
+        text += "\nStaff: " + ", ".join(s["name"] for s in entries[0]["values"]["staff"])
     # the entries travel inside the message itself, so a crash before the horse records are written is finished later, never lost
     msg = await post_message(member, cid, MsgIn(text=text, client_id=body.client_id, kind="structured", analyse=False, client_created_at=body.client_created_at),
                              extra={"structured_pending": {"type": body.type, "entries": entries}})

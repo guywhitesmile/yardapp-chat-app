@@ -244,13 +244,16 @@ async def update_versioned(coll: str, doc_id: str, expected_version: int | None,
 
 
 # ---------------- roles & permissions ----------------
-ROLES = ["admin", "trainer", "accounts", "barn_manager", "racing_office", "vet", "hs_manager", "yard_staff", "pending"]
+ROLES = ["admin", "trainer", "accounts", "barn_manager", "racing_office", "vet", "hs_manager", "yard_staff", "visiting_vet", "driver", "pending"]
 DEFAULT_ROLE = "pending"
 RETIRED_ROLES: dict = {}
 RANK = {r: len(ROLES) - i for i, r in enumerate(ROLES)}
 ROLE_LABELS = {"admin": "System administrator", "trainer": "Trainer", "accounts": "Accounts", "barn_manager": "Barn manager",
                "racing_office": "Racing office", "vet": "Veterinary-authorised", "hs_manager": "Health & safety manager",
-               "yard_staff": "Yard staff", "pending": "Awaiting approval"}
+               "yard_staff": "Yard staff", "visiting_vet": "Vet (portal)", "driver": "Lorry driver", "pending": "Awaiting approval"}
+# vets and lorry drivers only ever see their own portal: every other part of the API is closed to them
+PORTAL_ROLES = {"visiting_vet": "vet", "driver": "transport"}
+PORTAL_PATHS = ("/api/me", "/api/portal/", "/api/push/", "/api/presence")
 ACTIVE = set(ROLES) - {"pending"}
 PERMS = {
     "chat.use": ACTIVE,
@@ -279,6 +282,9 @@ PERMS = {
     "system.admin": {"admin"},
     "import.roster": {"admin", "racing_office"},
     "staff.manage": {"admin", "trainer", "barn_manager"},
+    "accounts.daily": {"admin", "trainer", "accounts"},  # day-by-day Accounts with prices
+    "portal.vet": {"visiting_vet", "admin", "trainer", "vet"},
+    "portal.transport": {"driver", "admin", "trainer", "racing_office"},
 }
 
 ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"
@@ -374,9 +380,11 @@ async def get_member_by_user(user_id: str) -> dict | None:
     return m if m and m.get("role") and m["role"] != "pending" else None
 
 
-async def active_member(member: dict = Depends(current_member)) -> dict:
+async def active_member(request: Request, member: dict = Depends(current_member)) -> dict:
     if member["role"] == "pending":
         raise HTTPException(403, "Your account is awaiting approval by an administrator")
+    if member["role"] in PORTAL_ROLES and not request.url.path.startswith(PORTAL_PATHS):
+        raise HTTPException(403, "Not available in your portal")
     return member
 
 

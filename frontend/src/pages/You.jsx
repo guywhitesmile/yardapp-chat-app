@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useClerk } from "@clerk/react";
-import { Pill, Scissors, Trophy, Truck, ShieldAlert, Receipt, FileInput, Settings, Upload, Bell, LogOut, ChevronRight, History } from "lucide-react";
+import { Pill, Scissors, Trophy, Truck, ShieldAlert, Receipt, FileInput, Settings, Upload, Bell, LogOut, ChevronRight, History, CalendarDays, Stethoscope, Bus } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
 import { signOutDevice } from "@/lib/reliability";
@@ -14,6 +14,9 @@ const MODULES = [
   { to: "/racing", label: "Racing, gallops & entries", icon: Trophy, perm: "racing.read" },
   { to: "/travel", label: "Travel & movements", icon: Truck, perm: null },
   { to: "/incidents", label: "Health & safety incidents", icon: ShieldAlert, perm: "incidents.report" },
+  { to: "/accounts/day", label: "Accounts", icon: CalendarDays, perm: "accounts.daily" },
+  { to: "/portal/vet", label: "Vet Dailies (vet portal)", icon: Stethoscope, perm: "portal.vet" },
+  { to: "/portal/transport", label: "Transport Dailies (drivers)", icon: Bus, perm: "portal.transport" },
   { to: "/accounts", label: "Accounts & billing", icon: Receipt, perm: "accounts.view" },
   { to: "/invoices", label: "Invoice inbox", icon: FileInput, perm: "accounts.view" },
   { to: "/imports", label: "Roster import (CSV)", icon: Upload, perm: "import.roster" },

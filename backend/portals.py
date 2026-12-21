@@ -1,0 +1,233 @@
+"""Vet and Transport portals (their own dailies, ticked by the visiting vet / lorry driver), racecourse distances,
+and the day-by-day Accounts summary of chargeable items for Henry."""
+from collections import defaultdict
+from datetime import date as _date
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+
+from core import db, now_iso, find_all, require_perm, get_config, set_config, horses_by_id, today_local, PORTAL_ROLES, record_event, base_doc
+
+router = APIRouter(prefix="/api")
+
+# every racecourse in Ireland; distances (one way, miles) are set once in Accounts
+IRISH_COURSES = ["Ballinrobe", "Bellewstown", "Clonmel", "Cork", "Curragh", "Down Royal", "Downpatrick", "Dundalk", "Fairyhouse", "Galway",
+                 "Gowran Park", "Kilbeggan", "Killarney", "Laytown", "Leopardstown", "Limerick", "Listowel", "Naas", "Navan", "Punchestown",
+                 "Roscommon", "Sligo", "Thurles", "Tipperary", "Tramore", "Wexford"]
+PRICES = {"peptizole": 18.0, "antepsin": 6.25}  # per tube, until the price lists are added
+
+
+def _day(d: Optional[str]) -> str:
+    d = d or today_local()
+    try:
+        _date.fromisoformat(d)
+    except ValueError:
+        raise HTTPException(422, "Date is not valid")
+    return d
+
+
+async def courses() -> list[dict]:
+    miles = await get_config("racecourse_miles", {})
+    extra = [c for c in miles if c not in IRISH_COURSES]
+    return [{"name": c, "miles": miles.get(c)} for c in IRISH_COURSES + sorted(extra)]
+
+
+async def course_names() -> set:
+    return {c["name"] for c in await courses()}
+
+
+async def staff_named(ids: list) -> list[dict]:
+    if len(set(ids)) > 40:
+        raise HTTPException(422, "Too many staff")
+    us = await find_all("users", {"user_id": {"$in": list(set(ids))}, "role": {"$nin": ["pending", *PORTAL_ROLES]}}, proj={"_id": 0, "user_id": 1, "name": 1})
+    if len(us) != len(set(ids)):
+        raise HTTPException(422, "Choose staff from the list")
+    by = {u["user_id"]: u["name"] for u in us}
+    return [{"id": i, "name": by[i]} for i in dict.fromkeys(ids)]
+
+
+@router.get("/portal/racecourses")
+async def get_courses(member: dict = Depends(require_perm("chat.use"))):
+    return await courses()
+
+
+@router.get("/portal/staff")
+async def racing_staff(member: dict = Depends(require_perm("chat.use"))):
+    return await find_all("users", {"role": {"$nin": ["pending", *PORTAL_ROLES]}, "active": {"$ne": False}}, proj={"_id": 0, "user_id": 1, "name": 1}, sort=[("name", 1)])
+
+
+class MilesIn(BaseModel):
+    name: str
+    miles: Optional[float] = None
+
+
+@router.post("/accounts/racecourses")
+async def set_miles(body: MilesIn, member: dict = Depends(require_perm("accounts.daily"))):
+    name = " ".join(body.name.split())[:60]
+    if not name or (body.miles is not None and not 0 < body.miles < 1000):
+        raise HTTPException(422, "Enter the racecourse and a distance in miles (one way)")
+    miles = await get_config("racecourse_miles", {})
+    miles[name] = body.miles
+    await set_config("racecourse_miles", miles, member["user_id"])
+    return await courses()
+
+
+# ---------------- Vet portal ----------------
+async def vet_rows(day: str, member: dict) -> list[dict]:
+    from ledger import dailies2
+    d = await dailies2(day, {**member, "role": "vet"})  # the visiting vet sees every horse with veterinary work that day
+    done = {j["row_id"]: j for j in await find_all("vet_jobs", {"date": day, "done": True})}
+    return [{"row_id": r["row_id"], "op_id": r["op_id"], "title": r["title"], "horses": r["horses"], "horse_ids": r.get("horse_ids") or [],
+             "state": r["state"], "done": done.get(r["row_id"])} for r in d["groups"].get("veterinary", [])]
+
+
+@router.get("/portal/vet")
+async def vet_day(date: str = "", member: dict = Depends(require_perm("portal.vet"))):
+    day = _day(date)
+    rows = await vet_rows(day, member)
+    return {"date": day, "today": today_local(), "rows": rows, "done": sum(1 for r in rows if r["done"])}
+
+
+class VetDoneIn(BaseModel):
+    date: str
+    row_id: str
+    done: bool = True
+
+
+@router.post("/portal/vet/done")
+async def vet_done(body: VetDoneIn, member: dict = Depends(require_perm("portal.vet"))):
+    day = _day(body.date)
+    if day > today_local():
+        raise HTTPException(422, "Work can only be ticked on or after its day")
+    if not body.done:  # untick: kept as a record, just no longer done
+        await db.vet_jobs.update_one({"date": day, "row_id": body.row_id}, {"$set": {"done": False, "undone_by": member["user_id"], "undone_at": now_iso()}})
+        return {"ok": True}
+    row = next((r for r in await vet_rows(day, member) if r["row_id"] == body.row_id), None)
+    if not row:
+        raise HTTPException(404, "That veterinary job is not on this day's list")
+    if row["done"]:
+        return {"ok": True, "repeat": True}
+    doc = {"date": day, "row_id": body.row_id, "op_id": row["op_id"], "title": row["title"], "horses": row["horses"], "horse_ids": row["horse_ids"],
+           "done": True, "done_by": member["user_id"], "done_by_name": member.get("name"), "done_at": now_iso()}
+    await db.vet_jobs.update_one({"date": day, "row_id": body.row_id}, {"$set": doc}, upsert=True)
+    await record_event(member["user_id"], "vet.done", row["horse_ids"], doc["done_at"], f"Vet work done: {row['title']} — {member.get('name')}",
+                       ref={"collection": "vet_jobs", "id": body.row_id})
+    return {"ok": True}
+
+
+# ---------------- Transport portal ----------------
+def _trip_id(day: str, course: str) -> str:
+    return f"{day}|{course}"
+
+
+async def trips(day: str) -> list[dict]:
+    """Going Racing messages for the day, one trip per racecourse, with what the driver ticked."""
+    ents = await find_all("structured_entries", {"type": "going_racing", "withdrawn": {"$ne": True}, "values.race_date": day}, sort=[("reported_at", 1)], limit=500)
+    state = {t["id"]: t for t in await find_all("transport_trips", {"date": day})}
+    miles = {c["name"]: c["miles"] for c in await courses()}
+    out = {}
+    for e in ents:
+        c = e["values"]["racecourse"]
+        t = out.setdefault(c, {"id": _trip_id(day, c), "date": day, "racecourse": c, "miles_one_way": miles.get(c), "horses": {}, "staff": {}, "notes": []})
+        t["horses"].setdefault(e["horse_id"], {"id": e["horse_id"], "name": e["horse_name"]})
+        for s in e["values"].get("staff") or []:
+            t["staff"].setdefault(s["id"], {"id": s["id"], "name": s["name"]})
+        if e["values"].get("note"):
+            t["notes"].append(f"{e['horse_name']}: {e['values']['note']}")
+    res = []
+    for t in out.values():
+        st = state.get(t["id"], {})
+        hs = [{**h, **(st.get("horses") or {}).get(h["id"], {})} for h in t["horses"].values()]
+        sf = [{**s, **(st.get("staff") or {}).get(s["id"], {})} for s in t["staff"].values()]
+        m = t["miles_one_way"]
+        res.append({**t, "horses": hs, "staff": sf, "miles_return": round(m * 2, 1) if m else None, "driver": st.get("driver_name"), "updated_at": st.get("updated_at")})
+    return res
+
+
+@router.get("/portal/transport")
+async def transport_day(date: str = "", member: dict = Depends(require_perm("portal.transport"))):
+    day = _day(date)
+    return {"date": day, "today": today_local(), "trips": await trips(day)}
+
+
+class TickIn(BaseModel):
+    date: str
+    racecourse: str
+    kind: str  # horse | staff
+    id: str
+    went: Optional[bool] = None
+    weight_kg: Optional[float] = None
+
+
+@router.post("/portal/transport/tick")
+async def transport_tick(body: TickIn, member: dict = Depends(require_perm("portal.transport"))):
+    day = _day(body.date)
+    t = next((x for x in await trips(day) if x["racecourse"] == body.racecourse), None)
+    if not t or body.kind not in ("horse", "staff") or body.id not in {x["id"] for x in t["horses" if body.kind == "horse" else "staff"]}:
+        raise HTTPException(404, "Not on this trip")
+    if body.weight_kg is not None and (body.kind != "horse" or not 250 <= body.weight_kg <= 800):
+        raise HTTPException(422, "Enter the weight in kg (250–800)")
+    if day > today_local():
+        raise HTTPException(422, "Tick on the day of racing")
+    key = f"{'horses' if body.kind == 'horse' else 'staff'}.{body.id}"
+    upd = {f"{key}.by": member.get("name"), f"{key}.at": now_iso(), "driver_name": member.get("name"), "updated_at": now_iso(), "date": day, "racecourse": body.racecourse}
+    if body.went is not None:
+        upd[f"{key}.went"] = body.went
+    if body.weight_kg is not None:
+        upd[f"{key}.weight_kg"] = round(body.weight_kg, 1)
+        upd[f"{key}.went"] = True
+    await db.transport_trips.update_one({"id": t["id"]}, {"$set": upd}, upsert=True)
+    if body.weight_kg is not None:  # the racing weight also goes in the horse's weights (shown in Dailies only on the Racing Weights card)
+        cid = f"trip|{t['id']}|{body.id}|{body.weight_kg}"
+        if not await db.measurements.find_one({"client_id": cid}):
+            at = now_iso()
+            doc = base_doc(member["user_id"], horse_id=body.id, type="weight", value=str(round(body.weight_kg, 1)), unit="kg", occurred_at=at, occurred_precision="time",
+                           occurred_date=day, local_date=day, client_id=cid, recorder_id=member["user_id"], notes=f"Racing weight before the lorry — {body.racecourse}",
+                           source={"transport_trip": t["id"]})
+            await db.measurements.insert_one(doc)
+            await record_event(member["user_id"], "measurement.weight", [body.id], at, f"Racing weight {round(body.weight_kg, 1)}kg — {body.racecourse}",
+                               ref={"collection": "measurements", "id": doc["id"]})
+    return next(x for x in await trips(day) if x["id"] == t["id"])
+
+
+async def racing_weights(day: str) -> list[dict]:
+    return [{"horse": {"id": h["id"], "name": h["name"]}, "weight_kg": h["weight_kg"], "racecourse": t["racecourse"], "by": h.get("by"), "at": h.get("at")}
+            for t in await trips(day) for h in t["horses"] if h.get("weight_kg") is not None]
+
+
+# ---------------- Accounts by day ----------------
+@router.get("/accounts/day")
+async def accounts_day(date: str = "", member: dict = Depends(require_perm("accounts.daily"))):
+    import meds
+    day = _day(date)
+    prices = {**PRICES, **(await get_config("price_list", {}))}
+    adms = await find_all("administrations", {"local_date": day, "status": "given", "medication": {"$in": list(meds.COURSES)}}, sort=[("administered_at", 1)], limit=2000)
+    hs = await horses_by_id({a["horse_id"] for a in adms})
+    by_h = defaultdict(list)
+    for a in adms:
+        n = a.get("tubes") or 1
+        p = prices.get(a["medication"])
+        by_h[a["horse_id"]].append({"label": meds.COURSES[a["medication"]]["label"], "qty": n if a.get("tubes") else None, "unit_price": p,
+                                    "amount": round(p * n, 2) if p is not None else None, "by": a.get("confirmed_by_name"), "at": a.get("administered_at")})
+    treat = [{"horse": {"id": h, "name": hs.get(h, {}).get("name", "?")}, "items": it} for h, it in sorted(by_h.items(), key=lambda x: hs.get(x[0], {}).get("name", ""))]
+    vet = [{"title": j["title"], "horses": j["horses"], "by": j.get("done_by_name"), "at": j.get("done_at"), "amount": None}
+           for j in await find_all("vet_jobs", {"date": day, "done": True}, sort=[("done_at", 1)])]
+    tr = await trips(day)
+    racing = [{"racecourse": t["racecourse"], "horses": [{"name": h["name"], "weight_kg": h.get("weight_kg")} for h in t["horses"] if h.get("went")], "amount": None} for t in tr]
+    racing = [r for r in racing if r["horses"]]
+    transport = [{"racecourse": t["racecourse"], "miles_return": t["miles_return"], "miles_set": t["miles_one_way"] is not None, "driver": t["driver"],
+                  "horses": [h["name"] for h in t["horses"] if h.get("went")], "staff": [s["name"] for s in t["staff"] if s.get("went")], "amount": None}
+                 for t in tr if t["driver"]]
+
+    def tot(items):
+        known = [i["amount"] for i in items if i["amount"] is not None]
+        return {"total": round(sum(known), 2), "to_price": sum(1 for i in items if i["amount"] is None), "count": len(items)}
+    sections = [
+        {"key": "treatments", "label": "Treatments & Medication", "horses": treat, **tot([i for h in treat for i in h["items"]])},
+        {"key": "veterinary", "label": "Veterinary", "jobs": vet, **tot(vet)},
+        {"key": "racing", "label": "Racing", "trips": racing, **tot(racing)},
+        {"key": "transport", "label": "Transport", "trips": transport, **tot(transport)},
+    ]
+    return {"date": day, "today": today_local(), "sections": sections, "total": round(sum(s["total"] for s in sections), 2),
+            "prices": prices, "racecourses": await courses()}

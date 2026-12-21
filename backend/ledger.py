@@ -673,7 +673,7 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
                 st = "unconfirmed"
             groups.setdefault(GROUPS.get(o.get("category")) or o.get("group") or "other", []).append({
                 "op_id": o["id"], "row_id": f"{o['id']}:{','.join(hids)}" if len(hids) < len(o.get("horse_ids") or []) else o["id"],
-                "horses": [hs.get(h, {}).get("name") for h in hids], "partial": o.get("partial", False),
+                "horses": [hs.get(h, {}).get("name") for h in hids], "horse_ids": list(hids), "partial": o.get("partial", False),
                 "title": v.get("title") or o.get("title"), "state": st, "state_on_day": (day_state or "not_yet_reported") if past else st, "course_note": note_of(o),
                 "date": det.get("occurred_date"), "at": det.get("occurred_at"), "precision": det.get("occurred_precision"), "stage": o.get("stage"),
                 "verification": v.get("verification", "source_reported") if past else o.get("verification"),
@@ -691,6 +691,14 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     out["leavers"] = leavers
     if leavers:
         out["counts"]["monitoring"] = out["counts"].get("monitoring", 0) + len(leavers)
+    import portals
+    out["racing_weights"] = await portals.racing_weights(date)
+    if out["racing_weights"]:
+        out["counts"]["monitoring"] = out["counts"].get("monitoring", 0) + len(out["racing_weights"])
+    vd = {j["row_id"]: j for j in await find_all("vet_jobs", {"date": date, "done": True})}
+    for r in out["groups"].get("veterinary", []):  # ticked off by the vet in the Vet portal
+        if r["row_id"] in vd:
+            r["vet_done"] = {"by": vd[r["row_id"]].get("done_by_name"), "at": vd[r["row_id"]]["done_at"]}
     return out
 
 
