@@ -1,0 +1,101 @@
+{
+ "database": "yardapp_audit",
+ "today": "2026-12-21",
+ "users": {
+  "demo_trainer": {
+   "name": "Henry (demo trainer)",
+   "role": "trainer"
+  },
+  "demo_accounts": {
+   "name": "Accounts (demo)",
+   "role": "accounts"
+  },
+  "demo_barn_a": {
+   "name": "Siobh\u00e1n Byrne",
+   "role": "barn_manager"
+  },
+  "demo_barn_c": {
+   "name": "Ciar\u00e1n Walsh",
+   "role": "barn_manager"
+  },
+  "demo_staff_a": {
+   "name": "Aoife Murphy",
+   "role": "yard_staff"
+  },
+  "demo_staff_b": {
+   "name": "P\u00e1draig Kelly",
+   "role": "yard_staff"
+  },
+  "demo_staff_c": {
+   "name": "Niamh O'Brien",
+   "role": "yard_staff"
+  },
+  "demo_staff_d": {
+   "name": "Gr\u00e1inne Ryan",
+   "role": "yard_staff"
+  },
+  "demo_racing": {
+   "name": "Se\u00e1n Doyle",
+   "role": "racing_office"
+  },
+  "demo_vet": {
+   "name": "Orla Fitzgerald (vet)",
+   "role": "vet"
+  },
+  "demo_hs": {
+   "name": "Declan Power",
+   "role": "hs_manager"
+  },
+  "demo_admin_demo": {
+   "name": "Demo Admin",
+   "role": "admin"
+  },
+  "audit_visiting_vet": {
+   "name": "Visiting Vet (fictional)",
+   "role": "visiting_vet"
+  },
+  "audit_farrier": {
+   "name": "Farrier (fictional)",
+   "role": "farrier"
+  },
+  "audit_clipper": {
+   "name": "Clipper (fictional)",
+   "role": "clipper"
+  },
+  "audit_driver": {
+   "name": "Lorry Driver (fictional)",
+   "role": "driver"
+  },
+  "audit_pending": {
+   "name": "Awaiting Approval (fictional)",
+   "role": "pending"
+  }
+ },
+ "declared_today": [
+  {
+   "horse": "Ardmore Chorus",
+   "racecourse": "Leopardstown",
+   "race": "3"
+  },
+  {
+   "horse": "Ardmore Harbour",
+   "racecourse": "Leopardstown",
+   "race": "5"
+  },
+  {
+   "horse": "Ardmore Lad",
+   "racecourse": "Navan",
+   "race": "2"
+  }
+ ],
+ "horses": 197,
+ "channels": [
+  "Work",
+  "Racing",
+  "Horses for clipping",
+  "Ted / Chiropractor",
+  "Gallops and Entries",
+  "H de B Travel",
+  "Knockeen Accidents"
+ ]
+}

@@ -1,1 +1,12 @@
+1. Henry posted a Peptizole card for Minella Machine, Minella Mist, Knockeen Lantern 2026-12-21 to 2026-12-28; 3 courses scheduled
+2. Dailies 2026-12-21: 3 Peptizole Starters (due); 2026-12-24: 3 Continuing; 2026-12-28: 3 Finishers (scheduled); 2026-12-29 and 2026-12-20: none
+3. Aoife ticked Minella Machine for 2026-12-21: record c961757a-7203-4a63-9c28-c6887805817f keeps horse, medication, instruction, scheduled day, time given, name, user id and chat message
+4. Minella Machine profile: course instructed by Henry, 2026-12-21 'Administration confirmed · Aoife Murphy', later days 'Scheduled'
 5. Siobhán (second staff member) sees Minella Machine given by Aoife Murphy
+6. Same tick sent twice -> one record; 6 ticks at the same moment by two people -> exactly one saved, 5 told 'Already recorded by …'
+7. Mistaken tick corrected by Henry (original kept, marked corrected); a tick made 2 hours earlier without signal synced with its original time, once
+8. Henry changed Minella Machine last day 2026-12-28 -> 2026-12-30: finisher moved to 2026-12-30, 2026-12-28 now continuing, 2026-12-21 tick kept, audit: issued -> amended
+9. Henry cancelled Minella Machine's course: future days gone, the 2026-12-21 administration still shown on Dailies and the horse profile
+10. Yard staff / racing office cannot change or cancel (403); unapproved user cannot tick (403); future day cannot be ticked (422); yard staff's Antepsin card posts but is not scheduled; barn manager can amend
+11. Same course sent twice -> second marked duplicate (not scheduled); overlapping course for Minella Mist -> both flagged 'overlap — check' on 2026-12-24, ticking blocked
+12. Antepsin 2026-12-19–2026-12-21 for Portlaw Chorus: 2026-12-19 'not confirmed', 2026-12-20 reported 'not given' with reason, 2026-12-21 finisher due

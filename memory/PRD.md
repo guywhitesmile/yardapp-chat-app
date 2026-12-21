@@ -593,3 +593,22 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - Tested in iteration_40 (14/14 backend, all UI flows). The minor items were fixed afterwards: dose wording for intervals, racecourse stored on the racing weight, and "Day x/days" on multi-dose rows.
 - Backlog: price lists (vet, farrier, clipping, racing/transport, other meds, supplements), Approve → Yardman, racecourse distances from Google Maps, Sage staff.
 
+
+- 2026-12-21 Audit handover (documentation and test tooling only, no app changes).
+  - Added `YARDAPP_FULL_APPLICATION_GUIDE.md`.
+  - Added the `audit/` folder:
+    - `audit_server.py`: the real app, with Clerk swapped for the `X-Audit-User` header.
+    - `audit_safety.py`: local `_audit` DB only; no AI, notifications, HRI or WIW.
+    - `fixtures.py`: seed.py fictional data plus portal users and HRI fixtures.
+    - `audit_env.py`: setup/start/test/stop/teardown on port 8030.
+    - `test_journeys.py`: 19 passed, 1 strict xfail (K1).
+    - `generate_reference.py` → `REFERENCE_GENERATED.md`.
+    - `README.md` and `TEST_RESULTS.md`.
+  - Published to `guywhitesmile/yardapp-chat-app`, branch `audit-handover-2026-12-21`, commit 7d28e89 (clean tree via `scripts/build_github_publish.sh`, plus `audit/` and the guide).
+  - Main findings (guide §15):
+    - The AI reader is ON for every normal message.
+    - Message delete doesn't withdraw portal, driver or medication ticks.
+    - Unique indexes are built after startup.
+    - The two Accounts views can double-count medication.
+    - Accounts-by-day has no owner split.
+    - Several isolated tests are stale.
