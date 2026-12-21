@@ -236,7 +236,7 @@ async def transport_tick(body: TickIn, member: dict = Depends(require_perm("port
             at = now_iso()
             doc = base_doc(member["user_id"], horse_id=body.id, type="weight", value=str(kg), unit="kg", occurred_at=at, occurred_precision="time",
                            occurred_date=day, local_date=day, client_id=cid, recorder_id=member["user_id"], notes=f"Racing weight before the lorry — {body.racecourse}",
-                           source={"transport_trip": t["id"]})
+                           source={"transport_trip": t["id"], "racecourse": body.racecourse})
             await db.measurements.insert_one(doc)
             await record_event(member["user_id"], "measurement.weight", [body.id], at, f"Racing weight {kg}kg — {body.racecourse}",
                                ref={"collection": "measurements", "id": doc["id"]})

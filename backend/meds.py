@@ -27,8 +27,9 @@ PHASES = [("starters", "Starters"), ("continuing", "Continuers"), ("finishers", 
 
 def doses_per_day(freq: str | None) -> int:
     f = " ".join((freq or "").casefold().split())
-    for n, words in ((4, ("four times", "4 times", "4x", "x4", "qid", "qds")), (3, ("three times", "3 times", "3x", "x3", "tid", "tds")),
-                     (2, ("twice", "two times", "2 times", "2x", "x2", "bid", "bd", "morning and evening", "am and pm", "am/pm", "am & pm"))):
+    for n, words in ((4, ("four times", "4 times", "4x", "x4", "qid", "qds", "every 6 hours", "6 hourly", "q6h")),
+                     (3, ("three times", "3 times", "3x", "x3", "tid", "tds", "every 8 hours", "8 hourly", "q8h")),
+                     (2, ("twice", "two times", "2 times", "2x", "x2", "bid", "bd", "morning and evening", "am and pm", "am/pm", "am & pm", "every 12 hours", "12 hourly", "q12h"))):
         if any(re.search(rf"(^|[^a-z0-9]){re.escape(w)}($|[^a-z0-9])", f) for w in words):
             return n
     return 1
@@ -201,7 +202,7 @@ async def meds_day(date: str = "", member: dict = Depends(active_member)):
             rows.append({"instruction_id": c["id"], "row_key": _dk(c["id"], dose), "dose": dose, "doses": n, "type": c["course"]["type"], "phase": phase,
                          "horse": {"id": c["horse_id"], "name": hs.get(c["horse_id"], {}).get("name", "?")}, "product": label_of(c), "dose_text": c.get("dose"),
                          "frequency": c.get("frequency"), "start_date": c["start_date"], "last_date": c["end_date"], "day_no": (_d(day) - _d(c["start_date"])).days + 1,
-                         "total": _days(c["start_date"], c["end_date"]) * n, "given": sum(1 for x in log_.values() if x["status"] == "given"), "state": day_state(day, a), "adm": _adm_view(a),
+                         "total": _days(c["start_date"], c["end_date"]) * n, "days": _days(c["start_date"], c["end_date"]), "given": sum(1 for x in log_.values() if x["status"] == "given"), "state": day_state(day, a), "adm": _adm_view(a),
                          "course_status": c["course"]["status"], "outside_schedule": not live, "author": c["course"].get("issued_by_name"),
                          "source": {k: (c.get("source") or {}).get(k) for k in ("channel_id", "message_id")}, "note": c.get("notes"),
                          "tubes_default": prev[-1]["tubes"] if prev else 1})  # the amount given last time on this course, else 1 tube

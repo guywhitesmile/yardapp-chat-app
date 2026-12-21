@@ -69,7 +69,7 @@ function Row({ r, p, tubes, setTubes, onTick, onOpen }) {
           <b className="block text-[16px] font-bold text-[#18261e] truncate" data-testid={`med-horse-${id}`}>{r.horse.name}</b>
           {r.type === "other" && <span className="block text-[14px] font-semibold text-[#374151] truncate" data-testid={`med-product-${id}`}>{r.product}{r.dose_text ? ` · ${r.dose_text}` : ""}{r.doses > 1 ? ` · dose ${r.dose} of ${r.doses}` : ""}</span>}
           <span className={`block text-[13.5px] font-semibold truncate ${s.cls}`} data-testid={`med-status-${id}`}>{s.line}{giving && <Giving n={tubes} setN={setTubes} id={id} />}</span>
-          <span className="block text-[12px] text-[#8a948c] truncate" data-testid={`med-progress-${id}`}>Day {r.day_no}/{r.total} · {dm(r.start_date)} – {dm(r.last_date)} · {r.given + (!r.adm && p && !p.failed && p.payload?.status === "given" ? 1 : 0)}/{r.total} given · {r.author || "chat"}{r.course_status === "cancelled" ? " · cancelled" : ""}</span>
+          <span className="block text-[12px] text-[#8a948c] truncate" data-testid={`med-progress-${id}`}>Day {r.day_no}/{r.days || r.total} · {dm(r.start_date)} – {dm(r.last_date)} · {r.given + (!r.adm && p && !p.failed && p.payload?.status === "given" ? 1 : 0)}/{r.total} {r.doses > 1 ? "doses " : ""}given · {r.author || "chat"}{r.course_status === "cancelled" ? " · cancelled" : ""}</span>
         </span>
         <ChevronRight className="h-4 w-4 text-[#C4C8CD] shrink-0" />
       </div>

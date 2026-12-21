@@ -32,7 +32,7 @@ async def monitoring(day: str, ok, th: float) -> tuple[dict, set]:
               "by": by(m.get("recorder_id")), "note": m.get("notes"), **_src(m)} for m in ms if m["type"] == "temperature"]
     weighed = {m["horse_id"] for m in ms if m["type"] == "weight"}
     weights = [{"id": m["id"], "horse": {"id": m["horse_id"], "name": nm(m["horse_id"])}, "value": m["value"], "at": m["occurred_at"], "by": by(m.get("recorder_id")),
-                "racing": bool((m.get("source") or {}).get("transport_trip")), "racecourse": (m.get("notes") or "").split("— ")[-1] if (m.get("source") or {}).get("transport_trip") else None,
+                "racing": bool((m.get("source") or {}).get("transport_trip")), "racecourse": (m.get("source") or {}).get("racecourse") or ((m.get("notes") or "").split("— ")[-1] if (m.get("source") or {}).get("transport_trip") else None),
                 **_src(m)} for m in ms if m["type"] == "weight"]
     # a request for weights stays on the card until that horse has been weighed that day
     weights += [{"id": r["id"], "horse": {"id": r["horse_id"], "name": r["horse_name"]}, "requested": True, "at": r["reported_at"], "by": r.get("sender_name"),

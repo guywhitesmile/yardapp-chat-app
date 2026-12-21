@@ -577,3 +577,19 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - NOTE: each HRI login ends any other session on that HRI account.
   - Tested in iteration_39.
   - Future: pull HRI declarations into Going Racing; distances from Google Maps; price lists for vet, racing, transport and supplements; approve to Yardman.
+- 2026-12-21 Every chat category now has a home in Dailies (and in Accounts where it is chargeable).
+  - Horse Monitoring has dropdown cards (daycards.monitoring): Temperatures, Leavers, Left their oats behind, Weights, Bandages / Poultices and Trot-ups.
+    - Weights shows recorded and racing weights ("Racing weight · course") plus "Requested" until the horse is weighed that day.
+    - Bandages show while the day is inside start..last. The same temperature, weight and oats ops are no longer repeated as rows. The separate Racing Weights card was removed (now part of Weights).
+  - Clipping: structured Clipping (Needs clipping/Clipped) creates a services plan (category clipping). The new role clipper "Clipper (portal)" uses /portal/clipping (perm portal.clipping = clipper/admin/trainer/barn_manager), with ticks stored in clipping_jobs. Horse Services shows Farrier and Clipping dropdown cards ("Done by clipper/farrier"), and Accounts gains a Clipping section.
+  - Other Medication (status Instructed/Started/Given, with a last day, from meds.manage roles) becomes course type "other" in meds.py.
+    - doses_per_day comes from the frequency (twice/bd/q12h → 2, tds/8 hourly → 3, qid → 4) and gives one tick per dose (med_key suffix #n, ConfirmIn.dose). It has its own "Other Medication" card and no tubes.
+    - Accounts lists each dose as "price to be set".
+  - Racing / Transport: the Dailies group is renamed. Going Racing trips (portals.trips) show on the race day as cards (course, miles, driver, horses Went/Going, racing weight, HRI result, staff). Accounts has one "Racing / Transport" section per trip (racecourse, miles, driver, horses with weight and HRI result, staff).
+  - HRI results (hri_results.py, hri_client.fetch_results) are read-only.
+    - Data comes from GET /HRIWS/api/InformationSearch/GetPastRaces?dateFrom&dateTo, then GetRaceResultDetail?encRaceID per race. Only yard horses / trainer Bromhead are stored in hri_results, and hri_result_meetings.complete tells whether the meeting's results are complete.
+    - The cron hri-results runs at 21:30 Dublin (live only) for today and yesterday. Manual refresh is POST /api/portal/results/refresh.
+    - Ran shows with the place. "Did not run" shows if the horse is a non-runner, or is absent from a complete meeting.
+  - Tested in iteration_40 (14/14 backend, all UI flows). The minor items were fixed afterwards: dose wording for intervals, racecourse stored on the racing weight, and "Day x/days" on multi-dose rows.
+- Backlog: price lists (vet, farrier, clipping, racing/transport, other meds, supplements), Approve → Yardman, racecourse distances from Google Maps, Sage staff.
+
