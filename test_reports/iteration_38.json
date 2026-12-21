@@ -1,0 +1,45 @@
+{
+  "summary": "Tested Accounts-by-day, Vet portal, Transport portal, the Going Racing chat category, the Racing Weights and Leavers drop cards, and the portal role guard. Everything ran against the isolated backend :8002 (db test_database_reliability). Browser tests ran at 390x844 on the preview URL with every /api call routed to :8002, so nothing was written to the preview DB. Backend: new pytest file, 9/11 pass. Both failures have the same cause, a CRITICAL hole in the portal guard: PORTAL_PATHS uses a startswith('/api/me') check. That prefix also matches /api/meds/*, /api/measurements* and /api/messages/*, so a driver or visiting vet can reach those yard-data APIs. Confirmed: GET /api/meds/day returns 200 with the full medication list, GET /api/measurements returns 200, and POST /api/meds/confirm is let through (404 only because the course id was fake). Everything else works as specified. Accounts pricing is right: Peptizole 2 tubes €36, Antepsin 2 tubes €12.50, day total €48.50. Accounts gives 403 for barn_manager, yard_staff, driver and visiting_vet, and 200 for admin, trainer and accounts. Racecourse miles: setting works, values ≤0 or ≥1000 are rejected (422) and yard staff get 403; return trips show miles x2. Going Racing: unknown course 422, two courses in one message 422, staff not on the list 422; the chat text has 'Staff:'. Stomach Scope and Vet Board messages create a Veterinary row for their date. Vet portal: ticking works, untick is soft, a future-day tick gives 422 and an unknown row 404; ticked jobs show in Accounts > Veterinary and as vet_done in dailies2. Transport ticks: weights outside 250–800 give 422, a weight on a staff tick 422, a future tick 422, a weight marks the horse as went, and weights show in dailies2 racing_weights and in the horse profile. A driver gets 403 on /portal/vet and a vet gets 403 on /portal/transport. UI checks all passed: the You tab links; the Accounts page (sections collapsed by default, horse rows with €, vet/racing/transport rows showing 'price to be set', distance saved on blur); the Going Racing composer (race day defaults to tomorrow, course select, staff chips, settings carry over to the next horse, card shows the meeting line and staff); Transport Dailies (ticks, weight saves on Enter, a 150kg weight shows a toast, a future day has its ticks disabled); Vet Dailies (tick/untick, 'Done · name time', progress count); as visiting_vet or driver at '/' the whole app is just the portal, with no bottom nav, the view-as select and sign out, and switching back to trainer restores the app; the Racing Weights and Leavers cards start collapsed with a count and open on tap; Veterinary rows show 'done by vet'.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "core.active_member / PORTAL_PATHS", "issue": "request.url.path.startswith(('/api/me', ...)) also matches /api/meds/*, /api/measurements*, /api/messages/*. Drivers and visiting vets can read every horse's medication (GET /api/meds/day 200) and weights (GET /api/measurements 200), and get through the guard on POST /api/meds/confirm, meds amend/cancel/correct, POST /api/measurements and /messages/{mid}/* (whatever their perms allow). Fix: match the exact path '/api/me' or the prefix '/api/me/' (same for '/api/presence').", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/portal/transport/tick (weight_kg)", "issue": "Each weight correction adds a new measurement (client_id includes the weight value): entering 498.5, then 499, then 500 leaves 3 weight readings for one trip in the horse profile. The earlier reading should be updated or superseded."},
+      {"endpoint": "POST /api/portal/transport/tick (went=false)", "issue": "If a horse with a weight is unticked (didn't travel), its weight stays in dailies2 racing_weights (Racing Weights card), while Accounts > Racing correctly drops it. These two views disagree."},
+      {"endpoint": "POST /api/portal/vet/done {done:false}", "issue": "Unticking an unknown row_id returns 200 ok (no-op) instead of 404."},
+      {"endpoint": "POST /api/reliability/report", "issue": "Returns 403 for portal roles (seen in the browser as driver), so client error/reliability reports are lost for vets and drivers. Add it to PORTAL_PATHS if wanted."},
+      {"endpoint": "Accounts transport 'driver'", "issue": "The driver is whoever ticked last (the trainer, if Henry ticks), not necessarily the lorry driver. Acceptable, but note it."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Accounts (/accounts/day)", "issues": ["Veterinary/Racing/Transport section headers show '€0.00' when every item is still 'price to be set'. This reads as free. Show 'price to be set' or '—' when total is 0 and to_price > 0."]},
+      {"screen": "Going Racing staff chips", "issues": ["Two chips named 'Aoife Murphy' (two users with the same name in the isolated DB). There is no way to tell them apart; show a role or surname hint when names repeat."]},
+      {"screen": "Dailies > Veterinary", "issues": ["Rows ticked by the vet still sit under 'PLANNED', with only a 'done by vet' tag. Consider moving them to a done group."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_portals_accounts_isolated.py", "/app/test_reports/pytest/portals_accounts.xml"],
+  "action_items": [
+    "CRITICAL: fix the PORTAL_PATHS prefix match in core.active_member ('/api/me' matches '/api/meds', '/api/measurements', '/api/messages'). Use exact '/api/me' or prefix '/api/me/'. Then rerun tests/test_portals_accounts_isolated.py::TestPortalGuard (restart the isolated :8002 server first; it has no --reload).",
+    "Transport weight corrections: update or supersede the earlier trip measurement instead of adding a new one each time.",
+    "Unticking a horse (went=false) should drop it from racing_weights, or clear its weight.",
+    "Accounts section header: don't show €0.00 when everything is unpriced.",
+    "Optional: POST /portal/vet/done untick of an unknown row should return 404; allow /api/reliability/report for portal roles."
+  ],
+  "critical_code_review_comments": [
+    "core.py:256/386 PORTAL_PATHS prefix check is unsafe (see critical).",
+    "portals.py transport_tick: the measurement client_id includes the weight value, so every edit creates a new measurement.",
+    "portals.py trips() runs on every tick (it is called twice per POST) and loads up to 500 entries. Fine now; watch it on busy race days.",
+    "Portal.jsx data-testids use racecourse names with spaces (e.g. trip-Gowran Park). These work but are awkward to target as selectors."
+  ],
+  "updated_files": ["/app/backend/tests/test_portals_accounts_isolated.py"],
+  "success_rate": {"backend": "82% (9/11; both failures are one critical guard bug)", "frontend": "100% of flows tested"},
+  "seed_data_creation": "Isolated DB only (test_database_reliability): TEST_ Peptizole and Antepsin cards for today with 2-tube ticks; Going Racing Fairyhouse today, Navan in 2 days and Cork tomorrow (the Cork one sent from the UI); Fairyhouse 40mi, Navan 33mi; a Stomach Scope and a Vet Board for today (vet-ticked); a Leavers entry; Tramore Storm's weight changed and the horse unticked on Punchestown. Nothing was written to the preview DB. Preview role reset to trainer.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_portals_accounts_isolated.py -q -n 0 (it must be serial, because it switches preview role via POST /api/preview-role and always resets to trainer). The isolated :8002 uvicorn has no --reload, so restart it after code changes (python scripts/reliability_env.py start). For browser scripts use exec(open('/app/tests/pep_race_helpers.py').read(), globals()) and set WORK from /api/channels (Work = a42cc8db-... for the current seed). The test picks free horses dynamically, so reruns are OK.",
+  "rca of the issue": "Portal guard bypass: active_member checks request.url.path.startswith(PORTAL_PATHS) with PORTAL_PATHS = ('/api/me', '/api/portal/', '/api/push/', '/api/presence'). '/api/me' has no trailing slash, so it matches every path that begins with 'me', i.e. /api/meds/*, /api/measurements*, /api/messages/*. Repro: POST /api/preview-role {role:'driver'} then GET /api/meds/day -> 200 (expected 403). Mitigation: path == '/api/me' or path.startswith('/api/me/'), and the same for /api/presence."
+}

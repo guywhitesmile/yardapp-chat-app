@@ -101,7 +101,9 @@ async def vet_done(body: VetDoneIn, member: dict = Depends(require_perm("portal.
     if day > today_local():
         raise HTTPException(422, "Work can only be ticked on or after its day")
     if not body.done:  # untick: kept as a record, just no longer done
-        await db.vet_jobs.update_one({"date": day, "row_id": body.row_id}, {"$set": {"done": False, "undone_by": member["user_id"], "undone_at": now_iso()}})
+        r = await db.vet_jobs.update_one({"date": day, "row_id": body.row_id}, {"$set": {"done": False, "undone_by": member["user_id"], "undone_at": now_iso()}})
+        if not r.matched_count:
+            raise HTTPException(404, "That veterinary job was not ticked")
         return {"ok": True}
     row = next((r for r in await vet_rows(day, member) if r["row_id"] == body.row_id), None)
     if not row:
@@ -178,22 +180,24 @@ async def transport_tick(body: TickIn, member: dict = Depends(require_perm("port
         upd[f"{key}.weight_kg"] = round(body.weight_kg, 1)
         upd[f"{key}.went"] = True
     await db.transport_trips.update_one({"id": t["id"]}, {"$set": upd}, upsert=True)
-    if body.weight_kg is not None:  # the racing weight also goes in the horse's weights (shown in Dailies only on the Racing Weights card)
-        cid = f"trip|{t['id']}|{body.id}|{body.weight_kg}"
-        if not await db.measurements.find_one({"client_id": cid}):
+    if body.weight_kg is not None:  # the racing weight also goes in the horse's weights (one reading per trip, corrected in place; shown in Dailies only on the Racing Weights card)
+        cid, kg = f"trip|{t['id']}|{body.id}", round(body.weight_kg, 1)
+        if await db.measurements.find_one({"client_id": cid}):
+            await db.measurements.update_one({"client_id": cid}, {"$set": {"value": str(kg), "updated_at": now_iso()}, "$push": {"history": {"value": str(kg), "by": member["user_id"], "at": now_iso()}}})
+        else:
             at = now_iso()
-            doc = base_doc(member["user_id"], horse_id=body.id, type="weight", value=str(round(body.weight_kg, 1)), unit="kg", occurred_at=at, occurred_precision="time",
+            doc = base_doc(member["user_id"], horse_id=body.id, type="weight", value=str(kg), unit="kg", occurred_at=at, occurred_precision="time",
                            occurred_date=day, local_date=day, client_id=cid, recorder_id=member["user_id"], notes=f"Racing weight before the lorry — {body.racecourse}",
                            source={"transport_trip": t["id"]})
             await db.measurements.insert_one(doc)
-            await record_event(member["user_id"], "measurement.weight", [body.id], at, f"Racing weight {round(body.weight_kg, 1)}kg — {body.racecourse}",
+            await record_event(member["user_id"], "measurement.weight", [body.id], at, f"Racing weight {kg}kg — {body.racecourse}",
                                ref={"collection": "measurements", "id": doc["id"]})
     return next(x for x in await trips(day) if x["id"] == t["id"])
 
 
 async def racing_weights(day: str) -> list[dict]:
     return [{"horse": {"id": h["id"], "name": h["name"]}, "weight_kg": h["weight_kg"], "racecourse": t["racecourse"], "by": h.get("by"), "at": h.get("at")}
-            for t in await trips(day) for h in t["horses"] if h.get("weight_kg") is not None]
+            for t in await trips(day) for h in t["horses"] if h.get("weight_kg") is not None and h.get("went") is not False]
 
 
 # ---------------- Accounts by day ----------------

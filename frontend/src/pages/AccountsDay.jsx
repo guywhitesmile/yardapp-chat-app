@@ -18,7 +18,8 @@ function Section({ s, children }) {
         <I className="h-5 w-5 text-[#1f3a2e] shrink-0" />
         <span className="flex-1 min-w-0"><b className="block text-[17px] font-bold text-[#18261e]">{s.label}</b>
           <small className="block text-[13px] text-[#6b746d]" data-testid={`acct-sub-${s.key}`}>{s.count ? `${s.count} chargeable${s.to_price ? ` · ${s.to_price} to price` : ""}` : "Nothing chargeable"}</small></span>
-        {s.count > 0 && <span className="text-[16px] font-extrabold tnum text-[#18261e]" data-testid={`acct-total-${s.key}`}>{e2(s.total)}</span>}
+        {s.count > 0 && (s.total === 0 && s.to_price ? <span className="text-[13px] font-semibold text-[#B45309] whitespace-nowrap" data-testid={`acct-total-${s.key}`}>price to be set</span>
+          : <span className="text-[16px] font-extrabold tnum text-[#18261e]" data-testid={`acct-total-${s.key}`}>{e2(s.total)}</span>)}
         <ChevronDown className={`h-5 w-5 text-[#8a948c] transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
       {open && <div className="border-t border-[#eef0ea]">{s.count ? children : <p className="px-4 py-4 text-[14px] text-[#8a948c]">Nothing chargeable on this day</p>}</div>}

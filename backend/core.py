@@ -253,7 +253,8 @@ ROLE_LABELS = {"admin": "System administrator", "trainer": "Trainer", "accounts"
                "yard_staff": "Yard staff", "visiting_vet": "Vet (portal)", "driver": "Lorry driver", "pending": "Awaiting approval"}
 # vets and lorry drivers only ever see their own portal: every other part of the API is closed to them
 PORTAL_ROLES = {"visiting_vet": "vet", "driver": "transport"}
-PORTAL_PATHS = ("/api/me", "/api/portal/", "/api/push/", "/api/presence")
+PORTAL_PATHS = ("/api/portal/", "/api/push/", "/api/reliability/")
+PORTAL_EXACT = {"/api/me", "/api/presence"}
 ACTIVE = set(ROLES) - {"pending"}
 PERMS = {
     "chat.use": ACTIVE,
@@ -383,7 +384,7 @@ async def get_member_by_user(user_id: str) -> dict | None:
 async def active_member(request: Request, member: dict = Depends(current_member)) -> dict:
     if member["role"] == "pending":
         raise HTTPException(403, "Your account is awaiting approval by an administrator")
-    if member["role"] in PORTAL_ROLES and not request.url.path.startswith(PORTAL_PATHS):
+    if member["role"] in PORTAL_ROLES and request.url.path not in PORTAL_EXACT and not request.url.path.startswith(PORTAL_PATHS):
         raise HTTPException(403, "Not available in your portal")
     return member
 

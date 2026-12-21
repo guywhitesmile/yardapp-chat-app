@@ -73,7 +73,7 @@ function when(r, date) {
 }
 
 function OpRows({ rows, d, date, onOpen }) {
-  const st = (r) => (d?.past ? r.state_on_day : r.state);
+  const st = (r) => (r.vet_done ? "reported_completed" : d?.past ? r.state_on_day : r.state);  // ticked off by the vet counts as done
   const used = new Set();
   return SECTIONS.map(([name, test]) => {
     const list = rows.filter((r) => !used.has(r.row_id || r.op_id) && test(st(r), r));
