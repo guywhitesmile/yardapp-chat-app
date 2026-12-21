@@ -273,8 +273,9 @@ function RacingTrip({ s, set, dateRef }) {
   };
   const toggleStaff = (u) => { const ids = sel.includes(u.user_id) ? sel.filter((x) => x !== u.user_id) : [...sel, u.user_id]; setTrip({ staff: ids, staffNames: names(ids) }, true); setQ(""); };
   const pull = () => api.post("/portal/declarations/refresh").then(() => { toast.success("Checking HRI — this takes about a minute"); setTimeout(reload, 60000); }).catch((e) => toast.error(errMsg(e)));
-  const shown = (staff || []).filter((u) => sel.includes(u.user_id) || (q.trim() && u.name.toLowerCase().includes(q.trim().toLowerCase())));
+  const matches = q.trim() ? (staff || []).filter((u) => !sel.includes(u.user_id) && u.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8) : [];
   const dupNames = new Set((staff || []).map((u) => u.name).filter((n, i, a) => a.indexOf(n) !== i));
+  const who = (u) => `${u.name}${u.role === "driver" ? " (driver)" : dupNames.has(u.name) ? ` (${u.role.replace("_", " ")})` : ""}`;
   return (
     <div className="mt-1 space-y-2.5" data-testid="racing-trip">
       <div className="grid grid-cols-2 gap-2">
@@ -293,11 +294,27 @@ function RacingTrip({ s, set, dateRef }) {
               data-testid={`racing-horse-${h.horse_id || h.name}`}>{h.name}{h.race ? <span className="opacity-70 font-normal"> · {h.race}{h.off_time ? ` ${h.off_time}` : ""}</span> : null}{!h.horse_id && <span className="font-normal"> · not in YardApp</span>}</button>); })}
         </div></div>}
       {meeting && <div><span className="block text-[12px] text-[#667781] mb-1">Staff going {sel.length > 0 && <b className="text-[#1f3a2e]">· {sel.length}</b>}</span>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Start typing a name (staff or driver)" className={fieldCls} data-testid="racing-staff-search" />
-        <div className="flex flex-wrap gap-1.5 mt-1.5 max-h-[110px] overflow-y-auto" data-testid="racing-staff">
-          {shown.map((u) => <button key={u.user_id} type="button" onClick={() => toggleStaff(u)} className={chip(sel.includes(u.user_id))} data-testid={`racing-staff-${u.user_id}`}>{u.name}{u.role === "driver" ? " (driver)" : dupNames.has(u.name) ? ` (${u.role.replace("_", " ")})` : ""}</button>)}
-          {q.trim() && !shown.some((u) => !sel.includes(u.user_id)) && <span className="text-[13px] text-[#8a948c]">No staff match “{q}”</span>}
-        </div></div>}
+        <div className="relative">
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Start typing a name (staff or driver)" autoComplete="off" autoCapitalize="words"
+            onKeyDown={(e) => { if (e.key === "Enter" && matches[0]) { e.preventDefault(); toggleStaff(matches[0]); } }}
+            className="w-full h-9 rounded-lg border border-[#d1d7db] px-3 text-[15px] focus:outline-none focus:border-[#3d6b52]" data-testid="racing-staff-search" />
+          {q.trim() && (
+            <div className="relative z-30 mt-1 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid="racing-staff-options">
+              {matches.length ? matches.map((u) => (
+                <button key={u.user_id} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => toggleStaff(u)} className="block w-full text-left px-3.5 py-2.5 text-[16px] font-semibold text-[#18261e] border-b border-[#eef0ea] last:border-0 active:bg-[#e4eae0] hover:bg-[#f1f4ee]"
+                  data-testid={`racing-staff-option-${u.user_id}`}>{who(u)}</button>
+              )) : <p className="px-3 py-2 text-sm text-[#667781]" data-testid="racing-staff-none">No staff match “{q}”</p>}
+            </div>
+          )}
+        </div>
+        {sel.length > 0 && <div className="mt-1.5 rounded-lg bg-[#f7f8fa] px-2 py-1" data-testid="racing-staff">
+          {sel.map((id) => { const u = (staff || []).find((x) => x.user_id === id) || { user_id: id, name: (d.staffNames || [])[sel.indexOf(id)] || "?" }; return (
+            <div key={id} className="flex items-center gap-2 py-0.5 text-[14px] leading-5" data-testid={`racing-staff-${id}`}>
+              <span className="flex-1 min-w-0 truncate">{who(u)}</span>
+              <button type="button" onClick={() => toggleStaff(u)} aria-label="Remove staff" data-testid={`racing-staff-remove-${id}`}><X className="h-4 w-4 text-[#667781]" /></button>
+            </div>); })}
+        </div>}
+      </div>}
     </div>
   );
 }
