@@ -157,10 +157,12 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
         return {"collection": "structured_entries"}
     await record_event(member["user_id"], f"structured.{t}", [hid], when, line, ref={"collection": "structured_entries", "type": t}, source=src,
                        status={"instruction": "planned", "reported_completed": "completed"}.get(v["kind"], "observed"))
-    if FORMS[t].get("section") == "veterinary" and not await _already("plans", src):  # vet work shows in Dailies > Veterinary and the Vet portal for its day
+    cat = "vet" if FORMS[t].get("section") == "veterinary" else "farriery" if t == "farrier" else None
+    if cat and v["kind"] in ("instruction", "reported_completed") and not await _already("plans", src):  # shows in Dailies and the Vet / Farrier portal for its day
         import ledger
         done = v["kind"] == "reported_completed"
-        doc = {"id": uid(), "kind": "plans", "subtype": "instruction", "category": "vet", "horse_ids": [hid], "horse_id": hid, "text": line, "notes": entry.get("note"),
+        what = " · ".join(str(x) for k, x in v.items() if k not in ("date", "status", "kind", "note", "mode") and isinstance(x, (str, int, float)) and str(x).strip())
+        doc = {"id": uid(), "kind": "plans", "subtype": "instruction", "category": cat, "horse_ids": [hid], "horse_id": hid, "text": what or line, "notes": entry.get("note"),
                "status": "reported_completed" if done else "planned", "planned_for": day, "planned_date": day, "occurred_date": day, "occurred_precision": "date",
                "occurred_at": when, "created_at": now_iso(), "updated_at": now_iso(), "created_by": member["user_id"], "version": 1, "source": src, "history": []}
         await db.plans.insert_one(doc)

@@ -560,6 +560,11 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - 2026-12-21 You page restyled to match the other tabs: fixed green header (logo, title, name/role, view-as), grouped white cards (Yard, Accounts, Portals, Administration), notifications, inbox, install and sign out. /you, /accounts/day and /portal/* now use the green status-bar theme.
 - 2026-12-21 HRI declarations feed Going Racing.
 - 2026-12-21 When I Work staff sync (wiw.py, read-only).
+- 2026-12-21 Farrier portal.
+  - Role farrier "Farrier (portal)", portal.farrier = farrier/admin/trainer/barn_manager. /portal/farrier lists Dailies services rows with category farriery, and ticks are stored in farrier_jobs (soft untick).
+  - Structured Farrier / Feet (Requested/Completed) and veterinary forms create a plan op titled with the activity only.
+  - Accounts gains a Farrier section ("price to be set"), and Dailies rows show "done by farrier".
+  - Vet and farrier share portals.JOBS / JobsPortal.
   - Login is email + password (WIW_EMAIL/WIW_PASSWORD; the W-Key is optional and not needed), then /2/login for the workplace, then /2/users and /2/positions.
   - Staff are stored in staff_directory (id wiw:<id>; active from is_active, not deleted, not terminated; soft-inactive when missing) and linked to YardApp users by email or last-9-digit phone.
   - Runs daily at 05:30 (cron wheniwork-staff) and from Administration > staff > "Sync staff now".

@@ -73,7 +73,7 @@ function when(r, date) {
 }
 
 function OpRows({ rows, d, date, onOpen }) {
-  const st = (r) => (r.vet_done ? "reported_completed" : d?.past ? r.state_on_day : r.state);  // ticked off by the vet counts as done
+  const st = (r) => (r.vet_done || r.farrier_done ? "reported_completed" : d?.past ? r.state_on_day : r.state);  // ticked off by the vet / farrier counts as done
   const used = new Set();
   return SECTIONS.map(([name, test]) => {
     const list = rows.filter((r) => !used.has(r.row_id || r.op_id) && test(st(r), r));
@@ -86,7 +86,7 @@ function OpRows({ rows, d, date, onOpen }) {
           line={r.title} muted={["planned", "rescheduled", "instructed"].includes(st(r))} strike={st(r) === "cancelled"}
           warn={r.course_note || (r.abnormal ? "Above the yard's temperature threshold" : r.needs_review ? "Messages disagree — check" : st(r) === "unconfirmed" ? STATE_LABEL.unconfirmed : null)}
           meta={`${when(r, date)}${d.past && r.state !== r.state_on_day ? ` · later: ${STATE_LABEL[r.state] || r.state}` : ""}`}
-          tag={r.vet_done ? `done by vet${r.vet_done.by ? ` · ${r.vet_done.by}` : ""}` : r.verification === "verified" ? "verified" : ["reported_completed"].includes(st(r)) ? "reported, not verified" : null} />
+          tag={r.vet_done ? `done by vet${r.vet_done.by ? ` · ${r.vet_done.by}` : ""}` : r.farrier_done ? `done by farrier${r.farrier_done.by ? ` · ${r.farrier_done.by}` : ""}` : r.verification === "verified" ? "verified" : ["reported_completed"].includes(st(r)) ? "reported, not verified" : null} />
       ))}
     </div>);
   });

@@ -46,6 +46,7 @@ const [Tasks, Dailies, HorseDailiesDemo, DailyCategory, AccountsDaily, ChargeDet
   Incidents, Accounts, Invoices, Admin, Imports, Replay, AccountsDay, PortalApp] = Object.values(PAGES).map((f) => lazy(f));
 const VetPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.VetPortal })));
 const TransportPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.TransportPortal })));
+const FarrierPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.FarrierPortal })));
 const preloadPages = () => Object.values(PAGES).forEach((f) => f().catch(() => {}));
 
 const MeCtx = createContext(null);
@@ -194,6 +195,7 @@ function Signed() {
           <Route path="/accounts/day" element={<AccountsDay />} />
           <Route path="/portal/vet" element={<VetPortal me={me} back="/you" />} />
           <Route path="/portal/transport" element={<TransportPortal me={me} back="/you" />} />
+          <Route path="/portal/farrier" element={<FarrierPortal me={me} back="/you" />} />
           <Route path="/invoices" element={<Invoices />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/imports" element={<Imports />} />

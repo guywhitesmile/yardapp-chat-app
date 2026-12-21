@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useClerk } from "@clerk/react";
-import { Check, LogOut, Truck, Stethoscope, Users } from "lucide-react";
+import { Check, LogOut, Truck, Stethoscope, Users, Hammer } from "lucide-react";
 import { toast } from "sonner";
 import { api, useFetch, errMsg, fmtTime } from "@/lib/api";
 import { signOutDevice } from "@/lib/reliability";
@@ -30,34 +30,37 @@ function PortalFoot({ me }) {
   );
 }
 
-export function VetPortal({ me, back }) {
+const JOB = { vet: { title: "Vet Dailies", empty: "No veterinary work on this day", Icon: Stethoscope }, farrier: { title: "Farrier Dailies", empty: "No farrier work on this day", Icon: Hammer } };
+
+function JobsPortal({ kind, me, back }) {
   const [date, setDate] = useDay();
-  const { data, error, loading, setData } = useFetch(`/portal/vet?date=${date}`, [date]);
+  const { data, error, loading, setData } = useFetch(`/portal/${kind}?date=${date}`, [date]);
   const future = data && date > data.today;
   const tick = async (r) => {
     const done = !r.done;
     setData((d) => ({ ...d, rows: d.rows.map((x) => (x.row_id === r.row_id ? { ...x, done: done ? { done_by_name: me?.name, done_at: new Date().toISOString() } : null } : x)) }));
-    try { await api.post("/portal/vet/done", { date, row_id: r.row_id, done }); } catch (e) {
+    try { await api.post(`/portal/${kind}/done`, { date, row_id: r.row_id, done }); } catch (e) {
       toast.error(errMsg(e));
       setData((d) => ({ ...d, rows: d.rows.map((x) => (x.row_id === r.row_id ? r : x)) }));
     }
   };
   const rows = data?.rows || [];
+  const J = JOB[kind];
   return (
-    <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid="vet-portal">
-      <DailiesHeader title="Vet Dailies" date={date} setDate={setDate} back={back} backLabel="You" />
+    <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid={`${kind}-portal`}>
+      <DailiesHeader title={J.title} date={date} setDate={setDate} back={back} backLabel="You" />
       <div className="px-4 pt-4">
         <ErrorNote error={error} />
-        {loading && !data ? <Spinner /> : !rows.length ? <Empty testid="vet-empty">No veterinary work on this day</Empty> : <>
-          <p className="flex items-center gap-2 text-[14px] font-semibold text-[#56625a] mb-2" data-testid="vet-progress"><Stethoscope className="h-4 w-4" />{rows.filter((r) => r.done).length}/{rows.length} done</p>
+        {loading && !data ? <Spinner /> : !rows.length ? <Empty testid={`${kind}-empty`}>{J.empty}</Empty> : <>
+          <p className="flex items-center gap-2 text-[14px] font-semibold text-[#56625a] mb-2" data-testid={`${kind}-progress`}><J.Icon className="h-4 w-4" />{rows.filter((r) => r.done).length}/{rows.length} done</p>
           <div className="space-y-2">
             {rows.map((r) => (
-              <div key={r.row_id} className="flex items-center gap-3 rounded-[14px] bg-white border border-[#e7e8e1] px-3 py-2.5" data-testid={`vet-row-${r.row_id}`}>
-                <Tick on={!!r.done} onClick={() => tick(r)} disabled={future} testid={`vet-tick-${r.row_id}`} />
+              <div key={r.row_id} className="flex items-center gap-3 rounded-[14px] bg-white border border-[#e7e8e1] px-3 py-2.5" data-testid={`${kind}-row-${r.row_id}`}>
+                <Tick on={!!r.done} onClick={() => tick(r)} disabled={future} testid={`${kind}-tick-${r.row_id}`} />
                 <div className="flex-1 min-w-0 leading-[1.25]">
                   <b className="block text-[16.5px] font-bold text-[#18261e]">{r.horses.filter(Boolean).join(", ") || "—"}</b>
                   <span className="block text-[14px] text-[#374151]">{r.title}</span>
-                  {r.done && <span className="block text-[13px] font-semibold text-[#15803D]" data-testid={`vet-done-${r.row_id}`}>Done · {r.done.done_by_name} {fmtTime(r.done.done_at)}</span>}
+                  {r.done && <span className="block text-[13px] font-semibold text-[#15803D]" data-testid={`${kind}-done-${r.row_id}`}>Done · {r.done.done_by_name} {fmtTime(r.done.done_at)}</span>}
                 </div>
               </div>
             ))}
@@ -69,6 +72,9 @@ export function VetPortal({ me, back }) {
     </div>
   );
 }
+
+export const VetPortal = (p) => <JobsPortal kind="vet" {...p} />;
+export const FarrierPortal = (p) => <JobsPortal kind="farrier" {...p} />;
 
 function Weight({ h, save }) {
   const [v, setV] = useState(h.weight_kg != null ? String(h.weight_kg) : "");
@@ -139,5 +145,5 @@ export function TransportPortal({ me, back }) {
 
 // the whole app for a visiting vet or a lorry driver: just their own dailies
 export default function PortalApp({ me }) {
-  return me.portal === "vet" ? <VetPortal me={me} /> : <TransportPortal me={me} />;
+  return me.portal === "vet" ? <VetPortal me={me} /> : me.portal === "farrier" ? <FarrierPortal me={me} /> : <TransportPortal me={me} />;
 }

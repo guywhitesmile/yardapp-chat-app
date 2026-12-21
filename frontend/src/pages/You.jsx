@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useClerk } from "@clerk/react";
-import { Pill, Scissors, Trophy, Truck, ShieldAlert, Receipt, FileInput, Settings, Upload, Bell, LogOut, ChevronRight, History, CalendarDays, Stethoscope, Bus, Smartphone } from "lucide-react";
+import { Pill, Scissors, Trophy, Truck, ShieldAlert, Receipt, FileInput, Settings, Upload, Bell, LogOut, ChevronRight, History, CalendarDays, Stethoscope, Bus, Smartphone, Hammer } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
 import { signOutDevice } from "@/lib/reliability";
@@ -23,6 +23,7 @@ const GROUPS = [
   ]],
   ["Portals", [
     { to: "/portal/vet", label: "Vet Dailies (vet portal)", icon: Stethoscope, perm: "portal.vet" },
+    { to: "/portal/farrier", label: "Farrier Dailies (farrier portal)", icon: Hammer, perm: "portal.farrier" },
     { to: "/portal/transport", label: "Transport Dailies (drivers)", icon: Bus, perm: "portal.transport" },
   ]],
   ["Administration", [

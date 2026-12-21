@@ -84,20 +84,34 @@ async def set_miles(body: MilesIn, member: dict = Depends(require_perm("accounts
     return await courses()
 
 
-# ---------------- Vet portal ----------------
-async def vet_rows(day: str, member: dict) -> list[dict]:
+# ---------------- Vet and Farrier portals ----------------
+# kind -> (ticks collection, Dailies group, category within the group, word used in messages)
+JOBS = {"vet": ("vet_jobs", "veterinary", None, "Vet"), "farrier": ("farrier_jobs", "services", "farriery", "Farrier")}
+
+
+async def job_rows(kind: str, day: str, member: dict) -> list[dict]:
     from ledger import dailies2
-    d = await dailies2(day, {**member, "role": "vet"})  # the visiting vet sees every horse with veterinary work that day
-    done = {j["row_id"]: j for j in await find_all("vet_jobs", {"date": day, "done": True})}
+    coll, group, cat, _ = JOBS[kind]
+    d = await dailies2(day, {**member, "role": "vet"})  # the visiting vet / farrier sees every horse with their kind of work that day
+    done = {j["row_id"]: j for j in await find_all(coll, {"date": day, "done": True})}
     return [{"row_id": r["row_id"], "op_id": r["op_id"], "title": r["title"], "horses": r["horses"], "horse_ids": r.get("horse_ids") or [],
-             "state": r["state"], "done": done.get(r["row_id"])} for r in d["groups"].get("veterinary", [])]
+             "state": r["state"], "done": done.get(r["row_id"])} for r in d["groups"].get(group, []) if not cat or r.get("category") == cat]
+
+
+async def _day_view(kind: str, date: str, member: dict):
+    day = _day(date)
+    rows = await job_rows(kind, day, member)
+    return {"date": day, "today": today_local(), "rows": rows, "done": sum(1 for r in rows if r["done"])}
 
 
 @router.get("/portal/vet")
 async def vet_day(date: str = "", member: dict = Depends(require_perm("portal.vet"))):
-    day = _day(date)
-    rows = await vet_rows(day, member)
-    return {"date": day, "today": today_local(), "rows": rows, "done": sum(1 for r in rows if r["done"])}
+    return await _day_view("vet", date, member)
+
+
+@router.get("/portal/farrier")
+async def farrier_day(date: str = "", member: dict = Depends(require_perm("portal.farrier"))):
+    return await _day_view("farrier", date, member)
 
 
 class VetDoneIn(BaseModel):
@@ -106,27 +120,37 @@ class VetDoneIn(BaseModel):
     done: bool = True
 
 
-@router.post("/portal/vet/done")
-async def vet_done(body: VetDoneIn, member: dict = Depends(require_perm("portal.vet"))):
+async def _tick(kind: str, body: VetDoneIn, member: dict):
+    coll, _, _, word = JOBS[kind]
     day = _day(body.date)
     if day > today_local():
         raise HTTPException(422, "Work can only be ticked on or after its day")
     if not body.done:  # untick: kept as a record, just no longer done
-        r = await db.vet_jobs.update_one({"date": day, "row_id": body.row_id}, {"$set": {"done": False, "undone_by": member["user_id"], "undone_at": now_iso()}})
+        r = await db[coll].update_one({"date": day, "row_id": body.row_id}, {"$set": {"done": False, "undone_by": member["user_id"], "undone_at": now_iso()}})
         if not r.matched_count:
-            raise HTTPException(404, "That veterinary job was not ticked")
+            raise HTTPException(404, "That job was not ticked")
         return {"ok": True}
-    row = next((r for r in await vet_rows(day, member) if r["row_id"] == body.row_id), None)
+    row = next((r for r in await job_rows(kind, day, member) if r["row_id"] == body.row_id), None)
     if not row:
-        raise HTTPException(404, "That veterinary job is not on this day's list")
+        raise HTTPException(404, "That job is not on this day's list")
     if row["done"]:
         return {"ok": True, "repeat": True}
     doc = {"date": day, "row_id": body.row_id, "op_id": row["op_id"], "title": row["title"], "horses": row["horses"], "horse_ids": row["horse_ids"],
            "done": True, "done_by": member["user_id"], "done_by_name": member.get("name"), "done_at": now_iso()}
-    await db.vet_jobs.update_one({"date": day, "row_id": body.row_id}, {"$set": doc}, upsert=True)
-    await record_event(member["user_id"], "vet.done", row["horse_ids"], doc["done_at"], f"Vet work done: {row['title']} — {member.get('name')}",
-                       ref={"collection": "vet_jobs", "id": body.row_id})
+    await db[coll].update_one({"date": day, "row_id": body.row_id}, {"$set": doc}, upsert=True)
+    await record_event(member["user_id"], f"{kind}.done", row["horse_ids"], doc["done_at"], f"{word} work done: {row['title']} — {member.get('name')}",
+                       ref={"collection": coll, "id": body.row_id})
     return {"ok": True}
+
+
+@router.post("/portal/vet/done")
+async def vet_done(body: VetDoneIn, member: dict = Depends(require_perm("portal.vet"))):
+    return await _tick("vet", body, member)
+
+
+@router.post("/portal/farrier/done")
+async def farrier_done(body: VetDoneIn, member: dict = Depends(require_perm("portal.farrier"))):
+    return await _tick("farrier", body, member)
 
 
 # ---------------- Transport portal ----------------
@@ -228,6 +252,8 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
     treat = [{"horse": {"id": h, "name": hs.get(h, {}).get("name", "?")}, "items": it} for h, it in sorted(by_h.items(), key=lambda x: hs.get(x[0], {}).get("name", ""))]
     vet = [{"title": j["title"], "horses": j["horses"], "by": j.get("done_by_name"), "at": j.get("done_at"), "amount": None}
            for j in await find_all("vet_jobs", {"date": day, "done": True}, sort=[("done_at", 1)])]
+    farrier = [{"title": j["title"], "horses": j["horses"], "by": j.get("done_by_name"), "at": j.get("done_at"), "amount": None}
+               for j in await find_all("farrier_jobs", {"date": day, "done": True}, sort=[("done_at", 1)])]
     tr = await trips(day)
     racing = [{"racecourse": t["racecourse"], "horses": [{"name": h["name"], "weight_kg": h.get("weight_kg")} for h in t["horses"] if h.get("went")], "amount": None} for t in tr]
     racing = [r for r in racing if r["horses"]]
@@ -241,6 +267,7 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
     sections = [
         {"key": "treatments", "label": "Treatments & Medication", "horses": treat, **tot([i for h in treat for i in h["items"]])},
         {"key": "veterinary", "label": "Veterinary", "jobs": vet, **tot(vet)},
+        {"key": "farrier", "label": "Farrier", "jobs": farrier, **tot(farrier)},
         {"key": "racing", "label": "Racing", "trips": racing, **tot(racing)},
         {"key": "transport", "label": "Transport", "trips": transport, **tot(transport)},
     ]

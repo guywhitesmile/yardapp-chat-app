@@ -244,15 +244,15 @@ async def update_versioned(coll: str, doc_id: str, expected_version: int | None,
 
 
 # ---------------- roles & permissions ----------------
-ROLES = ["admin", "trainer", "accounts", "barn_manager", "racing_office", "vet", "hs_manager", "yard_staff", "visiting_vet", "driver", "pending"]
+ROLES = ["admin", "trainer", "accounts", "barn_manager", "racing_office", "vet", "hs_manager", "yard_staff", "visiting_vet", "farrier", "driver", "pending"]
 DEFAULT_ROLE = "pending"
 RETIRED_ROLES: dict = {}
 RANK = {r: len(ROLES) - i for i, r in enumerate(ROLES)}
 ROLE_LABELS = {"admin": "System administrator", "trainer": "Trainer", "accounts": "Accounts", "barn_manager": "Barn manager",
                "racing_office": "Racing office", "vet": "Veterinary-authorised", "hs_manager": "Health & safety manager",
-               "yard_staff": "Yard staff", "visiting_vet": "Vet (portal)", "driver": "Lorry driver", "pending": "Awaiting approval"}
+               "yard_staff": "Yard staff", "visiting_vet": "Vet (portal)", "farrier": "Farrier (portal)", "driver": "Lorry driver", "pending": "Awaiting approval"}
 # vets and lorry drivers only ever see their own portal: every other part of the API is closed to them
-PORTAL_ROLES = {"visiting_vet": "vet", "driver": "transport"}
+PORTAL_ROLES = {"visiting_vet": "vet", "farrier": "farrier", "driver": "transport"}
 PORTAL_PATHS = ("/api/portal/", "/api/push/", "/api/reliability/")
 PORTAL_EXACT = {"/api/me", "/api/presence"}
 ACTIVE = set(ROLES) - {"pending"}
@@ -285,6 +285,7 @@ PERMS = {
     "staff.manage": {"admin", "trainer", "barn_manager"},
     "accounts.daily": {"admin", "trainer", "accounts"},  # day-by-day Accounts with prices
     "portal.vet": {"visiting_vet", "admin", "trainer", "vet"},
+    "portal.farrier": {"farrier", "admin", "trainer", "barn_manager"},
     "portal.transport": {"driver", "admin", "trainer", "racing_office"},
 }
 

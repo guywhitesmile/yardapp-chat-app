@@ -672,7 +672,7 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
             if st in ("planned", "rescheduled") and (det.get("occurred_date") or "9999") < today_local():
                 st = "unconfirmed"
             groups.setdefault(GROUPS.get(o.get("category")) or o.get("group") or "other", []).append({
-                "op_id": o["id"], "row_id": f"{o['id']}:{','.join(hids)}" if len(hids) < len(o.get("horse_ids") or []) else o["id"],
+                "op_id": o["id"], "row_id": f"{o['id']}:{','.join(hids)}" if len(hids) < len(o.get("horse_ids") or []) else o["id"], "category": o.get("category"),
                 "horses": [hs.get(h, {}).get("name") for h in hids], "horse_ids": list(hids), "partial": o.get("partial", False),
                 "title": v.get("title") or o.get("title"), "state": st, "state_on_day": (day_state or "not_yet_reported") if past else st, "course_note": note_of(o),
                 "date": det.get("occurred_date"), "at": det.get("occurred_at"), "precision": det.get("occurred_precision"), "stage": o.get("stage"),
@@ -699,6 +699,10 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     for r in out["groups"].get("veterinary", []):  # ticked off by the vet in the Vet portal
         if r["row_id"] in vd:
             r["vet_done"] = {"by": vd[r["row_id"]].get("done_by_name"), "at": vd[r["row_id"]]["done_at"]}
+    fd = {j["row_id"]: j for j in await find_all("farrier_jobs", {"date": date, "done": True})}
+    for r in out["groups"].get("services", []):  # ticked off by the farrier in the Farrier portal
+        if r["row_id"] in fd:
+            r["farrier_done"] = {"by": fd[r["row_id"]].get("done_by_name"), "at": fd[r["row_id"]]["done_at"]}
     return out
 
 
