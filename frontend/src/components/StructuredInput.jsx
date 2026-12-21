@@ -254,7 +254,8 @@ function DateField({ label, value, onChange, min, strong, testid, btnRef }) {
 const insertAt = (list, e, at) => (at == null ? [...list, e] : [...list.slice(0, at), e, ...list.slice(at)]);
 
 // Going Racing: the day, a racecourse with HRI declarations that day, its declared horses, and the staff going
-const chip = (on) => `h-9 px-3 rounded-full text-[14px] font-semibold border transition-colors ${on ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white text-[#1f3a2e] border-[#cfd8cc] active:bg-[#eef1ea]"}`;
+// "Race 3 · 2:20PM" from HRI's race number and off time
+export const raceLine = (v) => [v?.race && `Race ${v.race}`, v?.off_time].filter(Boolean).join(" · ");
 function RacingTrip({ s, set, dateRef }) {
   const d = s.draft;
   const { data: decl, reload } = useFetch(d.rdate ? `/portal/declarations?date=${d.rdate}` : null, [d.rdate]);
@@ -290,8 +291,9 @@ function RacingTrip({ s, set, dateRef }) {
       {meeting && <div><span className="block text-[12px] text-[#667781] mb-1">Declared at {meeting.racecourse} — tap who's running {s.entries.length > 0 && <b className="text-[#1f3a2e]">· {s.entries.length}</b>}</span>
         <div className="flex flex-wrap gap-1.5" data-testid="racing-declared">
           {meeting.horses.map((h) => { const on = s.entries.some((e) => e.horse_id === h.horse_id); return (
-            <button key={h.name} type="button" disabled={!h.horse_id} onClick={() => toggleHorse(h)} className={`${chip(on)} disabled:opacity-40`} title={h.horse_id ? "" : "Not in YardApp's horse list"}
-              data-testid={`racing-horse-${h.horse_id || h.name}`}>{h.name}{h.race ? <span className="opacity-70 font-normal"> · {h.race}{h.off_time ? ` ${h.off_time}` : ""}</span> : null}{!h.horse_id && <span className="font-normal"> · not in YardApp</span>}</button>); })}
+            <button key={h.name} type="button" disabled={!h.horse_id} onClick={() => toggleHorse(h)} className={`min-h-9 px-3 py-1 rounded-[14px] text-left border transition-colors ${on ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white text-[#1f3a2e] border-[#cfd8cc] active:bg-[#eef1ea]"} disabled:opacity-40`}
+              data-testid={`racing-horse-${h.horse_id || h.name}`}><span className="block text-[14px] font-semibold leading-[18px]">{h.name}</span>
+              {(raceLine(h) || !h.horse_id) && <span className="block text-[12px] leading-[15px] opacity-75">{[raceLine(h), !h.horse_id && "not in YardApp"].filter(Boolean).join(" · ")}</span>}</button>); })}
         </div></div>}
       {meeting && <div><span className="block text-[12px] text-[#667781] mb-1">Staff going {sel.length > 0 && <b className="text-[#1f3a2e]">· {sel.length}</b>}</span>
         <div className="relative">

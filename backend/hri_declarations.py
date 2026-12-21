@@ -58,7 +58,7 @@ def parse(rows: list) -> tuple[list, list]:
             bad.append(sorted(r.keys()) if isinstance(r, dict) else str(type(r)))
             continue
         good.append({"horse_name": " ".join(str(name).split()), "racecourse": _course(course), "date": day,
-                     "race": _pick(r, "Race", "RaceLetter", "RaceNumber"), "race_name": _pick(r, "RaceName"),
+                     "race": _pick(r, "RaceNumber", "RaceNo", "Race", "RaceLetter"), "race_name": _pick(r, "RaceName"),
                      "off_time": _pick(r, "OffTime", "OffTimeScheduled", "ScheduledOffTime"), "rider": _pick(r, "RiderDisplayName", "Rider", "RiderName")})
     return good, bad
 
