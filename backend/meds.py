@@ -185,8 +185,9 @@ async def horse_courses(treatments: list) -> None:
 
 @router.get("/meds/day")
 async def meds_day(date: str = "", member: dict = Depends(active_member)):
+    from portals import _day
+    day = _day(date)
     await backfill()
-    day = date or today_local()
     _d(day)
     allowed = await allowed_horse_ids(member)
     q = {"course.status": {"$in": ["scheduled", "cancelled"]}, "start_date": {"$lte": day}, "end_date": {"$gte": day}}
@@ -289,6 +290,8 @@ def _clock(v: str | None) -> str:
 
 @router.post("/meds/confirm")
 async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.confirm"))):
+    from portals import _day
+    _day(body.date)
     old = await db.administrations.find_one({"client_id": body.client_id}, {"_id": 0})
     if old:
         return {"ok": True, "repeat": True, "administration": _adm_view(old)}  # the same tick sent again (retry after no signal): one record only

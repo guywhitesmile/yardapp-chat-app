@@ -8,8 +8,6 @@ import threading
 import uuid
 from datetime import date, timedelta
 
-import requests
-
 from test_journeys import BASE, DB, D, H, accounts, call, cid, horse, meds_rows, structured, today
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "backend"))

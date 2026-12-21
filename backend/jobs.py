@@ -46,6 +46,9 @@ async def horse_keys(text: str) -> list:
 async def enqueue(msg: dict, actor, force: bool = False, reason: str = "new_message", identity: str = "posting_snapshot") -> dict | None:
     """`actor` is the posting member snapshot (authority at posting time) or a bare user id (identity then recorded as a fallback)."""
     from ai import PROMPT_VERSION
+    ch = await db.channels.find_one({"id": msg.get("channel_id")}, {"_id": 0, "confidential": 1, "restricted": 1})
+    if not ch or ch.get("confidential") or ch.get("restricted"):  # confidential chats never enter the AI queue at all
+        return None
     snap = author_snapshot(actor) if isinstance(actor, dict) else None
     actor_id = actor["user_id"] if isinstance(actor, dict) else actor
     key = job_key(msg["id"], PROMPT_VERSION) + (f"|re{now_iso()}" if force else "")

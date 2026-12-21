@@ -612,3 +612,16 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
     - The two Accounts views can double-count medication.
     - Accounts-by-day has no owner split.
     - Several isolated tests are stale.
+
+- 2026-12-21 Hardening programme from the independent audit (NOT published; waiting for user review). Report: /app/audit/DEVELOPMENT_REPORT_2026-12-21.md
+  - All 14 independent-check failures fixed, each with a regression test in audit/test_audit_findings.py. The audit suite (audit_env.py test) gives 49 passed: journeys + findings + adversarial tests.
+  - All 15 older failures were investigated: they were stale tests or test-setup problems, not product bugs. The tests were updated to the agreed rules. Older isolated suites: 55 passed.
+  - Rules applied:
+    - Farrier work is never an owner charge.
+    - Day-by-day Accounts is the single normal Accounts screen; the legacy one is history only and makes no new charge candidates.
+    - Only Peptizole and Antepsin are priced; everything else is "rule to be agreed".
+    - A weight alone is not travel; staff-only trips are evidence only.
+    - Confidential and restricted chats are never enqueued for AI (jobs.enqueue).
+    - Bad dates return 422 (meds/day, meds/confirm, dailies2).
+  - Open decisions are in the report, under "Not done yet": retired Accounts visibility, showing staff-only trips, more than one trip per course per day, chargeability rules, single-day Finishers, staff ticking across barns, intelligence activation and AI spend.
+  - Running the older suites needs a 3s wait after setup and the test Clerk keys from backend/.env. Do not override CLERK_* in the shell.

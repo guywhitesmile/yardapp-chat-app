@@ -8,6 +8,8 @@ from datetime import date, timedelta
 
 import pytest
 import requests
+
+HTTP = requests.Session()  # one kept-alive connection pool: the container has only ~1000 local ports
 from pymongo import MongoClient
 
 BASE = f"http://127.0.0.1:{os.environ.get('AUDIT_PORT', '8030')}"
@@ -16,7 +18,7 @@ assert DB.name.endswith("_audit")
 
 
 def today():
-    return requests.get(f"{BASE}/api/meds/day", headers=H("demo_trainer")).json()["date"]
+    return HTTP.get(f"{BASE}/api/meds/day", headers=H("demo_trainer")).json()["date"]
 
 
 def D(n=0):
@@ -28,7 +30,7 @@ def H(user):
 
 
 def call(user, method, path, **kw):
-    return requests.request(method, BASE + path, headers=H(user), timeout=60, **kw)
+    return HTTP.request(method, BASE + path, headers=H(user), timeout=60, **kw)
 
 
 def cid(name="Work"):

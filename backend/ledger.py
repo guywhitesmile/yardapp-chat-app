@@ -642,6 +642,8 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     """Ledger-based Dailies. For past days each row carries the status known at the end of that day (`state_on_day`)
     as well as today's current status (`state`), so later outcomes never rewrite history."""
     from core import horses_by_id, today_local
+    from portals import _day
+    date = _day(date)
     ops = await query(member, {"$or": [{"occurred_date": date}, {"day_keys": date}, {"history.at": {"$regex": f"^{date}"}}]}, limit=1000, sort=[("occurred_date", 1)])
     # medication courses are shown as the Treatments & Medication checklist (meds.py), not again as rows here
     ins_ids = {l["id"] for o in ops for l in o.get("links") or [] if l.get("collection") == "treatment_instructions"}
