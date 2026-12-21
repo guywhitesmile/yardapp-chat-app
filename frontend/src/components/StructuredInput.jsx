@@ -4,7 +4,7 @@ import { format, parseISO, addDays } from "date-fns";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { toast } from "sonner";
-import { useFetch, api, errMsg } from "@/lib/api";
+import { useFetch, api, errMsg, todayDublin } from "@/lib/api";
 
 export const STYPES = [
   { key: "peptizole", label: "Peptizole", fields: "dates" },
@@ -260,7 +260,7 @@ function RacingTrip({ s, set, dateRef }) {
   const { data: decl, reload } = useFetch(d.rdate ? `/portal/declarations?date=${d.rdate}` : null, [d.rdate]);
   const { data: staff } = useFetch("/portal/staff");
   const [q, setQ] = useState("");
-  useEffect(() => { if (!d.rdate) set({ ...s, draft: { ...d, rdate: format(addDays(new Date(), 1), "yyyy-MM-dd") } }); });  // tomorrow's racing by default
+  useEffect(() => { if (!d.rdate) set({ ...s, draft: { ...d, rdate: format(addDays(parseISO(todayDublin()), 1), "yyyy-MM-dd") } }); });  // tomorrow's racing (Irish date) by default
   const meeting = (decl?.meetings || []).find((m) => m.racecourse === d.course);
   const sel = d.staff || [];
   const names = (ids) => (staff || []).filter((u) => ids.includes(u.user_id)).map((u) => u.name);
@@ -274,6 +274,7 @@ function RacingTrip({ s, set, dateRef }) {
   const toggleStaff = (u) => { const ids = sel.includes(u.user_id) ? sel.filter((x) => x !== u.user_id) : [...sel, u.user_id]; setTrip({ staff: ids, staffNames: names(ids) }, true); setQ(""); };
   const pull = () => api.post("/portal/declarations/refresh").then(() => { toast.success("Checking HRI — this takes about a minute"); setTimeout(reload, 60000); }).catch((e) => toast.error(errMsg(e)));
   const shown = (staff || []).filter((u) => sel.includes(u.user_id) || (q.trim() && u.name.toLowerCase().includes(q.trim().toLowerCase())));
+  const dupNames = new Set((staff || []).map((u) => u.name).filter((n, i, a) => a.indexOf(n) !== i));
   return (
     <div className="mt-1 space-y-2.5" data-testid="racing-trip">
       <div className="grid grid-cols-2 gap-2">
@@ -289,12 +290,12 @@ function RacingTrip({ s, set, dateRef }) {
         <div className="flex flex-wrap gap-1.5" data-testid="racing-declared">
           {meeting.horses.map((h) => { const on = s.entries.some((e) => e.horse_id === h.horse_id); return (
             <button key={h.name} type="button" disabled={!h.horse_id} onClick={() => toggleHorse(h)} className={`${chip(on)} disabled:opacity-40`} title={h.horse_id ? "" : "Not in YardApp's horse list"}
-              data-testid={`racing-horse-${h.horse_id || h.name}`}>{h.name}{h.race ? <span className="opacity-70 font-normal"> · {h.race}{h.off_time ? ` ${h.off_time}` : ""}</span> : null}</button>); })}
+              data-testid={`racing-horse-${h.horse_id || h.name}`}>{h.name}{h.race ? <span className="opacity-70 font-normal"> · {h.race}{h.off_time ? ` ${h.off_time}` : ""}</span> : null}{!h.horse_id && <span className="font-normal"> · not in YardApp</span>}</button>); })}
         </div></div>}
       {meeting && <div><span className="block text-[12px] text-[#667781] mb-1">Staff going {sel.length > 0 && <b className="text-[#1f3a2e]">· {sel.length}</b>}</span>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Start typing a name (staff or driver)" className={fieldCls} data-testid="racing-staff-search" />
         <div className="flex flex-wrap gap-1.5 mt-1.5 max-h-[110px] overflow-y-auto" data-testid="racing-staff">
-          {shown.map((u) => <button key={u.user_id} type="button" onClick={() => toggleStaff(u)} className={chip(sel.includes(u.user_id))} data-testid={`racing-staff-${u.user_id}`}>{u.name}{u.role === "driver" ? " (driver)" : ""}</button>)}
+          {shown.map((u) => <button key={u.user_id} type="button" onClick={() => toggleStaff(u)} className={chip(sel.includes(u.user_id))} data-testid={`racing-staff-${u.user_id}`}>{u.name}{u.role === "driver" ? " (driver)" : dupNames.has(u.name) ? ` (${u.role.replace("_", " ")})` : ""}</button>)}
           {q.trim() && !shown.some((u) => !sel.includes(u.user_id)) && <span className="text-[13px] text-[#8a948c]">No staff match “{q}”</span>}
         </div></div>}
     </div>

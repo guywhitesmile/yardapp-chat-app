@@ -558,4 +558,12 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - New chat category Going Racing: race day (default tomorrow), racecourse (26 Irish courses), horses and staff. Transport Dailies (/portal/transport) has one trip per racecourse. The driver ticks horses and staff and enters weights in kg (250–800), stored in transport_trips. Each weight goes to the horse's weights as one corrected reading per trip, and to a new Racing Weights card in Dailies > Horse Monitoring. The Leavers and Racing Weights cards are collapsed, with a down chevron.
   - Tested in iteration_38 (isolated DB). A critical guard prefix bug (/api/me also matched /api/meds) was fixed afterwards.
 - 2026-12-21 You page restyled to match the other tabs: fixed green header (logo, title, name/role, view-as), grouped white cards (Yard, Accounts, Portals, Administration), notifications, inbox, install and sign out. /you, /accounts/day and /portal/* now use the green status-bar theme.
+- 2026-12-21 HRI declarations feed Going Racing.
+  - hri_client.fetch_declarations is a read-only login followed by GET /HRIWS/api/NonRunners/FetchDeclaredHorsesForNonRunners (the Non-Runners/Reserves screen).
+  - hri_declarations.py stores rows in hri_declarations (key date|course|horse, active flag; HRI withdrawals are soft, and are only applied when HRI's answer was fully read). Status is kept in config hri_declarations_status.
+  - A cron hri-declarations runs at 11:00 Dublin, LIVE only. A manual "Check HRI now" calls POST /api/portal/declarations/refresh (racing.manage/admin).
+  - Going Racing: day → racecourses with declarations → tap the declared horses (declared only; validated server-side) → type to search staff, drivers included.
+  - The real field names of declared rows are still unconfirmed (no Irish declarations until 23 Dec 10:00). The parser accepts HorseName/RaceCourseName|Venue/DateMeeting and records unreadable rows in the status doc. Check after 23 Dec.
+  - NOTE: each HRI login ends any other session on that HRI account.
+  - Tested in iteration_39.
   - Future: pull HRI declarations into Going Racing; distances from Google Maps; price lists for vet, racing, transport and supplements; approve to Yardman.

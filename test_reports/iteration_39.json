@@ -1,0 +1,40 @@
+{
+  "summary": "Tested Going Racing built from HRI declarations, against the isolated backend :8002 (db test_database_reliability) only. Declarations were seeded with scripts/decl_seed_isolated.py for tomorrow, 2026-12-22. Browser runs used the preview URL at 390x844 with /api routed to :8002. The refresh endpoint was never called as an allowed role, so no HRI login happened; only the yard_staff 403 path was tried. Backend: new pytest file, 12/12 pass. GET /portal/declarations groups Leopardstown (3) and Limerick (3, one row with horse_id null 'Not In Yard (IRE)'), and the withdrawn Portlaw Legend is left out. A day with no declarations returns []. going_racing: a declared horse returns 200 with race/off_time in the values. These return 422 '... is not declared at ... in HRI': an undeclared horse, the withdrawn horse, the wrong course, the wrong date. Two meetings in one message also return 422. /portal/staff includes role=driver (checked with a TEST_ driver user), and a driver's staff_id is accepted with the name resolved. Refresh as yard_staff gives 403. Cron with no bearer, or a wrong one, gives 401. Frontend: every flow in the request passed. There is no horse search, '+ Add horse to list' or note field. Race day defaults to 22/12/2026. The racecourse select shows 'Leopardstown (3)' and 'Limerick (3)'. Limerick chips show the race letter and off time, and Not In Yard is disabled. Tapping chips toggles them, and the bar reads '2 horses ready to send' / '1 horse ready to send'. Staff chips are hidden until you type: 'lar' shows 'TEST Lorry Larry (driver)', 'pád' shows the matches plus the selected staff, and 'zzz' shows 'No staff match'. Selected staff stay visible. Changing the racecourse or the date clears the horses but keeps the staff. The sent card shows 'Going Racing', 'Limerick · Tue, 22 Dec', both horses and 'Staff: TEST Lorry Larry, Pádraig Kelly'. On 30/12 the course select is disabled ('None declared') and racing-no-declarations shows 'Check HRI now'; it was not clicked. Regression: /portal/transport?date=2026-12-22 shows the Limerick trip with both horses and both staff, and the Leopardstown trip.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "hri_declarations.refresh()", "issue": "Risk of wiping all upcoming declarations. Rows are marked withdrawn (active=False) when their key is missing from `seen`, for every date >= today. If HRI returns rows the parser can't read (real field names are not yet known before 23 Dec), or an empty list by mistake, `seen` is empty and every upcoming declaration is turned off. Going Racing would then refuse all horses. Only mark withdrawals when unreadable_rows == 0, and consider skipping it when the list is empty but active rows exist."},
+      {"endpoint": "GET /api/portal/declarations", "issue": "The date is not validated. ?date=notadate returns 200 with an empty list; it should return 422."},
+      {"endpoint": "tests/test_portals_accounts_isolated.py", "issue": "The iteration-38 tests test_going_racing_and_ticks and test_future_tick_422 now fail with 422. This is expected: they send undeclared horses to Fairyhouse/Navan. Seed declarations in those tests, or move them onto the declared horses."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Going Racing composer", "issues": [
+        "Staff with the same name show as identical chips (e.g. two 'Pádraig Kelly' when typing 'pád'), so there is no way to tell them apart.",
+        "The disabled 'Not In Yard (IRE)' chip explains itself only through a title tooltip, which phones never show. Add a short visible hint, e.g. 'not in YardApp'.",
+        "The race day default uses the device's local date (new Date()), not Europe/Dublin. This is fine for Irish users."
+      ]},
+      {"screen": "Going Racing card", "issues": ["The values include race letter and off time, but the card leaves them out. Showing e.g. 'Glencairn Flyer · C 1:10PM' would help staff."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_hri_declarations_isolated.py", "/app/test_reports/pytest/hri_declarations.xml"],
+  "action_items": [
+    "In hri_declarations.refresh(), don't mark declarations withdrawn when any rows were unreadable, or when HRI returned nothing while active rows exist.",
+    "Update test_portals_accounts_isolated.py going-racing tests so they use seeded declarations.",
+    "Optional: validate the date on GET /portal/declarations; show race/off time on the Going Racing card; add a visible 'not in yard' hint; tell same-name staff apart."
+  ],
+  "critical_code_review_comments": [
+    "hri_declarations.py:89 withdraws everything not seen (see minor issue). This matters most because the parser field names are guesses until real declarations exist.",
+    "StructuredInput.jsx:274 builds staff_names from staff-list order, not the order of staff_ids. The server resolves names again, so this is harmless.",
+    "StructuredInput.jsx:263 useEffect has no dependency array. It is guarded by !d.rdate, so it's fine, but it runs on every render."
+  ],
+  "updated_files": ["/app/backend/tests/test_hri_declarations_isolated.py"],
+  "success_rate": {"backend": "100% (12/12 new tests); 2 older iteration-38 going-racing tests are now out of date", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Isolated DB only. Ran scripts/decl_seed_isolated.py (TEST_ declarations for 2026-12-22). Added going_racing messages in the isolated Work chat: Limerick (Glencairn Flyer, Portlaw Storm) and Leopardstown (Glencairn Harbour). The TEST_ driver users I created were deleted. Refresh was never triggered. Preview role on :8002 reset to trainer. Nothing was written to the preview DB.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: python /app/scripts/decl_seed_isolated.py && cd /app/backend && python -m pytest tests/test_hri_declarations_isolated.py -q -n 0. The browser env has no pymongo, so insert any TEST_ driver user from bash first. Work channel on :8002 = a42cc8db-25d7-4706-abb5-ae06884f1380. Never call POST /portal/declarations/refresh as trainer/admin/racing_office (real HRI login)."
+}

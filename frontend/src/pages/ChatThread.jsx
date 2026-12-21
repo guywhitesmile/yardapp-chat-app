@@ -124,7 +124,7 @@ function RacingCard({ s }) {
       <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}</p>
       <p className="mt-0.5 text-[15px] font-bold text-[#1f3a2e]" data-testid="msg-racing-meeting">{v.racecourse} · {v.race_date ? dayName(v.race_date) : ""}</p>
       <div className="mt-1.5 border-t border-[#e3e5e8] pt-1.5 space-y-1">
-        {s.entries.map((e) => <div key={e.id} data-testid={`msg-structured-row-${e.horse_id}`}><p className="font-bold">{e.horse_name}</p>{e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>)}
+        {s.entries.map((e) => <div key={e.id} data-testid={`msg-structured-row-${e.horse_id}`}><p className="font-bold">{e.horse_name}{(e.values?.race || e.values?.off_time) && <span className="font-normal text-[14px] text-[#56625a]"> · {[e.values.race, e.values.off_time].filter(Boolean).join(" ")}</span>}</p>{e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>)}
       </div>
       {v.staff?.length > 0 && <p className="mt-2 pt-1.5 border-t border-[#e3e5e8] text-[14px] leading-[19px] text-[#56625a]" data-testid="msg-racing-staff"><b className="text-[#18261e]">Staff:</b> {v.staff.map((x) => x.name).join(", ")}</p>}
     </div>

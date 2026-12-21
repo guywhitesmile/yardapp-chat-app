@@ -85,8 +85,9 @@ async def refresh(trigger: str) -> dict:
             seen.append(k)
             await db.hri_declarations.update_one({"key": k}, {"$set": {**g, "key": k, "horse_id": h["id"] if h else None, "active": True, "fetched_at": started},
                                                               "$setOnInsert": {"first_seen_at": started}}, upsert=True)
-        # declared horses that HRI no longer lists (withdrawn) stay as a record, just not offered
-        await db.hri_declarations.update_many({"date": {"$gte": today_local()}, "key": {"$nin": seen}, "active": True}, {"$set": {"active": False, "withdrawn_seen_at": started}})
+        # declared horses that HRI no longer lists (withdrawn) stay as a record, just not offered; never when HRI's answer couldn't be fully read
+        if rows and not bad:
+            await db.hri_declarations.update_many({"date": {"$gte": today_local()}, "key": {"$nin": seen}, "active": True}, {"$set": {"active": False, "withdrawn_seen_at": started}})
         st = {"last_run_at": started, "last_success_at": started, "trigger": trigger, "error": None, "count": len(good),
               "unmatched": sorted({g["horse_name"] for g in good if not (yard.get(g["horse_name"].casefold()) or yard.get(_key(g["horse_name"])))}),
               "unreadable_rows": len(bad), "unreadable_keys": bad[:1]}
@@ -107,6 +108,10 @@ def _spawn(trigger: str):
 
 @router.get("/portal/declarations")
 async def declarations(date: str, member: dict = Depends(require_perm("chat.use"))):
+    try:
+        _date.fromisoformat(date)
+    except ValueError:
+        raise HTTPException(422, "Date is not valid")
     rows = await find_all("hri_declarations", {"date": date, "active": True}, sort=[("racecourse", 1), ("off_time", 1), ("horse_name", 1)], limit=500)
     meetings = {}
     for r in rows:
