@@ -658,6 +658,13 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     lv_msgs = {r["message_id"] for r in leavers}
     if lv_msgs:  # Leavers show as their own card in Horse Monitoring, not again as feeding/temperature rows
         ops = [o for o in ops if not (o.get("evidence") and all(ev.get("message_id") in lv_msgs for ev in o["evidence"]))]
+    import daycards
+    from core import allowed_horse_ids, get_config
+    allowed = await allowed_horse_ids(member)
+    th = float((await get_config("thresholds", {"temperature_c": 38.5}))["temperature_c"])
+    cards, carded = await daycards.monitoring(date, lambda h: allowed is None or h in allowed, th)
+    # temperatures, weights and oats are shown on their own Horse Monitoring cards, not again as rows
+    ops = [o for o in ops if not any(l.get("id") in carded for l in o.get("links") or [])]
     note_of = lambda o: next((course_note[l["id"]] for l in o.get("links") or [] if l.get("collection") == "treatment_instructions" and l["id"] in course_note), None)
     hs = await horses_by_id({h for o in ops for h in o.get("horse_ids") or []})
     past = date < today_local()
@@ -689,20 +696,17 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     out["meds"] = await meds.meds_day(date, member)
     out["counts"]["treatments"] = out["meds"]["open"]
     out["leavers"] = leavers
-    if leavers:
-        out["counts"]["monitoring"] = out["counts"].get("monitoring", 0) + len(leavers)
+    out["cards"] = cards
+    out["counts"]["monitoring"] = out["counts"].get("monitoring", 0) + len(leavers) + sum(len(v) for v in cards.values())
+    out["trips"] = await daycards.racing(date)
+    if out["trips"]:
+        out["counts"]["racing_movements"] = out["counts"].get("racing_movements", 0) + len(out["trips"])
     import portals
-    out["racing_weights"] = await portals.racing_weights(date)
-    if out["racing_weights"]:
-        out["counts"]["monitoring"] = out["counts"].get("monitoring", 0) + len(out["racing_weights"])
-    vd = {j["row_id"]: j for j in await find_all("vet_jobs", {"date": date, "done": True})}
-    for r in out["groups"].get("veterinary", []):  # ticked off by the vet in the Vet portal
-        if r["row_id"] in vd:
-            r["vet_done"] = {"by": vd[r["row_id"]].get("done_by_name"), "at": vd[r["row_id"]]["done_at"]}
-    fd = {j["row_id"]: j for j in await find_all("farrier_jobs", {"date": date, "done": True})}
-    for r in out["groups"].get("services", []):  # ticked off by the farrier in the Farrier portal
-        if r["row_id"] in fd:
-            r["farrier_done"] = {"by": fd[r["row_id"]].get("done_by_name"), "at": fd[r["row_id"]]["done_at"]}
+    for kind, (coll, grp, _, word) in portals.JOBS.items():  # ticked off by the vet / farrier / clipper in their portal
+        done = {j["row_id"]: j for j in await find_all(coll, {"date": date, "done": True})}
+        for r in out["groups"].get(grp, []):
+            if r["row_id"] in done:
+                r["portal_done"] = {"by": done[r["row_id"]].get("done_by_name"), "at": done[r["row_id"]]["done_at"], "word": word.lower()}
     return out
 
 

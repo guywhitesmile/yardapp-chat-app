@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useClerk } from "@clerk/react";
-import { Check, LogOut, Truck, Stethoscope, Users, Hammer } from "lucide-react";
+import { Check, LogOut, Truck, Stethoscope, Users, Hammer, Scissors } from "lucide-react";
 import { toast } from "sonner";
 import { api, useFetch, errMsg, fmtTime } from "@/lib/api";
 import { signOutDevice } from "@/lib/reliability";
@@ -30,7 +30,8 @@ function PortalFoot({ me }) {
   );
 }
 
-const JOB = { vet: { title: "Vet Dailies", empty: "No veterinary work on this day", Icon: Stethoscope }, farrier: { title: "Farrier Dailies", empty: "No farrier work on this day", Icon: Hammer } };
+const JOB = { vet: { title: "Vet Dailies", empty: "No veterinary work on this day", Icon: Stethoscope }, farrier: { title: "Farrier Dailies", empty: "No farrier work on this day", Icon: Hammer },
+  clipping: { title: "Clipping Dailies", empty: "No clipping on this day", Icon: Scissors } };
 
 function JobsPortal({ kind, me, back }) {
   const [date, setDate] = useDay();
@@ -75,6 +76,14 @@ function JobsPortal({ kind, me, back }) {
 
 export const VetPortal = (p) => <JobsPortal kind="vet" {...p} />;
 export const FarrierPortal = (p) => <JobsPortal kind="farrier" {...p} />;
+export const ClippingPortal = (p) => <JobsPortal kind="clipping" {...p} />;
+
+// what HRI's results say about a horse that went racing: Ran (with its place) or Did not run
+export function HriResult({ r, testid }) {
+  if (!r || r.ran == null) return null;
+  return <span className={`inline-block text-[11.5px] font-bold px-1.5 py-0.5 rounded-[6px] whitespace-nowrap ${r.ran ? "bg-[#e3f1e6] text-[#15803D]" : "bg-[#FEE4E2] text-[#B42318]"}`} data-testid={testid}>
+    {r.ran ? `Ran${r.place ? ` · ${r.place}` : ""}` : "Did not run"}</span>;
+}
 
 function Weight({ h, save }) {
   const [v, setV] = useState(h.weight_kg != null ? String(h.weight_kg) : "");
@@ -107,7 +116,7 @@ function Trip({ t, date, setTrip, future }) {
       {t.horses.map((h) => (
         <div key={h.id} className="flex items-center gap-3 px-4 py-2 border-t border-[#eef0ea]" data-testid={`trip-horse-${h.id}`}>
           <Tick on={!!h.went} onClick={() => send("horse", h.id, { went: !h.went })} disabled={future} testid={`trip-horse-tick-${h.id}`} />
-          <b className="flex-1 min-w-0 text-[16px] font-bold text-[#18261e] truncate">{h.name}</b>
+          <b className="flex-1 min-w-0 text-[16px] font-bold text-[#18261e] truncate">{h.name} <HriResult r={h.hri} testid={`trip-hri-${h.id}`} /></b>
           {!future && <Weight h={h} save={(b) => send("horse", h.id, b)} />}
         </div>
       ))}
@@ -145,5 +154,6 @@ export function TransportPortal({ me, back }) {
 
 // the whole app for a visiting vet or a lorry driver: just their own dailies
 export default function PortalApp({ me }) {
-  return me.portal === "vet" ? <VetPortal me={me} /> : me.portal === "farrier" ? <FarrierPortal me={me} /> : <TransportPortal me={me} />;
+  const K = { vet: VetPortal, farrier: FarrierPortal, clipping: ClippingPortal }[me.portal] || TransportPortal;
+  return <K me={me} />;
 }

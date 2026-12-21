@@ -161,3 +161,50 @@ async def fetch_declarations(creds: dict) -> list:
             return rows
         finally:
             await browser.close()
+
+
+RESULTS_PATH = "/InformationSearch/GetPastRaces"  # the Irish Race Results screen: meetings and races in a date range
+RACE_RESULT_PATH = "/InformationSearch/GetRaceResultDetail"  # one race's placings (incl. non-runners)
+
+
+async def _get_json(request, path: str, params: dict, headers: dict, label: str):
+    resp = await request.get(API_BASE + path, params=params, headers=headers, timeout=60000)
+    if resp.status in (401, 403):
+        raise HRIError(f"HRI refused access to {label} (HTTP {resp.status})")
+    if not resp.ok:
+        raise HRIError(f"HRI {label} request failed (HTTP {resp.status})")
+    try:
+        return await resp.json()
+    except Exception:
+        raise HRIError(f"HRI {label} response was not JSON (session may have expired)")
+
+
+async def fetch_results(creds: dict, date_from: str, date_to: str) -> list:
+    """Read-only: every Irish meeting in the range with each race's runners and placings, as the Irish Race Results screen shows them."""
+    async with async_playwright() as p:
+        browser = await _launch(p)
+        try:
+            ctx = await browser.new_context()
+            page = await ctx.new_page()
+            h: dict = {}
+            page.on("request", lambda req: h.update(Authorization=req.headers["authorization"]) if "/HRIWS/api/" in req.url and req.headers.get("authorization") else None)
+            await _login(page, creds)
+            meetings = await _get_json(ctx.request, RESULTS_PATH, {"encRaceCourseID": "", "dateFrom": date_from, "dateTo": date_to}, h, "race results")
+            if not isinstance(meetings, list):
+                raise HRIError("HRI race results response was not a list")
+            out = []
+            for m in meetings:
+                races = []
+                for i, r in enumerate(m.get("RacesForMeetingList") or [], 1):
+                    base = {"race": str(i), "off_time": r.get("OffTimeString"), "race_name": " ".join(str(r.get("RaceName") or "").split())}
+                    if r.get("IsRaceCancelled"):
+                        races.append({**base, "cancelled": True, "runners": []})
+                        continue
+                    rows = await _get_json(ctx.request, RACE_RESULT_PATH, {"encRaceID": r["EncRaceID"]}, h, "race result")
+                    races.append({**base, "cancelled": False, "runners": [{"horse_name": x.get("HorseName"), "place": x.get("RacePlace"), "trainer": x.get("TrainerName"),
+                                                                           "non_runner": bool(x.get("IsNonRunner"))} for x in rows or [] if x.get("HorseName")]})
+                out.append({"date": str(m.get("DateMeeting") or "")[:10], "racecourse": m.get("RaceCourseName"), "races": races})
+            return out
+        finally:
+            await browser.close()
+

@@ -1,12 +1,13 @@
 import { useState } from "react";
-import { ChevronDown, Pill, Stethoscope, Trophy, Truck, Hammer } from "lucide-react";
+import { ChevronDown, Pill, Stethoscope, Truck, Hammer, Scissors } from "lucide-react";
 import { toast } from "sonner";
 import { api, useFetch, errMsg, fmtTime } from "@/lib/api";
 import { Spinner, ErrorNote } from "@/components/Shell";
 import { DailiesHeader, useDay } from "@/pages/Dailies";
+import { HriResult } from "@/pages/Portal";
 
 const e2 = (v) => `€${Number(v || 0).toFixed(2)}`;
-const ICON = { treatments: Pill, veterinary: Stethoscope, farrier: Hammer, racing: Trophy, transport: Truck };
+const ICON = { treatments: Pill, veterinary: Stethoscope, farrier: Hammer, clipping: Scissors, racing_transport: Truck };
 const Price = ({ v }) => (v == null ? <span className="text-[13px] font-semibold text-[#B45309] whitespace-nowrap">price to be set</span> : <span className="text-[15px] font-bold tnum">{e2(v)}</span>);
 
 function Section({ s, children }) {
@@ -87,12 +88,12 @@ export default function AccountsDay() {
             {d.sections.some((s) => s.to_price) && <small className="block text-[13px] text-[#f5d99a]">+ {d.sections.reduce((n, s) => n + s.to_price, 0)} items still to price — not in the total</small>}
           </div>
           <Section s={sec("treatments")}><Treatments s={sec("treatments")} /></Section>
-          <Section s={sec("veterinary")}>{sec("veterinary").jobs.map((j, i) => <Row key={i} title={j.horses.filter(Boolean).join(", ")} sub={`${j.title} · done by ${j.by} ${fmtTime(j.at)}`} right={<Price v={j.amount} />} testid={`acct-vet-${i}`} />)}</Section>
-          <Section s={sec("farrier")}>{sec("farrier").jobs.map((j, i) => <Row key={i} title={j.horses.filter(Boolean).join(", ")} sub={`${j.title} · done by ${j.by} ${fmtTime(j.at)}`} right={<Price v={j.amount} />} testid={`acct-farrier-${i}`} />)}</Section>
-          <Section s={sec("racing")}>{sec("racing").trips.map((t, i) => <Row key={i} title={t.racecourse} sub={t.horses.map((h) => `${h.name}${h.weight_kg ? ` (${h.weight_kg} kg)` : ""}`).join(", ")} right={<Price v={t.amount} />} testid={`acct-racing-${i}`} />)}</Section>
-          <Section s={sec("transport")}>{sec("transport").trips.map((t, i) => (
-            <Row key={i} title={`${t.racecourse} · ${t.miles_set ? `${t.miles_return} miles there & back` : "distance not set"}`} testid={`acct-transport-${i}`}
-              sub={<>{`Horses: ${t.horses.join(", ") || "—"}`}<br />{`Staff: ${t.staff.join(", ") || "—"}`}<br />{`Driver: ${t.driver}`}</>} right={<Price v={t.amount} />} />))}</Section>
+          {["veterinary", "farrier", "clipping"].map((k) => (
+            <Section key={k} s={sec(k)}>{sec(k).jobs.map((j, i) => <Row key={i} title={j.horses.filter(Boolean).join(", ")} sub={`${j.title} · done by ${j.by} ${fmtTime(j.at)}`} right={<Price v={j.amount} />} testid={`acct-${k}-${i}`} />)}</Section>))}
+          <Section s={sec("racing_transport")}>{sec("racing_transport").trips.map((t, i) => (
+            <Row key={i} title={`${t.racecourse} · ${t.miles_set ? `${t.miles_return} miles there & back` : "distance not set"}`} testid={`acct-trip-${i}`} right={<Price v={t.amount} />}
+              sub={<>{t.horses.map((h, k) => <span key={k} className="block">{h.name}{h.weight_kg ? ` · ${h.weight_kg} kg` : ""} <HriResult r={h.hri} testid={`acct-hri-${i}-${k}`} /></span>)}
+                {`Staff: ${t.staff.join(", ") || "—"}`}<br />{`Driver: ${t.driver || "—"}`}</>} />))}</Section>
           <p className="text-[12.5px] text-[#8a948c] text-center px-2">Peptizole {e2(d.prices.peptizole)} and Antepsin {e2(d.prices.antepsin)} per tube. Items without a price list yet show "price to be set".</p>
           <Distances courses={d.racecourses} reload={reload} />
         </>}

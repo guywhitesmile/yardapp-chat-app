@@ -1,4 +1,4 @@
-"""Vet and Transport portals (their own dailies, ticked by the visiting vet / lorry driver), racecourse distances,
+"""Vet, Farrier, Clipping and Transport portals (their own dailies, ticked by the visiting vet / lorry driver), racecourse distances,
 and the day-by-day Accounts summary of chargeable items for Henry."""
 from collections import defaultdict
 from datetime import date as _date
@@ -86,7 +86,8 @@ async def set_miles(body: MilesIn, member: dict = Depends(require_perm("accounts
 
 # ---------------- Vet and Farrier portals ----------------
 # kind -> (ticks collection, Dailies group, category within the group, word used in messages)
-JOBS = {"vet": ("vet_jobs", "veterinary", None, "Vet"), "farrier": ("farrier_jobs", "services", "farriery", "Farrier")}
+JOBS = {"vet": ("vet_jobs", "veterinary", None, "Vet"), "farrier": ("farrier_jobs", "services", "farriery", "Farrier"),
+        "clipping": ("clipping_jobs", "services", "clipping", "Clipper")}
 
 
 async def job_rows(kind: str, day: str, member: dict) -> list[dict]:
@@ -112,6 +113,11 @@ async def vet_day(date: str = "", member: dict = Depends(require_perm("portal.ve
 @router.get("/portal/farrier")
 async def farrier_day(date: str = "", member: dict = Depends(require_perm("portal.farrier"))):
     return await _day_view("farrier", date, member)
+
+
+@router.get("/portal/clipping")
+async def clipping_day(date: str = "", member: dict = Depends(require_perm("portal.clipping"))):
+    return await _day_view("clipping", date, member)
 
 
 class VetDoneIn(BaseModel):
@@ -153,6 +159,11 @@ async def farrier_done(body: VetDoneIn, member: dict = Depends(require_perm("por
     return await _tick("farrier", body, member)
 
 
+@router.post("/portal/clipping/done")
+async def clipping_done(body: VetDoneIn, member: dict = Depends(require_perm("portal.clipping"))):
+    return await _tick("clipping", body, member)
+
+
 # ---------------- Transport portal ----------------
 def _trip_id(day: str, course: str) -> str:
     return f"{day}|{course}"
@@ -173,9 +184,11 @@ async def trips(day: str) -> list[dict]:
         if e["values"].get("note"):
             t["notes"].append(f"{e['horse_name']}: {e['values']['note']}")
     res = []
+    import hri_results
+    ran = await hri_results.ran_on(day)
     for t in out.values():
         st = state.get(t["id"], {})
-        hs = [{**h, **(st.get("horses") or {}).get(h["id"], {})} for h in t["horses"].values()]
+        hs = [{**h, **(st.get("horses") or {}).get(h["id"], {}), "hri": ran(t["racecourse"], h["name"])} for h in t["horses"].values()]
         sf = [{**s, **(st.get("staff") or {}).get(s["id"], {})} for s in t["staff"].values()]
         m = t["miles_one_way"]
         res.append({**t, "horses": hs, "staff": sf, "miles_return": round(m * 2, 1) if m else None, "driver": st.get("driver_name"), "updated_at": st.get("updated_at")})
@@ -230,11 +243,6 @@ async def transport_tick(body: TickIn, member: dict = Depends(require_perm("port
     return next(x for x in await trips(day) if x["id"] == t["id"])
 
 
-async def racing_weights(day: str) -> list[dict]:
-    return [{"horse": {"id": h["id"], "name": h["name"]}, "weight_kg": h["weight_kg"], "racecourse": t["racecourse"], "by": h.get("by"), "at": h.get("at")}
-            for t in await trips(day) for h in t["horses"] if h.get("weight_kg") is not None and h.get("went") is not False]
-
-
 # ---------------- Accounts by day ----------------
 @router.get("/accounts/day")
 async def accounts_day(date: str = "", member: dict = Depends(require_perm("accounts.daily"))):
@@ -247,29 +255,27 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
     for a in adms:
         n = a.get("tubes") or 1
         p = prices.get(a["medication"])
-        by_h[a["horse_id"]].append({"label": meds.COURSES[a["medication"]]["label"], "qty": n if a.get("tubes") else None, "unit_price": p,
+        by_h[a["horse_id"]].append({"label": (a.get("product") or meds.COURSES[a["medication"]]["label"]) + (f" · dose {a['dose']}" if a["medication"] == "other" and a.get("dose") else ""), "qty": n if a.get("tubes") else None, "unit_price": p,
                                     "amount": round(p * n, 2) if p is not None else None, "by": a.get("confirmed_by_name"), "at": a.get("administered_at")})
     treat = [{"horse": {"id": h, "name": hs.get(h, {}).get("name", "?")}, "items": it} for h, it in sorted(by_h.items(), key=lambda x: hs.get(x[0], {}).get("name", ""))]
-    vet = [{"title": j["title"], "horses": j["horses"], "by": j.get("done_by_name"), "at": j.get("done_at"), "amount": None}
-           for j in await find_all("vet_jobs", {"date": day, "done": True}, sort=[("done_at", 1)])]
-    farrier = [{"title": j["title"], "horses": j["horses"], "by": j.get("done_by_name"), "at": j.get("done_at"), "amount": None}
-               for j in await find_all("farrier_jobs", {"date": day, "done": True}, sort=[("done_at", 1)])]
-    tr = await trips(day)
-    racing = [{"racecourse": t["racecourse"], "horses": [{"name": h["name"], "weight_kg": h.get("weight_kg")} for h in t["horses"] if h.get("went")], "amount": None} for t in tr]
-    racing = [r for r in racing if r["horses"]]
-    transport = [{"racecourse": t["racecourse"], "miles_return": t["miles_return"], "miles_set": t["miles_one_way"] is not None, "driver": t["driver"],
-                  "horses": [h["name"] for h in t["horses"] if h.get("went")], "staff": [s["name"] for s in t["staff"] if s.get("went")], "amount": None}
-                 for t in tr if t["driver"]]
+    jobs = {k: [{"title": j["title"], "horses": j["horses"], "by": j.get("done_by_name"), "at": j.get("done_at"), "amount": None}
+                for j in await find_all(JOBS[k][0], {"date": day, "done": True}, sort=[("done_at", 1)])] for k in JOBS}
+    # one chargeable per trip that left the yard: racecourse, mileage, driver, horses that went (weight, HRI result) and staff that went
+    trip_rows = [{"racecourse": t["racecourse"], "miles_return": t["miles_return"], "miles_set": t["miles_one_way"] is not None, "driver": t["driver"],
+                  "horses": [{"name": h["name"], "weight_kg": h.get("weight_kg"), "hri": h.get("hri")} for h in t["horses"] if h.get("went")],
+                  "staff": [s["name"] for s in t["staff"] if s.get("went")], "amount": None}
+                 for t in await trips(day)]
+    trip_rows = [t for t in trip_rows if t["horses"] or t["staff"]]
 
     def tot(items):
         known = [i["amount"] for i in items if i["amount"] is not None]
         return {"total": round(sum(known), 2), "to_price": sum(1 for i in items if i["amount"] is None), "count": len(items)}
     sections = [
         {"key": "treatments", "label": "Treatments & Medication", "horses": treat, **tot([i for h in treat for i in h["items"]])},
-        {"key": "veterinary", "label": "Veterinary", "jobs": vet, **tot(vet)},
-        {"key": "farrier", "label": "Farrier", "jobs": farrier, **tot(farrier)},
-        {"key": "racing", "label": "Racing", "trips": racing, **tot(racing)},
-        {"key": "transport", "label": "Transport", "trips": transport, **tot(transport)},
+        {"key": "veterinary", "label": "Veterinary", "jobs": jobs["vet"], **tot(jobs["vet"])},
+        {"key": "farrier", "label": "Farrier", "jobs": jobs["farrier"], **tot(jobs["farrier"])},
+        {"key": "clipping", "label": "Clipping", "jobs": jobs["clipping"], **tot(jobs["clipping"])},
+        {"key": "racing_transport", "label": "Racing / Transport", "trips": trip_rows, **tot(trip_rows)},
     ]
     return {"date": day, "today": today_local(), "sections": sections, "total": round(sum(s["total"] for s in sections), 2),
             "prices": prices, "racecourses": await courses()}

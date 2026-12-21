@@ -24,6 +24,7 @@ const GROUPS = [
   ["Portals", [
     { to: "/portal/vet", label: "Vet Dailies (vet portal)", icon: Stethoscope, perm: "portal.vet" },
     { to: "/portal/farrier", label: "Farrier Dailies (farrier portal)", icon: Hammer, perm: "portal.farrier" },
+    { to: "/portal/clipping", label: "Clipping Dailies (clipper portal)", icon: Scissors, perm: "portal.clipping" },
     { to: "/portal/transport", label: "Transport Dailies (drivers)", icon: Bus, perm: "portal.transport" },
   ]],
   ["Administration", [

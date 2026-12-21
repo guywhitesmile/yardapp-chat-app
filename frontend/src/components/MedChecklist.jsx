@@ -12,6 +12,8 @@ import { ChatLink } from "@/components/horse/SectionViews";
 
 const dm = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" });
 const waiting = (date) => outbox.all().filter((i) => i.type === "med" && i.payload.date === date);
+// one row per course and dose (Other Medication can have several doses a day)
+export const medKey = (p) => (p.dose > 1 ? `${p.instruction_id}#${p.dose}` : p.instruction_id);
 const tubesTxt = (n) => `${n} tube${n === 1 ? "" : "s"}`;
 const givenTxt = (n) => (n ? `Given ${tubesTxt(n)}` : "Given");
 
@@ -56,14 +58,16 @@ function Giving({ n, setN, id }) {
 
 function Row({ r, p, tubes, setTubes, onTick, onOpen }) {
   const s = look(r, p);
-  const id = `${r.instruction_id}`;
-  const giving = (s.k === "due" || s.k === "not_confirmed") && r.can_confirm && !ANTIBIOTIC.has(r.type);
+  const id = r.row_key || r.instruction_id;
+  const noTubes = NO_TUBES.has(r.type);
+  const giving = (s.k === "due" || s.k === "not_confirmed") && r.can_confirm && !noTubes;
   return (
     <div className="flex items-center gap-0.5 pl-2.5 rounded-[12px] bg-white border border-[#e7e8e1]" data-testid={`med-row-${id}`}>
-      <Tick k={s.k} onTick={() => onTick(r, "given", null, ANTIBIOTIC.has(r.type) ? null : tubes)} disabled={!r.can_confirm || !!p} testid={`med-tick-${id}`} />
+      <Tick k={s.k} onTick={() => onTick(r, "given", null, noTubes ? null : tubes)} disabled={!r.can_confirm || !!p} testid={`med-tick-${id}`} />
       <div role="button" tabIndex={0} onClick={() => onOpen(r)} onKeyDown={(e) => e.key === "Enter" && onOpen(r)} className="flex-1 min-w-0 text-left py-2 pr-2.5 flex items-center gap-1.5 rounded-r-[12px] cursor-pointer active:bg-[#f4f6f1]" data-testid={`med-open-${id}`}>
         <span className="flex-1 min-w-0 leading-[1.25]">
           <b className="block text-[16px] font-bold text-[#18261e] truncate" data-testid={`med-horse-${id}`}>{r.horse.name}</b>
+          {r.type === "other" && <span className="block text-[14px] font-semibold text-[#374151] truncate" data-testid={`med-product-${id}`}>{r.product}{r.dose_text ? ` · ${r.dose_text}` : ""}{r.doses > 1 ? ` · dose ${r.dose} of ${r.doses}` : ""}</span>}
           <span className={`block text-[13.5px] font-semibold truncate ${s.cls}`} data-testid={`med-status-${id}`}>{s.line}{giving && <Giving n={tubes} setN={setTubes} id={id} />}</span>
           <span className="block text-[12px] text-[#8a948c] truncate" data-testid={`med-progress-${id}`}>Day {r.day_no}/{r.total} · {dm(r.start_date)} – {dm(r.last_date)} · {r.given + (!r.adm && p && !p.failed && p.payload?.status === "given" ? 1 : 0)}/{r.total} given · {r.author || "chat"}{r.course_status === "cancelled" ? " · cancelled" : ""}</span>
         </span>
@@ -89,7 +93,7 @@ function RowSheet({ r, canManage, label, onTick, onClose, reload }) {
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent side="bottom" className="rounded-t-[20px] max-h-[88dvh] overflow-y-auto pb-[max(env(safe-area-inset-bottom),16px)]" data-testid="med-sheet">
         <SheetHeader><SheetTitle className="text-left text-[20px]">{r.horse.name}</SheetTitle></SheetHeader>
-        <p className="text-[15px] text-[#18261e] mt-1">{label} · day {r.day_no} of {r.total}</p>
+        <p className="text-[15px] text-[#18261e] mt-1">{r.type === "other" ? `${r.product}${r.dose_text ? ` · ${r.dose_text}` : ""}${r.frequency ? ` · ${r.frequency}` : ""}${r.doses > 1 ? ` · dose ${r.dose} of ${r.doses}` : ""}` : label} · day {r.day_no}</p>
         <p className="text-[14px] text-[#56625a]">{dm(r.start_date)} – {dm(r.last_date)} · {r.given}/{r.total} given · instructed by {r.author || "chat"}</p>
         {r.adm && <p className="text-[14px] mt-2" data-testid="med-sheet-adm">{r.adm.status === "given" ? givenTxt(r.adm.tubes) : "Not given"} — confirmed by <b>{r.adm.by_name}</b> at {fmtTime(r.adm.administered_at)}{r.adm.reason ? ` · ${r.adm.reason}` : ""}</p>}
         {r.note && <p className="text-[14px] text-[#56625a] mt-1">Note: {r.note}</p>}
@@ -112,16 +116,18 @@ function RowSheet({ r, canManage, label, onTick, onClose, reload }) {
 }
 
 export const MED_LABEL = (key) => { const [t, p] = (key || "").split("_"); return `${MEDS[t] || t} ${PH[p] || p}`; };
-const MEDS = { peptizole: "Peptizole", antepsin: "Antepsin", doxivet: "Doxivet", wondercef: "Wondercef", demo3: "Baytril" };
+const MEDS = { peptizole: "Peptizole", antepsin: "Antepsin", doxivet: "Doxivet", wondercef: "Wondercef", demo3: "Baytril", other: "Other Medication" };
 const ANTIBIOTIC = new Set(["doxivet", "wondercef", "demo3"]);
+const NO_TUBES = new Set([...ANTIBIOTIC, "other"]);  // only Peptizole and Antepsin are given in tubes
+const ONLY_WHEN_USED = NO_TUBES;  // these cards show on days they have horses
 const PH = { starters: "Starters", continuing: "Continuers", finishers: "Finishers" };
 const PH_SUB = { starters: "First day", continuing: "Course in progress", finishers: "Last day" };
-const MED_COLOR = { peptizole: "#1f3a2e", antepsin: "#2b3d57", doxivet: "#7a4b12", wondercef: "#5b2b4f", demo3: "#3d4a5c" };
+const MED_COLOR = { peptizole: "#1f3a2e", antepsin: "#2b3d57", doxivet: "#7a4b12", wondercef: "#5b2b4f", demo3: "#3d4a5c", other: "#4b5d3a" };
 // still to tick on this day, counting a tick that is waiting on the phone as done, so numbers never change once it syncs
 const OPEN = ["due", "not_confirmed"];
 export const openLeft = (rows, date) => {
-  const p = new Set(waiting(date).filter((i) => !i.failed).map((i) => i.payload.instruction_id));
-  return rows.filter((r) => OPEN.includes(r.state) && !p.has(r.instruction_id)).length;
+  const p = new Set(waiting(date).filter((i) => !i.failed).map((i) => medKey(i.payload)));
+  return rows.filter((r) => OPEN.includes(r.state) && !p.has(r.row_key || r.instruction_id)).length;
 };
 
 function CountPill({ rs, left, id }) {
@@ -133,7 +139,7 @@ function CountPill({ rs, left, id }) {
 // Treatments & Medication landing: a card per medication with its three groups, each opening the horses to tick (an antibiotic's card shows on days it has horses)
 function Overview({ m, date }) {
   const q = date === todayDublin() ? "" : `?date=${date}`;
-  return Object.entries(MEDS).filter(([t]) => !ANTIBIOTIC.has(t) || m.sections.some((s) => s.type === t)).map(([t, name]) => (
+  return Object.entries(MEDS).filter(([t]) => !ONLY_WHEN_USED.has(t) || m.sections.some((s) => s.type === t)).map(([t, name]) => (
     <section key={t} className="mx-4 mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-testid={`med-group-${t}`}>
       <h2 className="px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px]" style={{ background: MED_COLOR[t] }}>{name}</h2>
       {Object.entries(PH).map(([p, pl]) => {
@@ -162,7 +168,7 @@ export function MedChecklist({ date, only }) {
     const t = setInterval(reload, 15000);  // everyone looking at the same day sees each other's ticks
     const onMed = (e) => {
       if (e.detail?.clash) toast.error(e.detail.clash);
-      else if (e.detail?.item) { setSent((s) => ({ ...s, [e.detail.item.payload.instruction_id]: e.detail.item })); warmDay(shift(date, 1), true); warmDay(shift(date, -1), true); }  // the days either side know the new tubes default
+      else if (e.detail?.item) { setSent((s) => ({ ...s, [medKey(e.detail.item.payload)]: e.detail.item })); warmDay(shift(date, 1), true); warmDay(shift(date, -1), true); }  // the days either side know the new tubes default
       reload();
     };
     window.addEventListener("ya:med", onMed);
@@ -172,10 +178,10 @@ export function MedChecklist({ date, only }) {
   useEffect(() => { warmDay(shift(date, -1)); warmDay(shift(date, 1)); }, [date]);  // stepping a day either way is instant
   const pend = waiting(date);
   const tick = (r, status = "given", reason = null, n = 1) => {
-    if (pend.some((i) => i.payload.instruction_id === r.instruction_id)) return;
+    if (pend.some((i) => medKey(i.payload) === (r.row_key || r.instruction_id))) return;
     const cid = newId();
     outbox.add({ type: "med", channel_id: "med", client_id: cid, created_at: new Date().toISOString(),
-      payload: { client_id: cid, instruction_id: r.instruction_id, date, status, reason, ...(n ? { tubes: n } : {}), administered_at: new Date().toISOString() } });
+      payload: { client_id: cid, instruction_id: r.instruction_id, ...(r.dose > 1 ? { dose: r.dose } : {}), date, status, reason, ...(n ? { tubes: n } : {}), administered_at: new Date().toISOString() } });
     outbox.flush();
   };
   if (!m) return loading ? <Spinner /> : error ? (
@@ -186,7 +192,7 @@ export function MedChecklist({ date, only }) {
   if (!only) return <div data-testid="med-overview"><Overview m={m} date={date} /></div>;
   const shown = m.sections.filter((s) => s.key === only);
   const [t, ph] = only.split("_");
-  const pOf = (r) => pend.find((i) => i.payload.instruction_id === r.instruction_id) || (!r.adm && sent[r.instruction_id]) || null;
+  const pOf = (r) => { const k = r.row_key || r.instruction_id; return pend.find((i) => medKey(i.payload) === k) || (!r.adm && sent[k]) || null; };
   return (
     <div className="px-4" data-testid="med-checklist">
       <section className="mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1]" data-testid={`med-section-${only}`}>
@@ -198,7 +204,7 @@ export function MedChecklist({ date, only }) {
       </section>
       {!shown.length && <p className="text-[15px] text-[#56625a] mt-4 px-1" data-testid="med-empty">No horses in {MED_LABEL(only)} on this day.</p>}
       <div className="mt-2.5 space-y-1.5">
-        {shown.flatMap((s) => s.rows).map((r) => <Row key={r.instruction_id} r={r} p={pOf(r)} tubes={tubes[r.instruction_id] ?? r.tubes_default ?? 1} setTubes={(n) => setTubes((x) => ({ ...x, [r.instruction_id]: n }))} onTick={tick} onOpen={setOpen} />)}
+        {shown.flatMap((s) => s.rows).map((r) => <Row key={r.row_key || r.instruction_id} r={r} p={pOf(r)} tubes={tubes[r.instruction_id] ?? r.tubes_default ?? 1} setTubes={(n) => setTubes((x) => ({ ...x, [r.instruction_id]: n }))} onTick={tick} onOpen={setOpen} />)}
       </div>
       {pend.some((i) => i.failed) && <button onClick={() => { pend.filter((i) => i.failed).forEach((i) => outbox.retry(i.client_id)); }} className="mt-3 text-[14px] font-semibold text-[#B42318]" data-testid="med-retry-failed">Try the unsaved ticks again</button>}
       {shown.length > 0 && <p className="text-[12px] text-[#8a948c] mt-3 px-1">Tick a horse only once it has actually been given. Ticks made without signal are kept on this phone and sent automatically.</p>}

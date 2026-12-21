@@ -151,18 +151,23 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
         ins = await _already("treatment_instructions", src) or await create_instruction(member, {"horse_id": hid, "product": v["product"], "start_date": v["start"], "end_date": v.get("last"), "dose": v.get("dose"),
                                                 "frequency": v.get("frequency"), "reported_status": v["status"], "notes": entry.get("note"),
                                                 "reason": f"Reported in chat as '{v['status']}' (structured message); not a record of administration"}, src)
+        if v["status"] in ("Instructed", "Started", "Given") and v.get("last"):  # a dated course becomes a tick list in Dailies (one tick per dose)
+            import meds
+            await meds.attach(member, ins["id"], "other")
         return {"collection": "treatment_instructions", "id": ins["id"]}
     # everything else is kept as the structured entry itself, shown in its horse record section (no tasks, no charges)
     if await _already("events", src, type=f"structured.{t}"):
         return {"collection": "structured_entries"}
     await record_event(member["user_id"], f"structured.{t}", [hid], when, line, ref={"collection": "structured_entries", "type": t}, source=src,
                        status={"instruction": "planned", "reported_completed": "completed"}.get(v["kind"], "observed"))
-    cat = "vet" if FORMS[t].get("section") == "veterinary" else "farriery" if t == "farrier" else None
-    if cat and v["kind"] in ("instruction", "reported_completed") and not await _already("plans", src):  # shows in Dailies and the Vet / Farrier portal for its day
+    cat = "vet" if FORMS[t].get("section") == "veterinary" else {"farrier": "farriery", "clipping": "clipping"}.get(t)
+    if cat and v["kind"] in ("instruction", "reported_completed") and not await _already("plans", src):  # shows in Dailies and the Vet / Farrier / Clipper portal for its day
         import ledger
         done = v["kind"] == "reported_completed"
-        what = " · ".join(str(x) for k, x in v.items() if k not in ("date", "status", "kind", "note", "mode") and isinstance(x, (str, int, float)) and str(x).strip())
-        doc = {"id": uid(), "kind": "plans", "subtype": "instruction", "category": cat, "horse_ids": [hid], "horse_id": hid, "text": what or line, "notes": entry.get("note"),
+        what = " · ".join(str(x) for k, x in v.items() if k not in ("date", "status", "kind", "note", "mode") and isinstance(x, (str, int, float)) and str(x).strip() and x != "Not specified")
+        if t == "clipping":
+            what = " · ".join([f"{v['clip']} clip" if v.get("clip") else "Clipping"] + ([f"Sedation: {v['sedation'].lower()}"] if v.get("sedation") not in (None, "", "Not specified") else []))
+        doc = {"id": uid(), "kind": "plans", "subtype": "instruction", "category": cat, "horse_ids": [hid], "horse_id": hid, "text": what or FORMS[t]["label"], "notes": entry.get("note"),
                "status": "reported_completed" if done else "planned", "planned_for": day, "planned_date": day, "occurred_date": day, "occurred_precision": "date",
                "occurred_at": when, "created_at": now_iso(), "updated_at": now_iso(), "created_by": member["user_id"], "version": 1, "source": src, "history": []}
         await db.plans.insert_one(doc)

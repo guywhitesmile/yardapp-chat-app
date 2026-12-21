@@ -6,10 +6,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { api, errMsg, useFetch, todayDublin, fmtDT, warmDay, outbox } from "@/lib/api";
 import { Spinner, ErrorNote } from "@/components/Shell";
 import { useMe, can } from "@/App";
+import { medKey } from "@/components/MedChecklist";
 
 export const GROUPS = [
   ["treatments", "Treatments & Medication", Pill], ["veterinary", "Veterinary", Stethoscope], ["monitoring", "Horse Monitoring", Thermometer],
-  ["exercise_feeding", "Exercise & Feeding", Footprints], ["services", "Horse Services", Scissors], ["racing_movements", "Racing & Movements", Truck], ["other", "Other", Circle],
+  ["exercise_feeding", "Exercise & Feeding", Footprints], ["services", "Horse Services", Scissors], ["racing_movements", "Racing / Transport", Truck], ["other", "Other", Circle],
 ];
 const ALWAYS = ["treatments", "veterinary", "monitoring", "exercise_feeding", "services", "racing_movements"];
 export const shift = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
@@ -126,8 +127,8 @@ export default function Dailies() {
   useEffect(() => { window.addEventListener("ya:outbox", bump); return () => window.removeEventListener("ya:outbox", bump); }, []);
   useEffect(() => { if (d) { warmDay(shift(date, -1)); warmDay(shift(date, 1)); } }, [d?.date]); // eslint-disable-line react-hooks/exhaustive-deps
   // a tick still waiting on the phone already counts as done (only while the saved list still shows it open), so the number never jumps
-  const openIds = new Set((d?.meds?.sections || []).flatMap((s) => s.rows).filter((r) => ["due", "not_confirmed"].includes(r.state)).map((r) => r.instruction_id));
-  const waitingTicks = outbox.all().filter((i) => i.type === "med" && i.payload.date === date && !i.failed && openIds.has(i.payload.instruction_id)).length;
+  const openIds = new Set((d?.meds?.sections || []).flatMap((s) => s.rows).filter((r) => ["due", "not_confirmed"].includes(r.state)).map((r) => r.row_key || r.instruction_id));
+  const waitingTicks = outbox.all().filter((i) => i.type === "med" && i.payload.date === date && !i.failed && openIds.has(medKey(i.payload))).length;
   const count = (k) => Math.max(0, (d?.counts?.[k] || 0) - (k === "treatments" ? waitingTicks : 0));
   const groups = GROUPS.filter(([k]) => count(k) || ALWAYS.includes(k));
   return (
