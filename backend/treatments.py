@@ -11,7 +11,6 @@ from core import (db, uid, now_iso, now_dt, TZ, find_all, active_member, require
 from tasks import create_task, OPEN, barn_manager_for
 from notify import notify, schedule_job, JOB_HANDLERS, notify_cfg
 from notify import cancel_jobs
-from accounts import generate_candidates
 
 router = APIRouter(prefix="/api")
 REQUIRED = ["horse_id", "product", "dose", "unit", "route", "times_local", "start_date", "prescriber"]
@@ -227,14 +226,6 @@ async def record_administration(member: dict, occ_id: str, body: AdminIn, source
         await db.task_transitions.insert_one({"id": uid(), "task_id": o["task_id"], "to": body.status, "actor": member["user_id"], "at": now_iso(),
                                              "reason": "administration recorded"})
         await cancel_jobs(o["task_id"], "administration recorded")
-    if body.status in ("given", "partial"):
-        ins = await db.treatment_instructions.find_one({"id": o.get("instruction_id")}, {"_id": 0}) or {}
-        code = ins.get("charge_code")
-        if code:
-            await generate_candidates(member["user_id"], code, o["horse_id"], local_date(body.administered_at), 1, ev["id"],
-                                      {"administration_id": occ_id, **(source or {})},
-                                      course_key=f"course:{ins['id']}" if ins.get("billing_basis") == "per_course" else None,
-                                      description=f"{o['product']} administration")
     ins = await db.treatment_instructions.find_one({"id": o.get("instruction_id")}, {"_id": 0, "op_id": 1})
     if ins and ins.get("op_id"):
         await db.operations.update_one({"id": ins["op_id"]}, {"$addToSet": {"links": {"collection": "administrations", "id": occ_id, "role": "administration"}},

@@ -28,7 +28,7 @@ def env() -> dict:
         raise SystemExit("REFUSED: the audit database name must end in _audit")
     return {**{k: "" for k in BLANK}, "MONGO_URL": url, "DB_NAME": AUDIT_DB, "CLERK_PUBLISHABLE_KEY": "pk_test_audit_placeholder",
             "PROCESSING_WORKERS": "0", "NOTIFICATIONS_OFF": "1", "SEED_DEMO": "off", "FICTIONAL_DEV_MODE": "0", "LOCAL_STORAGE_DIR": FILES,
-            "FEATURE_TASK_MANAGEMENT": "off", "RELIABILITY_ALERT_EMAIL": "", "FILE_SIGNING_SECRET": os.environ.get("FILE_SIGNING_SECRET") or "audit-only-not-a-secret",
+            "FEATURE_TASK_MANAGEMENT": "off", "INTELLIGENCE_SIMULATED": "1", "RELIABILITY_ALERT_EMAIL": "", "FILE_SIGNING_SECRET": os.environ.get("FILE_SIGNING_SECRET") or "audit-only-not-a-secret",
             "CORS_ORIGINS": "*"}
 
 

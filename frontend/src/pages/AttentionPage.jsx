@@ -46,6 +46,30 @@ const Conflict = ({ x }) => (<div data-testid={`attention-conflict-${x.op.id}`}>
   <p className="text-[13px] text-[#6B7280] mt-1">Open the horse's record to see both messages. Nothing has been changed automatically.</p>
 </div>);
 
+export function Suggestions() {
+  const me = useMe();
+  const ok = can(me, "meds.manage");
+  const { data, reload } = useFetch(ok ? "/intelligence/suggestions" : null, [ok]);
+  const act = async (fp, action) => { try { await api.post(`/intelligence/suggestions/${fp}/review`, { action }); reload(); } catch (e) { toast.error(errMsg(e)); } };
+  if (!data?.length) return null;
+  return (
+    <section className="mt-6" data-testid="intel-suggestions">
+      <p className="text-[12px] font-bold uppercase tracking-[0.05em] text-[#6B7280]">From conversations — not yet recorded</p>
+      {data.map((s) => (
+        <div key={s.fp} className="py-3 border-b border-[#ECEEF0]" data-testid={`intel-suggestion-${s.fp}`}>
+          <p className="text-[15px] font-semibold text-[#18261e]">{s.summary}</p>
+          <p className="text-[13px] text-[#6B7280]">{s.category}{s.horse_id ? "" : ` · horse not identified (“${s.horse_mention || "?"}”)`} · {fmtDT(s.created_at)}</p>
+          {s.channel_ids?.[0] && <Link to={`/chat/${s.channel_ids[0]}?m=${s.message_ids[0]}`} className="text-[13px] font-semibold text-[#1f8a44]" data-testid={`intel-open-${s.fp}`}>Open in chat ›</Link>}
+          <div className="flex gap-2 mt-2">
+            <button onClick={() => act(s.fp, "recorded_via_form")} className="h-8 px-3 rounded-full bg-[#1f3a2e] text-white text-[13px] font-semibold" data-testid={`intel-recorded-${s.fp}`}>Recorded with the form</button>
+            <button onClick={() => act(s.fp, "not_material")} className="h-8 px-3 rounded-full bg-[#F3F4F6] text-[13px] font-semibold" data-testid={`intel-dismiss-${s.fp}`}>Not needed</button>
+          </div>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 export default function AttentionPage() {
   const { data, loading, reload } = useFetch("/attention");
   const { data: staff } = useFetch("/staff");
@@ -66,6 +90,7 @@ export default function AttentionPage() {
         </div>
         {x.proposal ? <Clarify key={x.proposal.id + x.proposal.items[0].idx} x={x} reload={reload} staff={staff} /> : x.activity ? <Activity x={x} reload={reload} /> : <Conflict x={x} />}
       </>}
+      <Suggestions />
     </Page>
   );
 }

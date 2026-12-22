@@ -114,13 +114,6 @@ async def seed(reset: bool = False):
                                                {"id": _u(), "horse_id": h["id"], "account_id": accs[2]["id"], "share": "0.5", "from": "2020-01-01", "to": None}])
         else:
             await db.horse_owners.insert_one({"id": _u(), "horse_id": h["id"], "account_id": accs[i % len(accs)]["id"], "share": "1", "from": "2020-01-01", "to": None})
-    rules = [("CLIP", "Full clip (synthetic rate)", "clipping", "45.00", True, "per_service"), ("FARR", "Farrier — full set (synthetic rate)", "farrier", "80.00", True, "per_service"),
-             ("CHIRO", "Chiropractor session (synthetic rate)", "chiropractor", "60.00", True, "per_service"),
-             ("MED-ADMIN", "Medication administration fee (awaiting office sign-off)", "administration", None, False, "per_administration")]
-    for code, name, st, price, ok, basis in rules:
-        await db.charge_rules.insert_one({"id": _u(), "code": code, "name": name, "service_type": st, "unit": "each", "unit_price": price, "vat_rate": "0.23",
-                                          "tax_treatment": "standard", "basis": basis, "effective_from": "2026-01-01", "effective_to": None, "account_ids": [],
-                                          "external_code": f"YMSVC-{code}", "office_signed_off": ok, "status": "active", "version": 1, "created_at": t0, "synthetic": True})
     chans = {}
     restricted = {users[k]["user_id"] for k in ("trainer", "barn_a", "barn_c", "hs", "admin_demo")}
     admins = [u["user_id"] for u in await db.users.find({"role": "admin", "demo": {"$ne": True}}, {"_id": 0}).to_list(20)]
@@ -149,7 +142,6 @@ async def seed(reset: bool = False):
     from tasks import create_task
     from treatments import create_instruction, activate, record_administration, AdminIn, add_measurement
     from ops import create_service_requests, complete_service_request
-    from accounts import ym_sync
     tr, va = users["trainer"], users["vet"]
     loc = now.astimezone(TZ)
     trot = (loc.replace(hour=16, minute=0, second=0, microsecond=0) + (timedelta(days=1) if loc.hour >= 16 else timedelta())).astimezone(timezone.utc).isoformat()
@@ -171,7 +163,7 @@ async def seed(reset: bool = False):
     ins = await create_instruction(va, {"horse_id": H["Minella Machine"]["id"], "product": "Phenylbutazone (synthetic)", "dose": "2", "unit": "g", "route": "oral",
                                         "frequency": "twice daily", "times_local": ["07:30", "17:30"], "start_date": y,
                                         "end_date": (loc.date() + timedelta(days=1)).isoformat(), "prescriber": "Orla Fitzgerald (vet)", "reason": "Synthetic demo course",
-                                        "charge_code": "MED-ADMIN", "withdrawal_info": {"source": "not yet verified", "jurisdiction": "IRE"}}, {"seed": True})
+                                        "withdrawal_info": {"source": "not yet verified", "jurisdiction": "IRE"}}, {"seed": True})
     await activate(va, ins["id"])
     occ = await db.administrations.find({"instruction_id": ins["id"]}, {"_id": 0}).sort("due_at", 1).to_list(10)
     sa = {**users["staff_a"]}
@@ -185,11 +177,6 @@ async def seed(reset: bool = False):
     reqs = await create_service_requests(users["barn_c"], {"service": "clipping", "horse_ids": [horses[i]["id"] for i in (2, 6, 10, 14)], "detail": "full clip"}, {"seed": True})
     await complete_service_request(users["barn_c"], reqs[0]["id"], "Full clip done", (now - timedelta(days=1)).isoformat())
     await complete_service_request(users["barn_c"], reqs[1]["id"], "Hunter clip", (now - timedelta(days=1)).isoformat())
-    await db.yardman_mock_transactions.insert_one({"id": _u(), "external_id": "YM-T-0001", "horse_id": horses[6]["id"], "account_id": accs[6 % 5]["id"],
-                                                   "service_code": "CLIP", "service_date": y, "quantity": "1", "amount": "45.00", "reference": "",
-                                                   "entered_by": "Manually entered in Yardman by office (synthetic)", "label": "MOCK", "created_at": now_iso()})
-    await ym_sync(users["accounts"])
-    from accounts import potential_charges
     for ch, who, text, code, hname, hint in [("Ted / Chiropractor", "barn_a", "Ted did Copper Tide's back this morning, much freer behind", "CHIRO", "Copper Tide", "Chiropractor visit"),
                                              ("Work", "staff_a", "Farrier replaced Knockeen Lantern's front shoe after second lot", "FARR", "Knockeen Lantern", "Replace front shoe")]:
         mid = _u()
@@ -200,7 +187,6 @@ async def seed(reset: bool = False):
         await create_activity(users[who], {"type": "activity_completed", "title": hint, "notes": text, "confidence": 0.9},
                               [H[hname]["id"]], {"message_id": mid, "channel_id": chans[ch], "text": text, "at": (now - timedelta(minutes=50)).isoformat(), "seed": True},
                               completed=True)
-        await potential_charges(users[who]["user_id"], [H[hname]["id"]], code, hint, today_local(), {"message_id": mid, "channel_id": chans[ch], "seed": True}, f"seed|{mid}")
 
     races = [("Punchestown", "Synthetic Novice Hurdle", 2), ("Fairyhouse", "Synthetic Beginners Chase", 5)]
     for course, rn, d in races:

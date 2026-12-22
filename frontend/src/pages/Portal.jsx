@@ -102,14 +102,17 @@ function Weight({ h, save }) {
   );
 }
 
-function Trip({ t, date, setTrip, future }) {
+function Trip({ t, date, setTrip, setDay, future }) {
   const send = async (kind, id, body) => {
-    try { setTrip((await api.post("/portal/transport/tick", { date, racecourse: t.racecourse, kind, id, ...body })).data); } catch (e) { toast.error(errMsg(e)); }
+    try { setTrip((await api.post("/portal/transport/tick", { date, racecourse: t.racecourse, trip_id: t.id, kind, id, ...body })).data); } catch (e) { toast.error(errMsg(e)); }
+  };
+  const lorry = async (id, journey) => {
+    try { setDay((await api.post("/portal/transport/journey", { date, racecourse: t.racecourse, horse_id: id, journey })).data); } catch (e) { toast.error(errMsg(e)); }
   };
   return (
-    <section className="rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1]" data-testid={`trip-${t.racecourse}`}>
+    <section className="rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1]" data-testid={`trip-${t.racecourse}${t.journey > 1 ? `-${t.journey}` : ""}`}>
       <div className="bg-[#2b3d57] px-4 py-3 text-white">
-        <h2 className="text-[22px] font-extrabold tracking-[-0.2px]">{t.racecourse}</h2>
+        <h2 className="text-[22px] font-extrabold tracking-[-0.2px]">{t.racecourse}{t.journey > 1 && <span className="text-white/70"> · lorry {t.journey}</span>}</h2>
         <p className="text-[13.5px] text-white/80" data-testid={`trip-miles-${t.racecourse}`}>{t.miles_return != null ? `${t.miles_return} miles there & back` : "Distance not set yet"}</p>
       </div>
       <p className="flex items-center gap-1.5 px-4 pt-3 pb-1 text-[12px] font-bold uppercase tracking-[0.05em] text-[#6b746d]"><Truck className="h-3.5 w-3.5" />Horses on the lorry · {t.horses.filter((h) => h.went).length}/{t.horses.length}</p>
@@ -118,6 +121,10 @@ function Trip({ t, date, setTrip, future }) {
           <Tick on={!!h.went} onClick={() => send("horse", h.id, { went: !h.went })} disabled={future} testid={`trip-horse-tick-${h.id}`} />
           <b className="flex-1 min-w-0 text-[16px] font-bold text-[#18261e] truncate">{h.name} <HriResult r={h.hri} testid={`trip-hri-${h.id}`} /></b>
           {!future && <Weight h={h} save={(b) => send("horse", h.id, b)} />}
+          {!h.went && h.weight_kg == null && (
+            <select value={t.journey} onChange={(e) => lorry(h.id, Number(e.target.value))} aria-label="Lorry" className="h-8 rounded-[8px] border border-[#d9ddd3] bg-white text-[12.5px] text-[#56625a] px-1" data-testid={`trip-lorry-${h.id}`}>
+              {[1, 2, 3].map((n) => <option key={n} value={n}>Lorry {n}</option>)}
+            </select>)}
         </div>
       ))}
       <p className="flex items-center gap-1.5 px-4 pt-3 pb-1 text-[12px] font-bold uppercase tracking-[0.05em] text-[#6b746d] border-t border-[#e7e8e1]"><Users className="h-3.5 w-3.5" />Staff going · {t.staff.filter((s) => s.went).length}/{t.staff.length}</p>
@@ -137,6 +144,7 @@ export function TransportPortal({ me, back }) {
   const [date, setDate] = useDay();
   const { data, error, loading, setData } = useFetch(`/portal/transport?date=${date}`, [date]);
   const setTrip = (t) => setData((d) => ({ ...d, trips: d.trips.map((x) => (x.id === t.id ? t : x)) }));
+  const setDay = (d) => setData(d);
   const trips = data?.trips || [];
   return (
     <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid="transport-portal">
@@ -144,7 +152,7 @@ export function TransportPortal({ me, back }) {
       <div className="px-4 pt-4 space-y-4">
         <ErrorNote error={error} />
         {loading && !data ? <Spinner /> : !trips.length ? <Empty testid="transport-empty">No racing trips on this day</Empty>
-          : trips.map((t) => <Trip key={t.id} t={t} date={date} setTrip={setTrip} future={date > data.today} />)}
+          : trips.map((t) => <Trip key={t.id} t={t} date={date} setTrip={setTrip} setDay={setDay} future={date > data.today} />)}
         {data && date > data.today && trips.length > 0 && <p className="text-[12.5px] text-[#8a948c] text-center">Planned — tick horses, weights and staff on the day</p>}
       </div>
       {!back && <PortalFoot me={me} />}

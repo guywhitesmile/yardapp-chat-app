@@ -12,7 +12,7 @@ from storage import put_bytes, get_bytes
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
-from core import (db, uid, now_iso, find_all, active_member, has_perm, base_doc, audit, users_by_id, clean, sha256, log)
+from core import (db, uid, now_iso, find_all, active_member, has_perm, base_doc, audit, users_by_id, clean, sha256, log, get_config)
 
 router = APIRouter(prefix="/api")
 ALLOWED = {"image/jpeg", "image/png", "image/webp", "image/heic", "application/pdf", "audio/webm", "audio/mp4", "audio/mpeg", "audio/ogg",
@@ -340,6 +340,9 @@ async def _transcribe_voice(mid: str, att_id: str):
     if not ch or ch.get("confidential") or ch.get("restricted"):  # confidential chats never go to any AI provider, transcription included
         await db.messages.update_one({"id": mid}, {"$set": {"transcript_status": "not_sent_confidential"}})
         return
+    if not (await get_config("ai_processing", {"enabled": False})).get("enabled"):  # paid AI stays off until approved
+        await db.messages.update_one({"id": mid}, {"$set": {"transcript_status": "ai_off"}})
+        return
     try:
         from emergentintegrations.llm.openai import OpenAISpeechToText
         stt = OpenAISpeechToText(api_key=__import__("ai").llm_key("openai"))
@@ -378,11 +381,12 @@ async def voice(cid: str, file: UploadFile = File(...), client_id: str = Form(..
 async def transcribe_bytes(raw: bytes, name: str, meta: dict | None = None) -> str:
     """Speech-to-text (whisper-1, billed per audio minute). The provider-reported duration is logged with a calculated cost;
     during a historical replay the approved budget is checked BEFORE the request (conservative reservation)."""
+    if not (await get_config("ai_processing", {"enabled": False})).get("enabled"):
+        raise HTTPException(503, "Voice transcription is switched off")
     import io
     import time as _t
     from emergentintegrations.llm.openai import OpenAISpeechToText
     from ai import reserve, settle
-    from core import get_config
     rate = float((await get_config("ai_prices", {}) or {}).get("whisper-1-per-minute", 0.006))
     est_min = max(1.0, len(raw) / 4000 / 60)  # conservative: ~32 kbit/s audio, at least one minute
     held = round(est_min * rate * 1.2, 6)

@@ -359,7 +359,6 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
         return await _observe(member, entry, src, txt + (f" — {entry['note']}" if entry.get("note") else ""), entry.get("note") or "Reported in chat (Leavers)")
     # medication: a reported instruction/treatment period (draft), never an administration
     from treatments import create_instruction
-    from accounts import potential_charges
     import meds
     if t == "antibiotics":
         label = entry["product"]
@@ -367,20 +366,13 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
     ins = await _already("treatment_instructions", src) or await create_instruction(member, {"horse_id": entry["horse_id"], "product": label, "start_date": entry["start_date"], "end_date": entry["last_date"],
                                             "reason": "Reported treatment period (structured chat message); not a record of administration"
                                                       + (f". Note: {entry['note']}" if entry.get("note") else ""), "notes": entry.get("note")}, src)
-    desc = f"{label} course {_dm(entry['start_date'])}–{_dm(entry['last_date'])} (reported in chat, not confirmed as given)"
-    ch = await potential_charges(member["user_id"], [entry["horse_id"]], "MED", desc, entry["start_date"],
-                                 {**{k: source[k] for k in ("message_id", "channel_id")}, "op_id": ins.get("op_id"), "structured": True}, f"structured|{source['message_id']}|{i}")
     await meds.attach(member, ins["id"], t)  # from a trainer, vet or barn manager it becomes a daily checklist in Dailies
-    ids = [c["id"] for c in ch]
     if entry.get("antepsin_start"):  # the corresponding Antepsin course: its own instruction (and Dailies course), same message, same horse
         src2 = {**source, "item_idx": 1000 + i}
         a = await _already("treatment_instructions", src2) or await create_instruction(member, {"horse_id": entry["horse_id"], "product": "Antepsin", "start_date": entry["antepsin_start"],
                                                 "end_date": entry["antepsin_last"], "reason": "Reported treatment period (structured chat message, with Peptizole); not a record of administration"}, src2)
-        ch2 = await potential_charges(member["user_id"], [entry["horse_id"]], "MED", f"Antepsin course {_dm(entry['antepsin_start'])}–{_dm(entry['antepsin_last'])} (reported in chat, not confirmed as given)",
-                                      entry["antepsin_start"], {**{k: source[k] for k in ("message_id", "channel_id")}, "op_id": a.get("op_id"), "structured": True}, f"structured|{source['message_id']}|{1000 + i}")
         await meds.attach(member, a["id"], "antepsin")
-        ids += [c["id"] for c in ch2]
-    return {"collection": "treatment_instructions", "id": ins["id"], "potential_charge_ids": ids}
+    return {"collection": "treatment_instructions", "id": ins["id"]}
 
 
 @router.get("/structured/types")

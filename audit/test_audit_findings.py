@@ -155,7 +155,10 @@ def test_weight_alone_is_not_departure_and_staff_only_is_not_chargeable():
     if staff:
         call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": "Navan", "kind": "staff", "id": staff[0]["user_id"], "went": True})
         sec = accounts()[0]["racing_transport"]
-        assert not [x for x in sec["trips"] if x["racecourse"] == "Navan"] and [x for x in sec["staff_only"] if x["racecourse"] == "Navan"]
+        # rule confirmed 2026-12-21: a trip needs a horse; staff ticks stay in the Transport portal but are never an Accounts item
+        assert not [x for x in sec["trips"] if x["racecourse"] == "Navan"] and "staff_only" not in sec
+        t2 = [x for x in call("audit_driver", "GET", f"/api/portal/transport?date={today()}").json()["trips"] if x["racecourse"] == "Navan"][0]
+        assert any(s.get("went") for s in t2["staff"])
 
 
 def test_confirmed_journey_survives_withdrawn_message_and_mileage_is_kept():

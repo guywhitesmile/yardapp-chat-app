@@ -4,7 +4,6 @@ from pydantic import BaseModel
 from core import (db, now_iso, find_all, current_member, require_perm, has_perm, audit, ROLES, RANK, ROLE_LABELS, IN_ENV, effective_role, PORTAL_ROLES,
                   get_config, set_config, PERMS, uid, tasks_enabled)
 from notify import DEFAULT_NOTIFY
-from accounts import DEFAULT_RIGHTS
 
 router = APIRouter(prefix="/api")
 
@@ -128,8 +127,8 @@ async def health(admin: dict = Depends(require_perm("system.admin"))):
             "dead_letters": await find_all("jobs", {"status": "dead"}, limit=20), "backup": "Platform-managed MongoDB backups — restore drill pending (see runbook)"}
 
 
-CONFIG_KEYS = {"notifications": DEFAULT_NOTIFY, "thresholds": {"temperature_c": 38.5}, "decision_rights": DEFAULT_RIGHTS,
-               "feature_flags": {"ai_extraction": True, "push": True, "email_inbox": False, "yardman_live": False}}
+CONFIG_KEYS = {"notifications": DEFAULT_NOTIFY, "thresholds": {"temperature_c": 38.5},
+               "feature_flags": {"ai_extraction": True, "push": True}}
 
 
 @router.get("/admin/config")

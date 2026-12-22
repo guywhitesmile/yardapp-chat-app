@@ -9,7 +9,8 @@ import { HriResult } from "@/pages/Portal";
 const e2 = (v) => `€${Number(v || 0).toFixed(2)}`;
 const ICON = { treatments: Pill, veterinary: Stethoscope, clipping: Scissors, racing_transport: Truck };
 const Price = ({ v, rule }) => (v == null ? <span className="text-[13px] font-semibold text-[#B45309] whitespace-nowrap">{rule === "rule_to_agree" ? "rule to be agreed" : "price to be set"}</span> : <span className="text-[15px] font-bold tnum">{e2(v)}</span>);
-const ownerTxt = (os) => (os && os.length ? os.map((o) => `${o.name || "account not linked"}${o.share != null && o.share !== 100 ? ` ${o.share}%` : ""}`).join(", ") : "Owner not established for this date");
+const ownerTxt = (os) => (os && os.length ? os.map((o) => `${o.name || "account not linked"}${o.share != null && Number(o.share) < 1 ? ` ${Math.round(Number(o.share) * 100)}%` : ""}`).join(", ") : "Owner not established for this date");
+const Gap = ({ a, testid }) => (a && a.status !== "complete" ? <small className="block text-[12px] font-semibold text-[#B45309]" data-testid={testid}>Billing allocation unresolved: {a.reason}</small> : null);
 
 function Section({ s, children }) {
   const [open, setOpen] = useState(false);
@@ -41,9 +42,10 @@ function Treatments({ s }) {
     <div key={h.horse.id} className="border-t border-[#f1f2ee] first:border-t-0 px-4 py-2.5" data-testid={`acct-horse-${h.horse.id}`}>
       <b className="block text-[15.5px] font-bold text-[#18261e]">{h.horse.name}</b>
       <small className="block text-[12px] text-[#8a948c]" data-testid={`acct-owner-${h.horse.id}`}>{ownerTxt(h.owners)}</small>
+      <Gap a={h.allocation} testid={`acct-alloc-${h.horse.id}`} />
       {h.items.map((i, k) => (
         <div key={k} className="flex items-baseline gap-2 text-[14px] text-[#374151] mt-0.5">
-          <span className="flex-1 min-w-0">{i.label}{i.qty ? ` · ${i.qty} tube${i.qty === 1 ? "" : "s"}` : ""}{i.unit_price != null && i.qty > 1 ? ` × ${e2(i.unit_price)}` : ""}<small className="text-[#8a948c]"> · {i.by} {fmtTime(i.at)}</small></span>
+          <span className="flex-1 min-w-0">{i.label}{i.qty ? ` · ${i.qty} tube${i.qty === 1 ? "" : "s"}` : ""}{i.unit_price != null && i.qty > 1 ? ` × ${e2(i.unit_price)}` : ""}<small className="text-[#8a948c]"> · {i.by} {fmtTime(i.at)}</small>{i.note && <small className="block text-[12px] font-semibold text-[#B45309]">{i.note}</small>}</span>
           <Price v={i.amount} rule={i.chargeability} />
         </div>
       ))}
@@ -93,10 +95,10 @@ export default function AccountsDay() {
           {["veterinary", "clipping"].map((k) => (
             <Section key={k} s={sec(k)}>{sec(k).jobs.map((j, i) => <Row key={i} title={j.horses.filter(Boolean).join(", ")} sub={<>{`${j.title} · done by ${j.by} ${fmtTime(j.at)}`}{j.review && <b className="block text-[#B42318] font-semibold" data-testid={`acct-review-${k}-${i}`}>{j.review}</b>}</>} right={<Price v={j.amount} rule={j.chargeability} />} testid={`acct-${k}-${i}`} />)}</Section>))}
           <Section s={sec("racing_transport")}>{sec("racing_transport").trips.map((t, i) => (
-            <Row key={i} title={`${t.racecourse} · ${t.miles_set ? `${t.miles_return} miles there & back` : "distance not set"}`} testid={`acct-trip-${i}`} right={<Price v={t.amount} rule={t.chargeability} />}
-              sub={<>{t.horses.map((h, k) => <span key={k} className="block">{h.name}{h.weight_kg ? ` · ${h.weight_kg} kg` : ""} <HriResult r={h.hri} testid={`acct-hri-${i}-${k}`} /></span>)}
+            <Row key={i} title={`${t.racecourse}${t.journey > 1 ? ` · lorry ${t.journey}` : ""} · ${t.miles_set ? `${t.miles_return} miles there & back` : "distance not set"}`} testid={`acct-trip-${i}`} right={<Price v={t.amount} rule={t.chargeability} />}
+              sub={<>{t.horses.map((h, k) => <span key={k} className="block">{h.name}{h.weight_kg ? ` · ${h.weight_kg} kg` : ""} <HriResult r={h.hri} testid={`acct-hri-${i}-${k}`} /><Gap a={h.allocation} testid={`acct-trip-alloc-${i}-${k}`} /></span>)}
                 {`Staff: ${t.staff.join(", ") || "—"}`}<br />{`Driver: ${t.driver || "—"}`}{t.review && <b className="block text-[#B42318] font-semibold">{t.review}</b>}</>} />))}</Section>
-          <p className="text-[12.5px] text-[#8a948c] text-center px-2">Peptizole {e2(d.prices.peptizole)} and Antepsin {e2(d.prices.antepsin)} per tube are the only agreed charges. Other items are kept as evidence marked "rule to be agreed". Farrier work is not charged to owners.</p>
+          <p className="text-[12.5px] text-[#8a948c] text-center px-2">Peptizole {e2(d.prices.peptizole)} and Antepsin {e2(d.prices.antepsin)} per confirmed tube are the only agreed charges. Racing / Transport appears only when the driver confirms at least one horse travelled; its charging formula is to be agreed. Other items are kept as evidence marked "rule to be agreed". Farrier work is not charged to owners.</p>
           <Distances courses={d.racecourses} reload={reload} />
         </>}
       </div>

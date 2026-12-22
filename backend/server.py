@@ -13,7 +13,7 @@ import os
 
 from core import db, client, log
 from clerk_auth import clerk_router
-import notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw
+import notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
@@ -31,9 +31,8 @@ INDEXES = {
                         U("med_key", partialFilterExpression={"med_key": {"$type": "string"}}), U("client_id", partialFilterExpression={"client_id": {"$type": "string"}}),
                         I("instruction_id", "scheduled_date")],
     "treatment_instructions": [U("id"), I("horse_id")], "measurements": [I("horse_id", "occurred_at"), I("local_date")],
-    "vet_jobs": [U("date", "row_id")], "farrier_jobs": [U("date", "row_id")], "clipping_jobs": [U("date", "row_id")], "transport_trips": [U("id")],
-    "charge_candidates": [U("idempotency_key"), I("status"), I("service_date"), I("horse_id")], "invoices": [U("file_hash"), I("supplier_norm", "invoice_number")],
-    "invoice_lines": [I("invoice_id")], "service_requests": [I("horse_id", "status")], "audit": [I("at"), I("entity", "entity_id")],
+    "vet_jobs": [U("date", "row_id")], "farrier_jobs": [U("date", "row_id")], "clipping_jobs": [U("date", "row_id")], "transport_trips": [U("id")], "transport_journeys": [U("date", "racecourse", "horse_id")], "intelligence_suggestions": [U("fp"), I("status", "created_at")],
+    "service_requests": [I("horse_id", "status")], "audit": [I("at"), I("entity", "entity_id")],
     "mailbox_ingestions": [U("message_id")], "staff_assignments": [I("barn_id", "shift")],
     "import_batches": [U("committed_checksum", partialFilterExpression={"committed_checksum": {"$type": "string"}})],
     "operations": [U("id"), I("horse_ids", "occurred_date"), I("group", "occurred_date"), I("needs_review")],
@@ -44,12 +43,9 @@ INDEXES = {
     "structured_entries": [U("id"), I("message_id")], "system_events": [I("at"), I("type", "at")], "reliability_alerts": [U("key")],
     "client_reports": [U("device_id")],
 }
-DEC = {"bsonType": ["string", "null"], "pattern": r"^-?\d+(\.\d{1,2})?$"}
 VALIDATORS = {
     "operations": {"required": ["id", "state"], "properties": {"id": {"bsonType": "string"}, "horse_ids": {"bsonType": "array"},
                    "state": {"enum": ["observed", "instructed", "planned", "rescheduled", "cancelled", "reported_completed", "verified_completed", "confirmed_not_done", "mixed"]}}},
-    "charge_candidates": {"required": ["id", "status", "idempotency_key"], "properties": {"amount": DEC, "unit_price": DEC, "status": {"bsonType": "string"},
-                          "idempotency_key": {"bsonType": "string"}, "ready": {"bsonType": ["bool", "null"]}}},
     "treatment_instructions": {"required": ["id", "horse_id", "status"], "properties": {"status": {"enum": ["draft", "active", "stopped", "completed", "cancelled"]}}},
     "processing_jobs": {"required": ["id", "key", "message_id", "status"], "properties": {"status": {"enum": ["queued", "running", "done", "failed_permanent"]}}},
 }
@@ -124,7 +120,7 @@ async def health():
 
 
 app.include_router(clerk_router)
-for m in (notify, tasks, chat, ai, horses, treatments, ops, accounts, invoices, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw):
+for m in (notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence):
     app.include_router(m.router)
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
@@ -160,6 +156,7 @@ async def startup():
     with suppress(Exception):
         await reliability.record_boot()
     app.state.bg.append(asyncio.create_task(reliability.monitor_loop(app.state.stop)))
+    app.state.bg.append(asyncio.create_task(intelligence.loop(app.state.stop)))
     app.state.worker = asyncio.create_task(notify.run_worker())
     await notify.schedule_job("materialize", time.strftime("%Y-%m-%dT%H:00:00+00:00", time.gmtime()), {}, f"mat:boot:{time.strftime('%Y%m%d%H', time.gmtime())}")
     with suppress(Exception):

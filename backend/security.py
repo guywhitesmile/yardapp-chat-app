@@ -23,7 +23,7 @@ MANUAL = {
     "gdpr_owner_decision": "The yard's own data-protection decision (lawful basis, processor agreements with Emergent and the AI providers) — "
                            "made and recorded by the yard. YardApp does not accept this risk on the yard's behalf.",
 }
-CRITICAL_FILES = ("core.py", "server.py", "clerk_auth.py", "chat.py", "security.py", "ai.py", "activities.py", "replay.py", "finance.py", "accounts.py")
+CRITICAL_FILES = ("core.py", "server.py", "clerk_auth.py", "chat.py", "security.py", "ai.py", "activities.py", "replay.py", "portals.py", "ownership.py")
 CRITICAL_ENV = ("CLERK_SECRET_KEY", "REACT_APP_CLERK_PUBLISHABLE_KEY", "CLERK_PUBLISHABLE_KEY", "FILE_SIGNING_SECRET", "MONGO_URL", "DB_NAME",
                 "PREVIEW_AUTO_LOGIN_EMAIL", "ADMIN_EMAIL", "WEBHOOK_CRON_SECRET")
 FRESH_HOURS = 48

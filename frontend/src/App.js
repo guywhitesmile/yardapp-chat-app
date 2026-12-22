@@ -35,15 +35,15 @@ import { useRouteTheme } from "@/lib/theme";
 // right after opening), so the app starts executing far less code
 const PAGES = {
   Tasks: () => import("@/pages/Tasks"), Dailies: () => import("@/pages/Dailies"), HorseDailiesDemo: () => import("@/pages/HorseDailiesDemo"),
-  DailyCategory: () => import("@/pages/DailyCategory"), AccountsDaily: () => import("@/pages/AccountsDaily"), ChargeDetail: () => import("@/pages/ChargeDetail"),
+  DailyCategory: () => import("@/pages/DailyCategory"),
   AttentionPage: () => import("@/pages/AttentionPage"), Horses: () => import("@/pages/Horses"), HorseDetail: () => import("@/pages/HorseDetail"),
   You: () => import("@/pages/You"), Treatments: () => import("@/pages/Treatments"), Services: () => import("@/pages/Services"), Racing: () => import("@/pages/Racing"),
-  Travel: () => import("@/pages/Travel"), Incidents: () => import("@/pages/Incidents"), Accounts: () => import("@/pages/Accounts"), Invoices: () => import("@/pages/Invoices"),
+  Travel: () => import("@/pages/Travel"), Incidents: () => import("@/pages/Incidents"),
   Admin: () => import("@/pages/Admin"), Imports: () => import("@/pages/Imports"), Replay: () => import("@/pages/Replay"),
   AccountsDay: () => import("@/pages/AccountsDay"), Portal: () => import("@/pages/Portal"),
 };
-const [Tasks, Dailies, HorseDailiesDemo, DailyCategory, AccountsDaily, ChargeDetail, AttentionPage, Horses, HorseDetail, You, Treatments, Services, Racing, Travel,
-  Incidents, Accounts, Invoices, Admin, Imports, Replay, AccountsDay, PortalApp] = Object.values(PAGES).map((f) => lazy(f));
+const [Tasks, Dailies, HorseDailiesDemo, DailyCategory, AttentionPage, Horses, HorseDetail, You, Treatments, Services, Racing, Travel,
+  Incidents, Admin, Imports, Replay, AccountsDay, PortalApp] = Object.values(PAGES).map((f) => lazy(f));
 const VetPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.VetPortal })));
 const TransportPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.TransportPortal })));
 const FarrierPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.FarrierPortal })));
@@ -186,8 +186,6 @@ function Signed() {
           <Route path="/horse-dailies-demo" element={<HorseDailiesDemo />} />
           <Route path="/dailies/c/:group" element={<DailyCategory />} />
           <Route path="/dailies/c/:group/:sub" element={<DailyCategory />} />
-          <Route path="/dailies/accounts" element={<AccountsDaily />} />
-          <Route path="/dailies/charges/:id" element={<ChargeDetail />} />
           <Route path="/dailies/attention" element={<AttentionPage />} />
           <Route path="/horses" element={<Horses />} />
           <Route path="/horses/:id" element={<HorseDetail />} />
@@ -197,13 +195,11 @@ function Signed() {
           <Route path="/racing" element={<Racing />} />
           <Route path="/travel" element={<Travel />} />
           <Route path="/incidents" element={<Incidents />} />
-          <Route path="/accounts" element={<Accounts />} />
           <Route path="/accounts/day" element={<AccountsDay />} />
           <Route path="/portal/vet" element={<VetPortal me={me} back="/you" />} />
           <Route path="/portal/transport" element={<TransportPortal me={me} back="/you" />} />
           <Route path="/portal/farrier" element={<FarrierPortal me={me} back="/you" />} />
           <Route path="/portal/clipping" element={<ClippingPortal me={me} back="/you" />} />
-          <Route path="/invoices" element={<Invoices />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/imports" element={<Imports />} />
           <Route path="/replay" element={<Replay />} />

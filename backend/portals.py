@@ -196,24 +196,27 @@ async def clipping_done(body: VetDoneIn, member: dict = Depends(require_perm("po
 
 
 # ---------------- Transport portal ----------------
-def _trip_id(day: str, course: str) -> str:
-    return f"{day}|{course}"
+def _trip_id(day: str, course: str, journey: int = 1) -> str:
+    return f"{day}|{course}" if journey == 1 else f"{day}|{course}|{journey}"
 
 
 async def trips(day: str) -> list[dict]:
-    """Going Racing messages for the day, one trip per racecourse, with what the driver ticked."""
+    """Going Racing messages for the day: one trip per racecourse, or per separate lorry when the driver splits the horses, with what the driver ticked."""
     ents = await find_all("structured_entries", {"type": "going_racing", "values.race_date": day, "withdrawn": {"$in": [True, False, None]}}, sort=[("reported_at", 1)], limit=500)
     state = {t["id"]: t for t in await find_all("transport_trips", {"date": day})}
+    lorry = {(j["racecourse"], j["horse_id"]): j["journey"] for j in await find_all("transport_journeys", {"date": day})}
     miles = {c["name"]: c["miles"] for c in await courses()}
     out = {}
     for e in ents:
         c = e["values"]["racecourse"]
-        st = state.get(_trip_id(day, c), {})
+        n = lorry.get((c, e["horse_id"]), 1)
+        tid = _trip_id(day, c, n)
+        st = state.get(tid, {})
         ticked = (st.get("horses") or {}).get(e["horse_id"], {}).get("went") is not None
         if e.get("withdrawn") and not ticked:
             continue  # a withdrawn plan drops off; a journey the driver already confirmed stays (marked for review)
         snap = st.get("miles_one_way")  # the distance at the time of travel, so later changes don't rewrite old days
-        t = out.setdefault(c, {"id": _trip_id(day, c), "date": day, "racecourse": c, "miles_one_way": snap if snap is not None else miles.get(c), "horses": {}, "staff": {}, "notes": []})
+        t = out.setdefault(tid, {"id": tid, "date": day, "racecourse": c, "journey": n, "miles_one_way": snap if snap is not None else miles.get(c), "horses": {}, "staff": {}, "notes": []})
         t["horses"].setdefault(e["horse_id"], {"id": e["horse_id"], "name": e["horse_name"], **({"source_withdrawn": True} if e.get("withdrawn") else {})})
         for s in e["values"].get("staff") or []:
             t["staff"].setdefault(s["id"], {"id": s["id"], "name": s["name"]})
@@ -228,7 +231,31 @@ async def trips(day: str) -> list[dict]:
         sf = [{**s, **(st.get("staff") or {}).get(s["id"], {})} for s in t["staff"].values()]
         m = t["miles_one_way"]
         res.append({**t, "horses": hs, "staff": sf, "miles_return": round(m * 2, 1) if m else None, "driver": st.get("driver_name"), "updated_at": st.get("updated_at")})
-    return res
+    return sorted(res, key=lambda t: (t["racecourse"], t["journey"]))
+
+
+class JourneyIn(BaseModel):
+    date: str
+    racecourse: str
+    horse_id: str
+    journey: int
+
+
+@router.post("/portal/transport/journey")
+async def set_journey(body: JourneyIn, member: dict = Depends(require_perm("portal.transport"))):
+    """A genuinely separate lorry to the same racecourse: the driver moves a horse to lorry 2 (or 3). Routine trips never need this."""
+    day = _day(body.date)
+    if not 1 <= body.journey <= 3:
+        raise HTTPException(422, "Choose lorry 1, 2 or 3")
+    cur = next((t for t in await trips(day) if t["racecourse"] == body.racecourse and any(h["id"] == body.horse_id for h in t["horses"])), None)
+    if not cur:
+        raise HTTPException(404, "Not on this trip")
+    h = next(h for h in cur["horses"] if h["id"] == body.horse_id)
+    if h.get("went") or h.get("weight_kg") is not None:
+        raise HTTPException(409, "Already ticked on this lorry — untick it and clear the weight first")
+    await db.transport_journeys.update_one({"date": day, "racecourse": body.racecourse, "horse_id": body.horse_id},
+                                           {"$set": {"journey": body.journey, "by": member.get("name"), "at": now_iso()}}, upsert=True)
+    return {"date": day, "today": today_local(), "trips": await trips(day)}
 
 
 @router.get("/portal/transport")
@@ -244,12 +271,13 @@ class TickIn(BaseModel):
     id: str
     went: Optional[bool] = None
     weight_kg: Optional[float] = None
+    trip_id: Optional[str] = None  # which lorry, when there is more than one to the same racecourse
 
 
 @router.post("/portal/transport/tick")
 async def transport_tick(body: TickIn, member: dict = Depends(require_perm("portal.transport"))):
     day = _day(body.date)
-    t = next((x for x in await trips(day) if x["racecourse"] == body.racecourse), None)
+    t = next((x for x in await trips(day) if (x["id"] == body.trip_id if body.trip_id else x["racecourse"] == body.racecourse and x["journey"] == 1)), None)
     if not t or body.kind not in ("horse", "staff") or body.id not in {x["id"] for x in t["horses" if body.kind == "horse" else "staff"]}:
         raise HTTPException(404, "Not on this trip")
     if body.weight_kg is not None and (body.kind != "horse" or not 250 <= body.weight_kg <= 800):
@@ -286,40 +314,52 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
     prices = {**PRICES, **(await get_config("price_list", {}))}
     adms = await find_all("administrations", {"local_date": day, "status": "given", "medication": {"$in": list(meds.COURSES)}}, sort=[("administered_at", 1)], limit=2000)
     hs = await horses_by_id({a["horse_id"] for a in adms})
-    from accounts import owners_on
-    accts = {a["id"]: a.get("name") for a in await find_all("accounts", {}, proj={"_id": 0, "id": 1, "name": 1}, limit=5000)}
+    from ownership import owners_on, allocation
+    accts = {a["id"]: a for a in await find_all("accounts", {}, proj={"_id": 0, "id": 1, "name": 1, "external_ref": 1}, limit=5000)}
 
     async def owners(hid):  # owners on the day of the activity (dated shares), never simply today's HRI owner
         rows = await owners_on(hid, day) if hid else []
-        return [{"account_id": o.get("account_id"), "name": accts.get(o.get("account_id")), "share": o.get("share")} for o in rows]
+        return [{"account_id": o.get("account_id"), "name": (accts.get(o.get("account_id")) or {}).get("name"), "share": o.get("share"),
+                 "yardman_ref": (accts.get(o.get("account_id")) or {}).get("external_ref")} for o in rows]
     by_h = defaultdict(list)
     for a in adms:
-        n = a.get("tubes") or 1
+        n = a.get("tubes")  # charged on the tubes actually confirmed; no tube count recorded means no amount
         p = prices.get(a["medication"])
         rule = "established" if a["medication"] in ESTABLISHED else "rule_to_agree"  # only agreed rules are owner charges
         by_h[a["horse_id"]].append({"id": f"adm:{a['id']}", "label": (a.get("product") or meds.COURSES[a["medication"]]["label"]) + (f" · dose {a['dose']}" if a["medication"] == "other" and a.get("dose") else ""),
-                                    "qty": n if a.get("tubes") else None, "unit_price": p if rule == "established" else None,
-                                    "amount": round(p * n, 2) if p is not None and rule == "established" else None, "chargeability": rule,
+                                    "qty": n, "unit_price": p if rule == "established" else None,
+                                    "amount": round(p * n, 2) if p is not None and n and rule == "established" else None, "chargeability": rule,
+                                    "note": "Tubes not recorded" if rule == "established" and not n else None,
                                     "by": a.get("confirmed_by_name"), "at": a.get("administered_at"), "source": {"collection": "administrations", "id": a["id"], "instruction_id": a.get("instruction_id")}})
-    treat = [{"horse": {"id": h, "name": hs.get(h, {}).get("name", "?")}, "owners": await owners(h), "items": it} for h, it in sorted(by_h.items(), key=lambda x: hs.get(x[0], {}).get("name", ""))]
+    treat = []
+    for h, it in sorted(by_h.items(), key=lambda x: hs.get(x[0], {}).get("name", "")):
+        ow = await owners(h)
+        treat.append({"horse": {"id": h, "name": hs.get(h, {}).get("name", "?")}, "owners": ow, "allocation": allocation(ow), "items": it})
     jobs = {}
     for k in ("vet", "clipping"):  # farrier work is not charged to owners (agreed 2026-12-21): it stays in Dailies, the Farrier portal and horse records only
         rows = []
         for j in await find_all(JOBS[k][0], {"date": day, "done": True}, sort=[("done_at", 1)]):
             op = await db.operations.find_one({"id": j.get("op_id")}, {"_id": 0, "withdrawn": 1, "state": 1})
+            ow = {h: await owners(h) for h in j.get("horse_ids") or []}
             rows.append({"id": f"{k}:{day}:{j['row_id']}", "title": j["title"], "horses": j["horses"], "horse_ids": j.get("horse_ids") or [],
-                         "owners": {h: await owners(h) for h in j.get("horse_ids") or []}, "by": j.get("done_by_name"), "at": j.get("done_at"),
+                         "owners": ow, "allocation": {h: allocation(o) for h, o in ow.items()}, "by": j.get("done_by_name"), "at": j.get("done_at"),
                          "amount": None, "chargeability": "rule_to_agree", "source": {"collection": JOBS[k][0], "row_id": j["row_id"], "op_id": j.get("op_id")},
                          "review": "The chat message for this was deleted — check before charging" if not op or op.get("withdrawn") else None})
         jobs[k] = rows
-    # one item per trip with at least one horse confirmed on the lorry: racecourse, mileage at the time, driver, horses and staff that went
-    trip_rows = [{"id": f"trip:{t['id']}", "racecourse": t["racecourse"], "miles_return": t["miles_return"], "miles_set": t["miles_one_way"] is not None, "driver": t["driver"],
-                  "horses": [{"name": h["name"], "weight_kg": h.get("weight_kg"), "hri": h.get("hri"), "owners": await owners(h["id"])} for h in t["horses"] if h.get("went")],
-                  "staff": [s["name"] for s in t["staff"] if s.get("went")], "amount": None, "chargeability": "rule_to_agree",
-                  "review": "Going Racing message was deleted after the driver confirmed — check" if any(h.get("source_withdrawn") and h.get("went") for h in t["horses"]) else None}
-                 for t in await trips(day)]
-    staff_only = [t for t in trip_rows if not t["horses"] and t["staff"]]  # staff travelled but no horse confirmed: evidence only (rule to agree)
-    trip_rows = [t for t in trip_rows if t["horses"]]
+    # one item per lorry with at least one horse confirmed as travelled: staff, driver, mileage and weights belong to that trip.
+    # A trip with no horse confirmed (staff ticks only, or every horse withdrawn) is not a trip for Accounts.
+    trip_rows = []
+    for t in await trips(day):
+        went = []
+        for h in t["horses"]:
+            if h.get("went"):
+                ow = await owners(h["id"])
+                went.append({"name": h["name"], "weight_kg": h.get("weight_kg"), "hri": h.get("hri"), "owners": ow, "allocation": allocation(ow)})
+        if went:
+            trip_rows.append({"id": f"trip:{t['id']}", "racecourse": t["racecourse"], "journey": t["journey"], "miles_return": t["miles_return"],
+                              "miles_set": t["miles_one_way"] is not None, "driver": t["driver"], "horses": went,
+                              "staff": [s["name"] for s in t["staff"] if s.get("went")], "amount": None, "chargeability": "rule_to_agree",
+                              "review": "Going Racing message was deleted after the driver confirmed — check" if any(h.get("source_withdrawn") and h.get("went") for h in t["horses"]) else None})
 
     def tot(items):
         known = [i["amount"] for i in items if i["amount"] is not None]
@@ -328,7 +368,7 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
         {"key": "treatments", "label": "Treatments & Medication", "horses": treat, **tot([i for h in treat for i in h["items"]])},
         {"key": "veterinary", "label": "Veterinary", "jobs": jobs["vet"], **tot(jobs["vet"])},
         {"key": "clipping", "label": "Clipping", "jobs": jobs["clipping"], **tot(jobs["clipping"])},
-        {"key": "racing_transport", "label": "Racing / Transport", "trips": trip_rows, "staff_only": staff_only, **tot(trip_rows)},
+        {"key": "racing_transport", "label": "Racing / Transport", "trips": trip_rows, **tot(trip_rows)},
     ]
     return {"date": day, "today": today_local(), "sections": sections, "total": round(sum(s["total"] for s in sections), 2),
             "prices": prices, "racecourses": await courses()}

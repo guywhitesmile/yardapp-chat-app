@@ -78,7 +78,7 @@ async def blocked(job: dict) -> bool:
 
 
 async def claim(worker: str, scan: int = 25) -> dict | None:
-    if not (await get_config("ai_processing", {"enabled": True})).get("enabled", True):
+    if not (await get_config("ai_processing", {"enabled": False})).get("enabled", False):
         return None  # AI reading switched off by an administrator: messages stay queued (nothing lost) and the app works as normal
     now = now_iso()
     cands = await find_all("processing_jobs", {"$or": [{"status": "queued", "run_at": {"$lte": now}}, {"status": "running", "lease_until": {"$lt": now}}]},
@@ -124,8 +124,6 @@ async def run_job(job: dict):
         p = await db.proposals.find_one({"message_id": msg["id"]}, {"_id": 0, "status": 1, "error": 1})
         if p and p.get("status") == "failed":
             raise RuntimeError(p.get("error") or "analysis failed")
-        from invoices import route_chat_documents
-        await route_chat_documents(msg)
         await finish(job, "done", None, (now_dt() - t0).total_seconds())
     except Exception as e:
         reason = "timeout" if isinstance(e, asyncio.TimeoutError) else str(e)[:300]
@@ -233,7 +231,7 @@ async def processing_status(member: dict = Depends(require_perm("users.manage"))
     fallback = await db.processing_jobs.count_documents({"identity": {"$regex": "^current_role_fallback"}})
     return {"counts": counts, "failed": failed, "recovery_runs": runs, "recovery_interval_s": RECOVERY_S,
             "dependency_window_s": DEPENDENCY_WINDOW_S, "workers": WORKERS, "identity_fallback_jobs": fallback,
-            "ai_enabled": (await get_config("ai_processing", {"enabled": True})).get("enabled", True)}
+            "ai_enabled": (await get_config("ai_processing", {"enabled": False})).get("enabled", False)}
 
 
 class AiSwitchIn(BaseModel):
