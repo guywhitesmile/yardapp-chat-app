@@ -661,3 +661,12 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Report: audit/DEVELOPMENT_REPORT_PHASE4_2026-12-22.md
 - Backlog: pricing rules for vet/clipping/chiro/physio/transport; ownership allocations; LOW: typing lost during snapshot→live swap in portal rows
 
+## 2026-12-22 Comprehensive verification (no source changes, not deployed)
+- Report: audit/VERIFICATION_REPORT_2026-12-22.md. Evidence in tests/browser_sync/results_*.md and test_reports/iteration_43/44.
+- Live: HRI sync OK (158 in care; owner IDs 0; auto-sync OFF by design); HRI results OK; declarations 0 at the time; WIW 59 staff, 1 linked; controlled alert email accepted by the provider.
+- Critical: production Clerk key/auto-login not verified (deployer asked); offline outbox can send under the next user after an account switch.
+- Important: horse page doesn't show completions, results or trips properly; revoked users still see cached screens; vet result can be lost in a same-second clash; back-dated administration time wrong; no HRI/WIW/backup staleness alerts; result unlinked when the horse departs; trainer lacks users.manage; no matrix/bulk/multi-role; offline horse picker; intelligence large-window skip.
+- Cross-user sync: 3–10 s typically, longest 12.4 s.
+- New tooling: audit/audit_ui.py + audit_ui_server.py (multi-user browser env on the fictional DB).
+
+

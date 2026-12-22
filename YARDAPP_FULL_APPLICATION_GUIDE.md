@@ -484,6 +484,11 @@ Portal-only roles: visiting vet, farrier, clipper, lorry driver, chiropractor, p
 
 Full detail: `audit/DEVELOPMENT_REPORT_PHASE4_2026-12-22.md`.
 
+## 13b. Verification status (22 Dec 2026)
+
+The whole application was verified on 22 Dec 2026: live HRI, When I Work and race results (read-only), and every workflow run by separate users in an isolated browser environment. Results, measured delays, defects and decisions are in `audit/VERIFICATION_REPORT_2026-12-22.md`. To rerun the multi-user browser environment, use `python audit/audit_ui.py setup|start|stop|teardown` (fictional database only).
+
+
 ## 14. Feature status: intended vs actual
 
 | Area | Intended (user requests) | Actual code |

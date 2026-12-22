@@ -7,7 +7,7 @@ import zlib
 sys.path.insert(0, "/app/tests/browser_sync")
 from playwright.async_api import async_playwright  # noqa: E402
 from sync_lib import DB, FE, call, cid, ctx_for, fresh_horse, goto, rec, structured, table, today, wait_text, SHOTS  # noqa: E402
-from meds_sync import send_course  # noqa: E402
+from meds_sync import pick_date  # noqa: E402
 
 TAG = f"D{int(time.time()) % 100000}"
 
@@ -28,8 +28,24 @@ async def send_text(page, text):
 
 
 async def menu(page, text):
-    await page.get_by_text(text, exact=True).last.click(button="right")
+    # target the message's own bubble (by DB id), not a reply-quote that repeats the same text
+    m = DB.messages.find_one({"text": text}, sort=[("created_at", -1)])
+    loc = page.locator(f'[data-testid="message-{m["id"]}"]') if m else page.get_by_text(text, exact=True).first
+    await loc.get_by_text(text, exact=True).first.click(button="right")
     await page.wait_for_selector('[data-testid="message-menu"]', timeout=5000)
+
+
+async def send_course_offline(page, kind, horse, start, last):
+    """same UI steps as meds_sync.send_course but without waiting for a network response (offline)"""
+    await page.click('[data-testid="structured-bar"]'); await page.wait_for_timeout(300)
+    await page.fill('[data-testid="structured-type-search"]', kind); await page.wait_for_timeout(200)
+    await page.click(f'[data-testid="structured-type-{kind.lower()}"]'); await page.wait_for_timeout(300)
+    await page.fill('[data-testid="structured-horse-input"]', horse["name"]); await page.wait_for_timeout(400)
+    await page.click(f'[data-testid="structured-horse-option-{horse["id"]}"]', timeout=8000)
+    await pick_date(page, "structured-start-date", start)
+    await pick_date(page, "structured-last-date", last)
+    await page.click('[data-testid="structured-add-to-list"]'); await page.wait_for_timeout(300)
+    await page.click('[data-testid="composer-send-btn"]')
 
 
 async def main():
@@ -48,7 +64,7 @@ async def main():
             rec("D", "D1 group text reaches barn_a", (s := await wait_text(barn, t1, t0)) is not None, None, s)
             # 2 reply
             await menu(barn, t1)
-            await barn.click('[data-testid^="msg-reply-"]')
+            await barn.locator('[data-testid="message-menu"] [data-testid^="msg-reply-"]').first.click()
             r1 = f"AUDIT {TAG} reply from barn"
             await send_text(barn, r1); t0 = time.time()
             th = await wait_text(henry, r1, t0)
@@ -65,6 +81,7 @@ async def main():
             # 4 delete for everyone
             await menu(henry, t1e)
             await henry.click('[data-testid="msg-delete"]')
+            await henry.click('[data-testid="select-delete"]')  # delete opens selection mode first
             await henry.click('[data-testid="delete-everyone"]'); t0 = time.time()
             s = await wait_text(barn, t1e, t0, gone=True)
             quote_after = await barn.locator('[data-testid="msg-reply-quote"]').filter(has_text=t1e).count()
@@ -74,8 +91,8 @@ async def main():
                 n0 = await barn.locator(f'[data-testid="thread-messages"] {sel}').count()
                 await henry.set_input_files('[data-testid="composer-file-input"]', f)
                 await henry.wait_for_timeout(800)
-                if await henry.locator('[data-testid="composer-send-btn"]').is_visible():
-                    await henry.click('[data-testid="composer-send-btn"]')
+                if await henry.locator('[data-testid="photo-preview"]').count():
+                    await henry.click('[data-testid="photo-send"]')  # images open a WhatsApp-style preview first
                 t0 = time.time(); s = None
                 while time.time() - t0 < 40:
                     if await barn.locator(f'[data-testid="thread-messages"] {sel}').count() > n0:
@@ -89,7 +106,7 @@ async def main():
             rec("D", "D6 audio as voice note", "audio" in (accept or "") or r.status_code == 200,
                 notes=f"file picker accept='{accept}' (no audio; voice only via hold-to-record mic); API /voice with tiny webm -> {r.status_code} {r.text[:80]}")
             # 7 private chat via UI
-            await goto(henry, "/")
+            await henry.click('[data-testid="page-back-btn"]')  # reload of '/' restores last thread by design (ya_last)
             await henry.click('[data-testid="chats-new-btn"]')
             await henry.click('[data-testid="new-chat-mode-direct"]')
             await henry.click('[data-testid="new-chat-person-demo_barn_a"]')
@@ -122,13 +139,17 @@ async def main():
                 rec("D", "D9 completing one horse leaves the other two open", d.status_code == 200 and sum(1 for _, v in st if v) == 1, notes=f"{st}")
             # 10 offline queue
             await goto(henry, f"/chat/{work}")
+            # warm-up online: the horse register is only fetched when the structured panel first opens (kept in memory only)
+            await henry.click('[data-testid="structured-bar"]'); await henry.wait_for_timeout(1500)
+            if await henry.get_attribute('[data-testid="structured-bar"]', "aria-expanded") == "true":
+                await henry.click('[data-testid="structured-bar"]'); await henry.wait_for_timeout(300)
             await hc.set_offline(True)
             o1, o2 = f"AUDIT {TAG} offline one", f"AUDIT {TAG} offline two"
             await send_text(henry, o1); await henry.wait_for_timeout(400)
             await send_text(henry, o2); await henry.wait_for_timeout(400)
             ho = fresh_horse("A")
             try:
-                await send_course(henry, "Antepsin", ho, T, T)
+                await send_course_offline(henry, "Antepsin", ho, T, T)
                 srec = "sent"
             except Exception as e:
                 srec = f"structured offline UI failed: {repr(e)[:80]}"

@@ -178,4 +178,5 @@ async def main():
     print(table())
     open("/app/tests/browser_sync/results_meds.md", "w").write(f"# Area A medication ({T}); horses {h1['name']}, {h2['name']}, {h3['name']}\n\n" + table() + "\n")
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
