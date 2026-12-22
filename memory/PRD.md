@@ -651,3 +651,13 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Missing (P2): Farrier/Clipping notes; instruction notes in portal rows; intelligence categories for chiro/physio
 - Decisions needed: mandatory vet results list; who uses the chiro/physio portals; physio last-seen/import; driver mileage vs racecourse distance; future of /travel; the chiropractor history file
 
+
+## 2026-12-22 Phase 4: professional portals, historical visits, custom transport (dev branch only; NOT deployed; paid AI off)
+- Vet: backend requires a result for Scope/Bloods/X-ray/Tracheal Wash (list configurable); "results pending" is its own state; read-only Treatments & Medications tab
+- Farrier/Clipping completion notes; Chiropractor and Physio roles, portals, structured categories, last seen (completed or imported visits only)
+- Historical visit import (CSV/Excel, preview, mapping, idempotent, no appointments or charges); driver custom trips in the Transport portal; /travel retired from navigation (history kept)
+- Dailies and Accounts evidence extended (chiro/physio marked "rule to be agreed"); intelligence covers the new records; meds amend/administer ordering guarded
+- Tests: audit suite 109 passed; older isolated suites pass; frontend iteration_43 (9/9 flows; Accounts icon crash fixed)
+- Report: audit/DEVELOPMENT_REPORT_PHASE4_2026-12-22.md
+- Backlog: pricing rules for vet/clipping/chiro/physio/transport; ownership allocations; LOW: typing lost during snapshot→live swap in portal rows
+

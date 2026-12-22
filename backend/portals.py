@@ -626,6 +626,8 @@ async def custom_trip_action(body: TripActionIn, member: dict = Depends(require_
         raise HTTPException(404, "Trip not found")
     went = [h for h in t["horses"] if h.get("went")]
     if body.action == "complete":
+        if day > today_local():
+            raise HTTPException(422, "A trip can only be completed on or after its date")
         if not went:
             raise HTTPException(409, "Tick at least one horse that travelled before completing the trip")
         r = await db.transport_trips.update_one({"id": t["id"], "completed": None}, {"$set": {"completed": {"by": member.get("name"), "at": now_iso()}, "updated_at": now_iso()}})

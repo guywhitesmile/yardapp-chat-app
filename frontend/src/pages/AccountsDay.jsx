@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Pill, Stethoscope, Truck, Scissors } from "lucide-react";
+import { ChevronDown, Pill, Stethoscope, Truck, Scissors, HeartPulse, Activity, Receipt } from "lucide-react";
 import { toast } from "sonner";
 import { api, useFetch, errMsg, fmtTime } from "@/lib/api";
 import { Spinner, ErrorNote } from "@/components/Shell";
@@ -7,14 +7,14 @@ import { DailiesHeader, useDay } from "@/pages/Dailies";
 import { HriResult } from "@/pages/Portal";
 
 const e2 = (v) => `€${Number(v || 0).toFixed(2)}`;
-const ICON = { treatments: Pill, veterinary: Stethoscope, clipping: Scissors, racing_transport: Truck };
+const ICON = { treatments: Pill, veterinary: Stethoscope, clipping: Scissors, chiropractor: HeartPulse, physio: Activity, racing_transport: Truck };
 const Price = ({ v, rule }) => (v == null ? <span className="text-[13px] font-semibold text-[#B45309] whitespace-nowrap">{rule === "rule_to_agree" ? "rule to be agreed" : "price to be set"}</span> : <span className="text-[15px] font-bold tnum">{e2(v)}</span>);
 const ownerTxt = (os) => (os && os.length ? os.map((o) => `${o.name || "account not linked"}${o.share != null && Number(o.share) < 1 ? ` ${Math.round(Number(o.share) * 100)}%` : ""}`).join(", ") : "Owner not established for this date");
 const Gap = ({ a, testid }) => (a && a.status !== "complete" ? <small className="block text-[12px] font-semibold text-[#B45309]" data-testid={testid}>Billing allocation unresolved: {a.reason}</small> : null);
 
 function Section({ s, children }) {
   const [open, setOpen] = useState(false);
-  const I = ICON[s.key];
+  const I = ICON[s.key] || Receipt;
   return (
     <section className="rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1]" data-testid={`acct-section-${s.key}`}>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full flex items-center gap-3 px-4 py-3.5 text-left active:bg-[#f4f6f1]" data-testid={`acct-toggle-${s.key}`}>

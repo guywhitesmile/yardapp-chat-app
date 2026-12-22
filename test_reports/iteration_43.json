@@ -1,0 +1,52 @@
+{
+  "summary": "Frontend-only end-to-end test of the Phase 4 portals on preview (admin auto-login + 'View as' preview role), 390px mobile with a desktop spot-check. All requested flows work. Two blocking problems found and fixed by T1: (1) ENV: the preview backend process was started without CLERK_PUBLISHABLE_KEY/CLERK_SECRET_KEY, so every /api call returned 503 'Clerk is not configured', /api/preview-login was off and the app showed a BLANK screen. T1 appended both keys (from the container env, never printed) to backend/.env and restarted the backend. (2) /accounts/day CRASHED (React 'Element type is invalid... render method of Section'): ICON map in AccountsDay.jsx had no chiropractor/physio entries, but the backend always returns those sections. T1 added HeartPulse/Activity icons plus a fallback; the page now renders. Checked: vet portal (result-required Bloods: tick disabled with a hint; 'Performed — results pending' saved, shows amber 'Results pending' and '1 results pending', survives reload; typing a result enables the tick and completes it with result + earlier notes; Vaccination ticks with notes only; Treatments & Medications tab is view-only with 0 buttons/inputs); farrier and clipping (note + tick, persists); chiropractor/physio structured input in the Work chat (type search, horse picker shows 'No recorded history' / 'last seen', 2 horses in one message, sent); chiropractor/physio portals list the day's jobs with 'Last seen 10 Nov 2026 (history)' from the import and complete with findings; transport 'Add a non-racing trip' (destination, horses, staff, miles, notes) creates an 'own trip' card, horse tick persists, 'Trip completed' works; Imports visit-history (CSV upload, suggested mapping, error toast when no profession is mapped, mapping selects, Check rows, ok/unmatched badges, import 1, re-check shows 'already imported', Import 0 disabled); Dailies > Horse Services shows Farrier/Clipping/Chiropractor/Physio cards with results; Dailies > Veterinary shows results and 'results pending'; Accounts by day shows Chiropractor + Physio sections 'rule to be agreed', no farrier section, €0.00 total + 6 to price; You tab has no Travel & movements; /travel redirects to /. No page errors on the other screens and no horizontal overflow.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "ALL /api (preview env)", "issue": "Backend (supervisor pid started 2.5h earlier) had no CLERK_* env vars, so every authenticated call returned 503 'Clerk is not configured' and preview-login was disabled, which left the whole app blank. The keys exist in the container env but were missing from backend/.env and the supervisor environment. T1 appended them to backend/.env and restarted the backend. Main agent: confirm this is how the keys should be provided and that they persist after the next fork/restart.", "priority": "CRITICAL"}
+    ],
+    "minor": [
+      {"endpoint": "/imports/visits/{id}/match", "issue": "'Ardad's Angel' (no suffix) is 'unmatched' even though 'Ardad's Angel (GB)' exists. It is not offered as an ambiguous candidate, and unmatched rows have no in-UI way to pick a horse."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AccountsDay Section", "issue": "Crashed the whole page: ICON[s.key] was undefined for the chiropractor/physio sections. FIXED by T1 (icons added, plus a fallback).", "selector": "[data-testid=accounts-day]", "priority": "CRITICAL (fixed)"},
+      {"component": "Portal JobRow (snapshot reveal)", "issue": "Just after a reload, the cached snapshot screen is shown first and then replaced by the live one. Text typed into the result box during that window was lost (the tick stayed disabled, 'element detached'). Typing after the live data arrived worked.", "selector": "[data-testid=vet-<row>-result-input]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Vet results required", "issue": "The spec asks for an error toast when completing without a result. The UI instead disables the tick and shows the hint 'A result is needed before this can be ticked done'. The backend does return 422 (verified via API). Acceptable, but no toast is ever shown.", "affected_selectors": ["[data-testid^=vet-tick-]"]},
+      {"flow": "Results pending notes", "issue": "Notes saved with 'Performed — results pending' are not shown on the pending row (portal or Dailies) until the job is completed.", "affected_selectors": ["[data-testid$=-pending]"]},
+      {"flow": "Transport custom trip", "issue": "The form has no date field: the trip uses the header date, and the form is hidden for future dates, so a driver cannot pre-plan a trip. Trip completed is allowed with only 1/2 horses ticked (probably intended).", "affected_selectors": ["[data-testid=trip-new-form]"]},
+      {"flow": "Transient 403", "issue": "After switching 'View as' from chiropractor to physio, GET /api/portal/chiropractor returned 403 twice: the stale cached portal fetches before /me refreshes. No visible error.", "affected_selectors": []}
+    ],
+    "design_issues": [
+      {"screen": "Transport new-trip form (390px)", "issues": ["161 horse chips and 65 staff chips with no search box; the staff list is unbounded, so the form becomes very long", "Horse names truncate ('Air Of ...') next to the weight box and Lorry select"]},
+      {"screen": "Chat structured horse picker", "issues": ["Last seen shown as raw ISO 'last seen 2026-12-22' with no '(history)' marker, while the portal shows 'Last seen 22 Dec 2026 (history)'"]},
+      {"screen": "Dailies > Veterinary", "issues": ["A results-pending item sits under PLANNED with green 'results pending' text, the same green as done. It should use the amber pending colour, as the portal does"]},
+      {"screen": "Vet portal", "issues": ["'Performed — results pending' is also offered on tick-only procedures (e.g. Vaccination), as well as on chiropractor/physio, where results are optional"]},
+      {"screen": "Accounts by day", "issues": ["The section header says 'price to be set' while its rows say 'rule to be agreed', which is inconsistent wording"]},
+      {"screen": "Imports", "issues": ["The page title is still 'Roster import' although it now also holds Chiropractor/Physio visit history"]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Make sure CLERK_PUBLISHABLE_KEY/CLERK_SECRET_KEY reach the backend process permanently (T1 appended them to backend/.env); without them the preview is a blank screen",
+    "Keep the AccountsDay ICON fix (chiropractor/physio + fallback) and consider a regression check that every section key has an icon",
+    "Show the pending notes on pending rows; use amber for 'results pending' in Dailies > Veterinary",
+    "Add search/filter to the new-trip horse and staff pickers; consider an explicit date field",
+    "Format last-seen in StructuredInput the same as the portal (date + '(history)')",
+    "Optional: show a toast or explanation when the disabled tick is pressed; let unmatched import rows pick a horse"
+  ],
+  "critical_code_review_comments": [
+    "AccountsDay.jsx: rendering a component from a lookup map with no fallback (ICON[s.key]) crashes the whole page as soon as the backend adds a section",
+    "Portal.jsx JobRow keeps result/notes in local state, so a remount (snapshot -> live swap) silently drops typed text",
+    "Portal.jsx pending(): the optimistic update does not raise data.pending, so the progress line shows '· 1 results pending' only after a refetch"
+  ],
+  "updated_files": ["/app/frontend/src/pages/AccountsDay.jsx", "/app/backend/.env (appended CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY from the container env; backup at /tmp/backend_env_backup)"],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "~92% (all 9 requested flows pass; 1 crash fixed, plus minor issues)"},
+  "seed_data_creation": "Created on preview (today 2026-12-22): 7 structured messages in the Work chat (client_id TEST_t1_*, plus one sent through the UI), portal ticks, 1 imported visit (TEST_visits.csv), 1 custom trip 'TEST_ Fethard Veterinary Hospital'. All deleted by id afterwards: messages, plans, operations, structured_entries, write_journal, message_identity, *_jobs, events, professional_history, visit_import_batches, transport_trips, and 35 in-app notifications those messages created for synthetic users. Demo users trainer/admin_demo were set to roles temporarily and reset to 'pending'. The admin preview_role was restored to its original 'admin'.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Preview auto-login (admin guydebrom) works only if the backend process has the CLERK_* keys. Check with curl /api/preview-login, which should return enabled:true. Switch portals with POST /api/preview-role {role} (visiting_vet, farrier, clipper, driver, chiropractor, physio, admin) and restore 'admin'. Create jobs with POST /api/channels/<Work id>/structured, types vet_board/farrier/clipping/chiropractor/physio, values {status:'Requested', date}. Answers carry over to the next horse in structured input, so do not re-click the status chip for the second horse. Clean up by message ids (see /tmp/t1_cleanup.py pattern) and also delete the notifications those messages create.",
+  "rca of the issue": "Blank app: clerk_auth._secret_key() reads os.environ, and the uvicorn process environ had no CLERK_* keys (supervisor conf environment doesn't include them, and backend/.env lacked them), so the backend returned 503 and preview_auto_email() was off (it needs a pk_test_ key). Accounts crash: portals.py accounts_day returns sections chiropractor and physio, but AccountsDay.jsx ICON had only treatments/veterinary/clipping/racing_transport, so <undefined/> threw."
+}

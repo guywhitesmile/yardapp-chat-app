@@ -102,7 +102,7 @@ Routes are in `frontend/src/App.js`. Bottom tabs: **Chats, Dailies, Horses, You*
 | `/treatments` | Treatments, monitoring & vet | Treatment instructions, administrations, measurements | approved staff |
 | `/services` | Clipping, farrier & chiropractor | `service_requests` (older service model) | approved staff |
 | `/racing` | Racing, gallops & entries | `races`, `race_entries` (older model) | `racing.read` |
-| `/travel` | Travel & movements | `trips` (ferry/lorry trips, older model) | approved staff |
+| (retired 2026-12-22) | Travel & movements: removed from navigation; `/api/trips` records kept as history. Non-racing trips are now created in the Transport portal | `trips` (history only) | — |
 | `/incidents` | Health & safety incidents | Confidential incidents | `incidents.report` / `incidents.manage` |
 | `/accounts/day` | **Accounts-by-day** | Potential chargeables for one day: Treatments & Medication, Veterinary, Farrier, Clipping, Racing / Transport; racecourse distances | `accounts.daily` (accounts, admin, trainer) |
 | `/accounts` | **Accounts & billing** (older) | `charge_candidates` list, approve/reject, rules, Yardman (mock) export and reconcile | `accounts.view` (accounts, trainer; **not admin**) |
@@ -472,6 +472,17 @@ Each lands on its own Horse Monitoring dropdown card for the day (§4). None rea
   - Ledger follow-on writes are journaled and re-run (`write_journal`, `ledger.recover`).
   - Push sends are repaired (`push_pending`).
   - Backups are taken daily by cron with restore tests (`security.py`).
+
+## 13a. Professional portals and custom transport (phase 4, 2026-12-22)
+
+Portal-only roles: visiting vet, farrier, clipper, lorry driver, chiropractor, physio. Each role sees only its own portal at `/portal`: no chats, no Accounts and no other professions' work.
+- **Vet**: procedures show one per row. Stomach Scope, Bloods, X-ray and Tracheal Wash need a result before they can be ticked. "Performed — results pending" is a separate state, and the result completes it later. A read-only Treatments & Medications tab is fed by `meds.py`.
+- **Farrier / Clipping**: the original instruction, an optional completion note and a tick for each horse. Farrier never reaches Accounts.
+- **Chiropractor / Physio**: structured categories in Chats with multi-horse input and "last seen", which counts only completed or imported visits. The portal shows findings and completion. Historical visits can be imported from CSV or Excel (Imports → Historical visits). Imports are idempotent and create no appointments or charges.
+- **Transport**: racing trips plus driver-created non-racing trips (date, destination, horses, optional staff, actual miles, notes). Travel counts only for horses ticked as having gone.
+- Every confirmation updates the same underlying activity, which then shows in Dailies, horse history and Accounts evidence. Unagreed charges are marked "rule to be agreed".
+
+Full detail: `audit/DEVELOPMENT_REPORT_PHASE4_2026-12-22.md`.
 
 ## 14. Feature status: intended vs actual
 

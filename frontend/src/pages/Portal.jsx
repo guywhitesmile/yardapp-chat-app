@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useClerk } from "@clerk/react";
 import { Check, LogOut, Truck, Stethoscope, Users, Hammer, Scissors, HeartPulse, Activity, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -52,7 +52,7 @@ function JobRow({ kind, r, date, future, me, setRow }) {
   const needs = r.result_required && !result.trim();
   const complete = () => send({ done: true, result: result || null, notes: notes || null }, { done: { done_by_name: me?.name, done_at: new Date().toISOString(), result, notes }, pending: null });
   const untick = () => send({ done: false }, { done: null });
-  const pending = () => send({ done: true, stage: "pending", notes: notes || null }, { pending: { pending_by_name: me?.name, pending_at: new Date().toISOString() } });
+  const pending = () => send({ done: true, stage: "pending", notes: notes || null }, { pending: { pending_by_name: me?.name, pending_at: new Date().toISOString(), notes } });
   const tid = `${kind}-${r.row_id}`;
   return (
     <div className="rounded-[14px] bg-white border border-[#e7e8e1] px-3 py-2.5" data-testid={`${kind}-row-${r.row_id}`}>
@@ -65,7 +65,7 @@ function JobRow({ kind, r, date, future, me, setRow }) {
           {r.instructions && <span className="block text-[13px] text-[#56625a] italic" data-testid={`${tid}-instructions`}>{r.instructions}</span>}
           {r.done && <span className="block text-[13px] font-semibold text-[#15803D]" data-testid={`${kind}-done-${r.row_id}`}>Done · {r.done.done_by_name} {fmtTime(r.done.done_at)}{r.done.via === "chats" ? " (in Chats)" : ""}</span>}
           {r.done?.result && <span className="block text-[13px] text-[#18261e]" data-testid={`${tid}-result`}>Result: {r.done.result}</span>}
-          {r.done?.notes && <span className="block text-[13px] text-[#56625a]" data-testid={`${tid}-notes`}>Notes: {r.done.notes}</span>}
+          {(r.done?.notes || r.pending?.notes) && <span className="block text-[13px] text-[#56625a]" data-testid={`${tid}-notes`}>Notes: {r.done?.notes || r.pending.notes}</span>}
           {!r.done && r.pending && <span className="block text-[13px] font-semibold text-[#B54708]" data-testid={`${tid}-pending`}>Results pending · {r.pending.pending_by_name} {fmtTime(r.pending.pending_at)}</span>}
         </div>
       </div>
@@ -221,12 +221,15 @@ function TripFoot({ t, date, setDay }) {
 function NewTrip({ date, setDay }) {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState({ destination: "", horse_ids: [], staff_ids: [], notes: "", total_miles: "" });
+  const [tripDate, setTripDate] = useState(date);
+  useEffect(() => { setTripDate(date); }, [date]);
   const horses = useFetch(open ? "/portal/horses" : null, [open]);
   const staff = useFetch(open ? "/portal/staff" : null, [open]);
   const toggle = (k, id) => setF((x) => ({ ...x, [k]: x[k].includes(id) ? x[k].filter((y) => y !== id) : [...x[k], id] }));
   const save = async () => {
     try {
-      setDay((await api.post("/portal/transport/custom", { ...f, date, client_id: `trip-${crypto.randomUUID()}`, total_miles: f.total_miles ? parseFloat(f.total_miles) : null })).data);
+      const res = (await api.post("/portal/transport/custom", { ...f, date: tripDate, client_id: `trip-${crypto.randomUUID()}`, total_miles: f.total_miles ? parseFloat(f.total_miles) : null })).data;
+      if (tripDate === date) setDay(res); else toast.success(`Trip added for ${tripDate}`);
       setOpen(false); setF({ destination: "", horse_ids: [], staff_ids: [], notes: "", total_miles: "" });
     } catch (e) { toast.error(errMsg(e)); }
   };
@@ -234,6 +237,7 @@ function NewTrip({ date, setDay }) {
   const chip = (on) => `px-2.5 py-1.5 rounded-[9px] border text-[13.5px] ${on ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white border-[#d9ddd3]"}`;
   return (
     <section className="rounded-[16px] bg-white border border-[#e7e8e1] p-3 space-y-2.5" data-testid="trip-new-form">
+      <input type="date" value={tripDate} onChange={(e) => setTripDate(e.target.value)} className="w-full h-11 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-date" />
       <input value={f.destination} onChange={(e) => setF({ ...f, destination: e.target.value })} placeholder="Destination (e.g. Fethard Veterinary Hospital)" className="w-full h-11 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-destination" />
       <p className="text-[12px] font-bold uppercase text-[#6b746d]">Horses</p>
       <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">{(horses.data || []).map((h) => <button key={h.id} type="button" onClick={() => toggle("horse_ids", h.id)} className={chip(f.horse_ids.includes(h.id))} data-testid={`trip-new-horse-${h.id}`}>{h.name}</button>)}</div>
@@ -258,7 +262,7 @@ export function TransportPortal({ me, back }) {
       <DailiesHeader title="Transport Dailies" date={date} setDate={setDate} back={back} backLabel="You" />
       <div className="px-4 pt-4 space-y-4">
         <ErrorNote error={error} />
-        {data && date <= data.today && <NewTrip date={date} setDay={setDay} />}
+        {data && <NewTrip date={date} setDay={setDay} />}
         {loading && !data ? <Spinner /> : !trips.length ? <Empty testid="transport-empty">No trips on this day</Empty>
           : trips.map((t) => <Trip key={t.id} t={t} date={date} setTrip={setTrip} setDay={setDay} future={date > data.today} />)}
         {data && date > data.today && trips.length > 0 && <p className="text-[12.5px] text-[#8a948c] text-center">Planned — tick horses, weights and staff on the day</p>}
