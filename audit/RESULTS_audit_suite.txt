@@ -1,5 +1,5 @@
-........................................................................ [ 75%]
-.......................                                                  [100%]
+........................................................................ [ 66%]
+.....................................                                    [100%]
 =============================== warnings summary ===============================
 test_audit_findings.py::test_two_hri_ids_with_one_name_never_overwrite_one_register_horse
   /root/.venv/lib/python3.11/site-packages/starlette/formparsers.py:12: PendingDeprecationWarning: Please use `import python_multipart` instead.
@@ -119,4 +119,18 @@ PASSED test_phase3.py::test_settlement_uses_actual_usage_and_releases_the_reserv
 PASSED test_phase3.py::test_concurrent_reservations_never_exceed_the_cap
 PASSED test_phase3.py::test_paid_provider_cannot_send_without_approval_and_key
 PASSED test_phase3.py::test_per_message_extraction_pauses_while_the_review_is_on
-95 passed, 1 warning in 10.96s
+PASSED test_phase4.py::test_vet_result_required_pending_then_result_flows_everywhere_once
+PASSED test_phase4.py::test_vet_tick_only_procedure_keeps_the_simple_tick_and_notes
+PASSED test_phase4.py::test_stomach_scope_result_in_chats_and_portal_never_duplicate
+PASSED test_phase4.py::test_visiting_vet_sees_treatments_read_only
+PASSED test_phase4.py::test_farrier_and_clipping_notes_and_instructions
+PASSED test_phase4.py::test_chiropractor_journey_last_seen_and_access
+PASSED test_phase4.py::test_physio_configurable_results_requirement
+PASSED test_phase4.py::test_historical_visit_import_is_idempotent_and_creates_no_activity
+PASSED test_phase4.py::test_driver_custom_trip_journey
+PASSED test_phase4.py::test_interrupted_custom_trip_tick_is_recovered
+PASSED test_phase4.py::test_driver_mileage_kept_beside_standard_distance
+PASSED test_phase4.py::test_interrupted_vet_result_is_repaired_once
+PASSED test_phase4.py::test_concurrent_amendment_and_administration
+PASSED test_phase4.py::test_intelligence_new_categories_and_edited_older_messages
+109 passed, 1 warning in 15.60s

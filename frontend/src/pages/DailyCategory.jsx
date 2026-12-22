@@ -93,7 +93,9 @@ function JobCard({ title, color, rows, d, onOpen, testid }) {
             <span className="flex-1 min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{r.horses.filter(Boolean).join(", ") || "—"}</b>
               <span className="block text-[14px] text-[#374151]">{r.title}</span>
               <small className={`block text-[12.5px] font-semibold ${done ? "text-[#15803D]" : "text-[#8a948c]"}`} data-testid={`${testid}-status-${r.row_id}`}>
-                {done ? `Done by ${done.word}${done.by ? ` · ${done.by}` : ""} ${fmtTime(done.at)}` : STATE_LABEL[st] || st}</small></span>
+                {done ? `Done by ${done.word}${done.by ? ` · ${done.by}` : ""} ${fmtTime(done.at)}` : r.portal_pending ? `Results pending · ${r.portal_pending.word}${r.portal_pending.by ? ` · ${r.portal_pending.by}` : ""}` : STATE_LABEL[st] || st}</small>
+              {done?.result && <small className="block text-[12.5px] text-[#18261e]" data-testid={`${testid}-result-${r.row_id}`}>Result: {done.result}</small>}
+              {(done?.notes || r.portal_pending?.notes) && <small className="block text-[12.5px] text-[#56625a]">Notes: {done?.notes || r.portal_pending.notes}</small>}</span>
             <ChevronRight className="h-4 w-4 text-[#C4C8CD] shrink-0" />
           </button>
         );
@@ -108,7 +110,7 @@ const Went = ({ on }) => <span className={`text-[12px] font-bold ${on ? "text-[#
 function TripCard({ t }) {
   return (
     <DropCard title={t.racecourse} color="#2b3d57" n={t.horses.length} testid={`daily-trip-${t.racecourse}`}>
-      <p className="px-4 py-2 text-[13px] text-[#56625a] bg-[#f3efe4]" data-testid={`daily-trip-info-${t.racecourse}`}>{t.miles_return != null ? `${t.miles_return} miles there & back` : "Distance not set yet"} · Driver: {t.driver || "not recorded yet"}</p>
+      <p className="px-4 py-2 text-[13px] text-[#56625a] bg-[#f3efe4]" data-testid={`daily-trip-info-${t.racecourse}`}>{t.kind === "custom" ? `Own trip${t.completed ? " · completed" : ""}` : t.miles_return != null ? `${t.miles_return} miles there & back (standard)` : "Distance not set yet"}{t.driver_miles ? ` · driver: ${t.driver_miles.value} miles total` : ""} · Driver: {t.driver || "not recorded yet"}</p>
       {t.horses.map((h) => (
         <div key={h.id} className="flex items-center gap-3 px-4 py-2.5 border-t border-[#eef0ea]" data-testid={`daily-trip-horse-${h.id}`}>
           <span className="flex-1 min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{h.name}</b>
@@ -150,10 +152,10 @@ function OpRows({ rows, d, date, onOpen }) {
       <Sec>{name}</Sec>
       {list.map((r) => (
         <Item key={r.row_id || r.op_id} testid={`op-row-${r.row_id || r.op_id}`} onClick={() => onOpen(r.op_id)} title={r.horses.filter(Boolean).join(", ") + (r.partial ? " (+ others)" : "") || "—"}
-          line={r.title} muted={["planned", "rescheduled", "instructed"].includes(st(r))} strike={st(r) === "cancelled"}
+          line={r.title + (r.portal_done?.result ? ` — result: ${r.portal_done.result}` : "") + (r.portal_done?.notes ? ` — notes: ${r.portal_done.notes}` : "")} muted={["planned", "rescheduled", "instructed"].includes(st(r))} strike={st(r) === "cancelled"}
           warn={r.course_note || (r.abnormal ? "Above the yard's temperature threshold" : r.needs_review ? "Messages disagree — check" : st(r) === "unconfirmed" ? STATE_LABEL.unconfirmed : null)}
           meta={`${when(r, date)}${d.past && r.state !== r.state_on_day ? ` · later: ${STATE_LABEL[r.state] || r.state}` : ""}`}
-          tag={r.portal_done ? `done by ${r.portal_done.word}${r.portal_done.by ? ` · ${r.portal_done.by}` : ""}` : r.verification === "verified" ? "verified" : ["reported_completed"].includes(st(r)) ? "reported, not verified" : null} />
+          tag={r.portal_done ? `done by ${r.portal_done.word}${r.portal_done.by ? ` · ${r.portal_done.by}` : ""}` : r.portal_pending ? "results pending" : r.verification === "verified" ? "verified" : ["reported_completed"].includes(st(r)) ? "reported, not verified" : null} />
       ))}
     </div>);
   });
@@ -170,7 +172,9 @@ export default function DailyCategory() {
   const svc = group === "services";
   const farrier = svc ? all.filter((r) => r.category === "farriery") : [];
   const clipping = svc ? all.filter((r) => r.category === "clipping") : [];
-  const rows = svc ? all.filter((r) => !["farriery", "clipping"].includes(r.category)) : all;
+  const chiro = svc ? all.filter((r) => r.category === "chiropractor") : [];
+  const physio = svc ? all.filter((r) => r.category === "physio") : [];
+  const rows = svc ? all.filter((r) => !["farriery", "clipping", "chiropractor", "physio"].includes(r.category)) : all;
   const trips = group === "racing_movements" ? d?.trips || [] : [];
   const cards = group === "monitoring" && d?.cards;
   const q = date === todayDublin() ? "" : `?date=${date}`;
@@ -183,7 +187,9 @@ export default function DailyCategory() {
           {cards && <MonitoringCards c={cards} leavers={d.leavers || []} />}
           {svc && <JobCard title="Farrier" color="#5b4a3a" rows={farrier} d={d} onOpen={setOpen} testid="farrier-card" />}
           {svc && <JobCard title="Clipping" color="#3d4a5c" rows={clipping} d={d} onOpen={setOpen} testid="clipping-card" />}
-          {trips.map((t) => <TripCard key={t.racecourse} t={t} />)}
+          {svc && <JobCard title="Chiropractor" color="#4a3d5c" rows={chiro} d={d} onOpen={setOpen} testid="chiropractor-card" />}
+          {svc && <JobCard title="Physio" color="#3d5c55" rows={physio} d={d} onOpen={setOpen} testid="physio-card" />}
+          {trips.map((t) => <TripCard key={t.id || t.racecourse} t={t} />)}
           <OpRows rows={rows} d={d} date={date} onOpen={setOpen} />
           {rows.length > 0 && <p className="text-[12px] text-[#8a948c] mt-5 text-center">Tap any item for the messages, charges and history</p>}
           {!rows.length && !cards && !svc && !trips.length && <p className="text-[15px] text-[#56625a] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>}

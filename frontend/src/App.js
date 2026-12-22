@@ -48,6 +48,8 @@ const VetPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.
 const TransportPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.TransportPortal })));
 const FarrierPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.FarrierPortal })));
 const ClippingPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.ClippingPortal })));
+const ChiropractorPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.ChiropractorPortal })));
+const PhysioPortal = lazy(() => import("@/pages/Portal").then((m) => ({ default: m.PhysioPortal })));
 const preloadPages = () => Object.values(PAGES).forEach((f) => f().catch(() => {}));
 
 const MeCtx = createContext(null);
@@ -193,13 +195,14 @@ function Signed() {
           <Route path="/treatments" element={<Treatments />} />
           <Route path="/services" element={<Services />} />
           <Route path="/racing" element={<Racing />} />
-          <Route path="/travel" element={<Travel />} />
           <Route path="/incidents" element={<Incidents />} />
           <Route path="/accounts/day" element={<AccountsDay />} />
           <Route path="/portal/vet" element={<VetPortal me={me} back="/you" />} />
           <Route path="/portal/transport" element={<TransportPortal me={me} back="/you" />} />
           <Route path="/portal/farrier" element={<FarrierPortal me={me} back="/you" />} />
           <Route path="/portal/clipping" element={<ClippingPortal me={me} back="/you" />} />
+          <Route path="/portal/chiropractor" element={<ChiropractorPortal me={me} back="/you" />} />
+          <Route path="/portal/physio" element={<PhysioPortal me={me} back="/you" />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="/imports" element={<Imports />} />
           <Route path="/replay" element={<Replay />} />

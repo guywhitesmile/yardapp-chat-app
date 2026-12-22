@@ -163,7 +163,7 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
     if not await _already("events", src, type=f"structured.{t}"):
         await record_event(member["user_id"], f"structured.{t}", [hid], when, line, ref={"collection": "structured_entries", "type": t}, source=src,
                            status={"instruction": "planned", "reported_completed": "completed"}.get(v["kind"], "observed"))
-    cat = "vet" if FORMS[t].get("section") == "veterinary" else {"farrier": "farriery", "clipping": "clipping"}.get(t)
+    cat = "vet" if FORMS[t].get("section") == "veterinary" else {"farrier": "farriery", "clipping": "clipping", "chiropractor": "chiropractor", "physio": "physio"}.get(t)
     if not cat or await _already("plans", src) or await db.plans.find_one({"history.source.message_id": src["message_id"], "history.source.item_idx": src["item_idx"]}, {"_id": 1}):
         return {"collection": "structured_entries"}
     import ledger

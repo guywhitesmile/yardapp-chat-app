@@ -85,7 +85,7 @@ def test_interrupted_tick_is_repaired_without_any_repeat(kind, form, values, use
 
 def test_interrupted_untick_is_repaired():
     h, row = _portal_row("vet", "vet_board", {"procedure": "X-ray", "status": "Requested"}, "audit_visiting_vet", 11)
-    assert call("audit_visiting_vet", "POST", "/api/portal/vet/done", json={"date": today(), "row_id": row["row_id"]}).status_code == 200
+    assert call("audit_visiting_vet", "POST", "/api/portal/vet/done", json={"date": today(), "row_id": row["row_id"], "result": "AUDIT no fracture"}).status_code == 200
     DB.vet_jobs.update_one({"date": today(), "row_id": row["row_id"]}, {"$set": {"done": False, "undone_at": "2026-01-01T11:00:00+00:00", "undone_by_name": "Interrupted",
                                                                                "effects": f"AUDIT_{uuid.uuid4()}", "effects_at": OLD, "effects_by": "audit_visiting_vet"}})
     assert _source_state(row) == "reported_completed"

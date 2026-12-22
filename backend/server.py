@@ -13,7 +13,7 @@ import os
 
 from core import db, client, log
 from clerk_auth import clerk_router
-import notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence
+import notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence, visit_import
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
@@ -31,7 +31,8 @@ INDEXES = {
                         U("med_key", partialFilterExpression={"med_key": {"$type": "string"}}), U("client_id", partialFilterExpression={"client_id": {"$type": "string"}}),
                         I("instruction_id", "scheduled_date")],
     "treatment_instructions": [U("id"), I("horse_id")], "measurements": [I("horse_id", "occurred_at"), I("local_date")],
-    "vet_jobs": [U("date", "row_id")], "farrier_jobs": [U("date", "row_id")], "clipping_jobs": [U("date", "row_id")], "transport_trips": [U("id")], "transport_journeys": [U("date", "racecourse", "horse_id")], "intelligence_suggestions": [U("fp"), I("status", "created_at")],
+    "vet_jobs": [U("date", "row_id")], "farrier_jobs": [U("date", "row_id")], "clipping_jobs": [U("date", "row_id")], "chiropractor_jobs": [U("date", "row_id")], "physio_jobs": [U("date", "row_id")],
+    "professional_history": [U("key"), I("horse_id", "profession", "date")], "visit_import_batches": [U("id")], "transport_trips": [U("id")], "transport_journeys": [U("date", "racecourse", "horse_id")], "intelligence_suggestions": [U("fp"), I("status", "created_at")],
     "service_requests": [I("horse_id", "status")], "audit": [I("at"), I("entity", "entity_id")],
     "mailbox_ingestions": [U("message_id")], "staff_assignments": [I("barn_id", "shift")],
     "import_batches": [U("committed_checksum", partialFilterExpression={"committed_checksum": {"$type": "string"}})],
@@ -120,7 +121,7 @@ async def health():
 
 
 app.include_router(clerk_router)
-for m in (notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence):
+for m in (notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence, visit_import):
     app.include_router(m.router)
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),

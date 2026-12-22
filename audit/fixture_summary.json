@@ -66,6 +66,14 @@
    "name": "Lorry Driver (fictional)",
    "role": "driver"
   },
+  "audit_chiropractor": {
+   "name": "Chiropractor (fictional)",
+   "role": "chiropractor"
+  },
+  "audit_physio": {
+   "name": "Physio (fictional)",
+   "role": "physio"
+  },
   "audit_pending": {
    "name": "Awaiting Approval (fictional)",
    "role": "pending"

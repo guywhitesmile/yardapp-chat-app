@@ -167,7 +167,7 @@ def test_portal_journey(kind, form, values, portal, user, section):
         assert "farrier" not in secs()
     else:
         assert not [j for j in secs()[section]["jobs"] if h["name"] in j["horses"]]  # nothing chargeable until ticked
-    t = call(user, "POST", f"/api/portal/{portal}/done", json={"date": today(), "row_id": rows[0]["row_id"]})
+    t = call(user, "POST", f"/api/portal/{portal}/done", json={"date": today(), "row_id": rows[0]["row_id"], "result": "AUDIT result"})  # results-based vet work needs a result (2026-12-22)
     assert t.status_code == 200
     if section != "farrier":
         job = [j for j in secs()[section]["jobs"] if h["name"] in j["horses"]]

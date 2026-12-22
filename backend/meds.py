@@ -324,7 +324,7 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
     # The claim is taken on the course itself, atomically and only while it is still scheduled. A cancellation is a write on the same
     # record, so the two are strictly ordered: a dose claimed first is genuine history; one arriving after the cancellation is refused.
     claimed = await db.treatment_instructions.find_one_and_update(
-        {"id": ins["id"], "course.status": "scheduled", "withdrawn": {"$ne": True},
+        {"id": ins["id"], "course.status": "scheduled", "withdrawn": {"$ne": True}, "start_date": {"$lte": body.date}, "end_date": {"$gte": body.date},
          "$or": [{f"course.claims.{med_key}": {"$exists": False}}, {f"course.claims.{med_key}.c": body.client_id}]},
         {"$set": {f"course.claims.{med_key}": {"c": body.client_id, "at": now_iso()}}}, projection={"_id": 0, "id": 1})
     if not claimed:

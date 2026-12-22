@@ -18,7 +18,7 @@ def test_farrier_tick_leaves_accounts_total_unchanged():
     t = call("audit_farrier", "POST", "/api/portal/farrier/done", json={"date": today(), "row_id": row["row_id"]})
     assert t.status_code == 200, t.text
     after_secs, after = accounts()
-    assert "farrier" not in after_secs and [s["key"] for s in after["sections"]] == ["treatments", "veterinary", "clipping", "racing_transport"]
+    assert "farrier" not in after_secs and [s["key"] for s in after["sections"]] == ["treatments", "veterinary", "clipping", "chiropractor", "physio", "racing_transport"]
     assert after["total"] == before["total"]
     assert not any(h["name"] in str(s) for s in after["sections"])  # the farrier horse appears in no Accounts section
     assert "farrier" not in after.get("prices", {}) or after["prices"].get("farrier") in (None, 0)

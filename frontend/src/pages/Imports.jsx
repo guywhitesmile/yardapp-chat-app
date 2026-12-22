@@ -2,6 +2,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
 import { PageHeader, Badge, Section, Btn, Card } from "@/components/Shell";
+import { VisitImport } from "@/components/VisitImport";
 
 export default function Imports() {
   const [batch, setBatch] = useState(null);
@@ -17,6 +18,7 @@ export default function Imports() {
         {batch.report.map((r) => <div key={r.row} className="text-sm py-1 border-b flex gap-2" data-testid={`roster-row-${r.row}`}><span className="w-10">#{r.row}</span><span className="flex-1">{r.data.name || r.data.unnamed_id} {r.errors.concat(r.warnings).map((e, i) => <span key={i} className="block text-xs text-[#991b1b]">{e}</span>)}</span><Badge status={r.action === "create" ? "ready" : r.action === "error" ? "failed" : "pending"}>{r.action}</Badge></div>)}
       </Section>}
       <Section title="History">{(hist.data || []).map((b) => <p key={b.id} className="text-sm">{fmtDT(b.created_at)} · {b.filename} · {b.status} {b.created != null && `(${b.created} created)`}</p>)}</Section>
+      <VisitImport />
     </div>
   );
 }

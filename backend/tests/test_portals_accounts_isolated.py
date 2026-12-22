@@ -78,7 +78,7 @@ class TestAccountsTreatments:
         assert byh[hp["id"]][0]["unit_price"] == 18 and byh[hp["id"]][0]["amount"] == 36 and byh[hp["id"]][0]["qty"] == 2
         assert byh[ha["id"]][0]["unit_price"] == 6.25 and byh[ha["id"]][0]["amount"] == 12.5
         assert tr["total"] >= 48.5 and a["total"] == round(sum(s["total"] for s in a["sections"]), 2)
-        assert [s["key"] for s in a["sections"]] == ["treatments", "veterinary", "clipping", "racing_transport"]  # farrier is never an owner charge (2026-12-21)
+        assert [s["key"] for s in a["sections"]] == ["treatments", "veterinary", "clipping", "chiropractor", "physio", "racing_transport"]  # farrier is never an owner charge (2026-12-21)
 
     def test_accounts_role_guard(self):
         for r in ("barn_manager", "yard_staff", "driver", "visiting_vet"):
@@ -175,7 +175,7 @@ class TestVetPortal:
         assert S.get(f"{ISO}/me").status_code == 200
         assert S.post(f"{ISO}/portal/vet/done", json={"date": D(1), "row_id": row["row_id"]}).status_code == 422
         assert S.post(f"{ISO}/portal/vet/done", json={"date": D(0), "row_id": "nope"}).status_code == 404
-        assert S.post(f"{ISO}/portal/vet/done", json={"date": D(0), "row_id": row["row_id"]}).status_code == 200
+        assert S.post(f"{ISO}/portal/vet/done", json={"date": D(0), "row_id": row["row_id"], "result": "TEST result"}).status_code == 200
         v2 = S.get(f"{ISO}/portal/vet", params={"date": D(0)}).json()
         assert next(x for x in v2["rows"] if x["row_id"] == row["row_id"])["done"]["done_by_name"]
         role("trainer")
@@ -193,7 +193,7 @@ class TestVetPortal:
         assert not any(h["name"] in j["horses"] for j in section(a, "veterinary")["jobs"])
         # retick for UI checks
         role("visiting_vet")
-        assert S.post(f"{ISO}/portal/vet/done", json={"date": D(0), "row_id": row["row_id"]}).status_code == 200
+        assert S.post(f"{ISO}/portal/vet/done", json={"date": D(0), "row_id": row["row_id"], "result": "TEST result"}).status_code == 200
         role("trainer")
 
     def test_vet_board_creates_row(self, ctx):

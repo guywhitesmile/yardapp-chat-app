@@ -223,7 +223,7 @@ def test_simultaneous_portal_ticks_make_one_job():
     h = horse("D", 18)
     structured("demo_trainer", "vet_board", [{"horse_id": h["id"], "values": {"procedure": "X-ray", "status": "Requested", "date": today()}}])
     row = rows_for("audit_visiting_vet", "vet", h)[0]
-    _race(lambda: call("audit_visiting_vet", "POST", "/api/portal/vet/done", json={"date": today(), "row_id": row["row_id"]}).status_code)
+    _race(lambda: call("audit_visiting_vet", "POST", "/api/portal/vet/done", json={"date": today(), "row_id": row["row_id"], "result": "AUDIT result"}).status_code)
     assert DB.vet_jobs.count_documents({"row_id": row["row_id"]}) == 1
     assert DB.events.count_documents({"type": "vet.done", "ref.id": row["row_id"]}) == 1
 

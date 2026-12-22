@@ -56,6 +56,16 @@ FORMS = {
                     {"k": "feet", "label": "Which feet", "kind": "chips", "options": FEET},
                     {"k": "status", "label": "Status", "kind": "chips", "req": True, "options": ["Requested", "Completed", "Observed", "Postponed", "Cancelled"]},
                     {"k": "date", "label": "Date", "kind": "date", "req": True}]},
+    # chiropractor and physio share the professional-visit pattern (Dailies, own portal, horse history); their histories stay distinct
+    "chiropractor": {"label": "Chiropractor", "section": "care", "aliases": ["chiro", "chiropractor", "chiropractic", "back man", "back"],
+                     "fields": [
+                         {"k": "status", "label": "Status", "kind": "chips", "req": True, "options": ["Requested", "Completed", "Postponed", "Cancelled"]},
+                         {"k": "date", "label": "Visit date", "kind": "date", "req": True}]},
+    "physio": {"label": "Physio", "section": "care", "aliases": ["physio", "physiotherapy", "physiotherapist", "massage"],
+               "fields": [
+                   {"k": "status", "label": "Status", "kind": "chips", "req": True, "options": ["Requested", "Completed", "Postponed", "Cancelled"]},
+                   {"k": "date", "label": "Visit date", "kind": "date", "req": True}]},
+
 }
 
 # How each answer reads in the horse record: an instruction, an observation/result, or something reported as done. Never inferred.

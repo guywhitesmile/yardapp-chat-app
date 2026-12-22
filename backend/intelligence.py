@@ -69,7 +69,7 @@ COMPAT = {"planned": {"planned", "completed"}, "completed": {"completed"}, "part
           "on_hold": {"cancelled", "on_hold"}, "not_done": {"not_done", "cancelled"}, "reported": {"planned", "completed", "cancelled", "not_done", "on_hold"},
           "unresolved": {"planned", "completed", "cancelled", "not_done", "on_hold"}}
 PLAN_STATE = {"planned": "planned", "reported_completed": "completed", "completed": "completed", "cancelled": "cancelled", "postponed": "on_hold"}
-PLAN_CAT = {"vet": "veterinary", "farriery": "farrier", "clipping": "clipping"}
+PLAN_CAT = {"vet": "veterinary", "farriery": "farrier", "clipping": "clipping", "chiropractor": "chiropractor", "physio": "physio"}
 
 
 def _shift(d: str, n: int) -> str:
@@ -98,7 +98,7 @@ async def records_for(horse_ids: list, scope: dict) -> list:
     for a in await find_all("administrations", {"horse_id": {"$in": horse_ids}, "status": {"$in": ["given", "omitted"]}, **nc}, limit=10000):
         out.append({"horse_id": a["horse_id"], "category": "medication", "subject": f"{a.get('product') or ''} {a.get('medication') or ''}",
                     "status": "completed" if a["status"] == "given" else "not_done", "from": a["scheduled_date"], "to": a["scheduled_date"], "ref": ("administrations", a["id"])})
-    for coll, cat in (("vet_jobs", "veterinary"), ("farrier_jobs", "farrier"), ("clipping_jobs", "clipping")):
+    for coll, cat in (("vet_jobs", "veterinary"), ("farrier_jobs", "farrier"), ("clipping_jobs", "clipping"), ("chiropractor_jobs", "chiropractor"), ("physio_jobs", "physio")):
         for j in await find_all(coll, {"horse_ids": {"$in": horse_ids}, "done": True}, limit=5000):
             for hid in j.get("horse_ids") or []:
                 out.append({"horse_id": hid, "category": cat, "subject": j.get("title") or cat, "status": "completed", "from": j["date"], "to": j["date"], "ref": (coll, j["row_id"])})
@@ -110,7 +110,10 @@ async def records_for(horse_ids: list, scope: dict) -> list:
     for m in await find_all("measurements", {"horse_id": {"$in": horse_ids}, "type": {"$in": ["temperature", "weight"]}, **nc}, limit=10000):
         d = m.get("local_date") or local_date(m.get("occurred_at"))
         out.append({"horse_id": m["horse_id"], "category": m["type"], "subject": m["type"], "keys": set(), "status": "completed", "from": d, "to": d, "ref": ("measurements", m["id"])})
-    forms = {"farrier": "farrier", "clipping": "clipping", "vet_board": "veterinary", "stomach_scope": "veterinary", "bandages": "bandage", "trot_up": "trot_up", "oats_left": "feeding"}
+    for v in await find_all("professional_history", {"horse_id": {"$in": horse_ids}, "void": {"$ne": True}}, limit=10000):  # imported historical visits
+        out.append({"horse_id": v["horse_id"], "category": v["profession"], "subject": v["profession"], "keys": set(), "status": "completed", "from": v["date"], "to": v["date"], "ref": ("professional_history", v["id"])})
+    forms = {"farrier": "farrier", "clipping": "clipping", "vet_board": "veterinary", "stomach_scope": "veterinary", "bandages": "bandage", "trot_up": "trot_up", "oats_left": "feeding",
+             "chiropractor": "chiropractor", "physio": "physio"}
     for e in await find_all("structured_entries", {"horse_id": {"$in": horse_ids}, "withdrawn": {"$ne": True}, "type": {"$in": list(forms)}, "channel_id": {"$nin": bad}}, limit=5000):
         v = e.get("values") or {}
         d = v.get("date") if isinstance(v.get("date"), str) and len(v.get("date")) == 10 else local_date(e.get("reported_at"))
@@ -128,7 +131,7 @@ def covering(f: dict, recs: list) -> Optional[dict]:
     lo, hi = _shift(f["day"], -1), _shift(f["day"], 1)
     for r in recs:
         if (r["horse_id"] == f["horse_id"] and r["category"] == f["category"] and r["status"] in COMPAT[f["status"]]
-                and r["from"] <= hi and r["to"] >= lo and (f["category"] in ("temperature", "weight", "feeding") or same_subject(f, r))):
+                and r["from"] <= hi and r["to"] >= lo and (f["category"] in ("temperature", "weight", "feeding", "movement", "chiropractor", "physio") or same_subject(f, r))):
             return r
     return None
 

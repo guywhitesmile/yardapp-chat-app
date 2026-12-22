@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useClerk } from "@clerk/react";
-import { Pill, Scissors, Trophy, Truck, ShieldAlert, Settings, Upload, Bell, LogOut, ChevronRight, History, CalendarDays, Stethoscope, Bus, Smartphone, Hammer } from "lucide-react";
+import { Pill, Scissors, Trophy, Truck, ShieldAlert, Settings, Upload, Bell, LogOut, ChevronRight, History, CalendarDays, Stethoscope, Bus, Smartphone, Hammer, HeartPulse, Activity } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
 import { signOutDevice } from "@/lib/reliability";
@@ -13,7 +13,6 @@ const GROUPS = [
     { to: "/treatments", label: "Treatments, monitoring & vet", icon: Pill, perm: null },
     { to: "/services", label: "Clipping, farrier & chiropractor", icon: Scissors, perm: null },
     { to: "/racing", label: "Racing, gallops & entries", icon: Trophy, perm: "racing.read" },
-    { to: "/travel", label: "Travel & movements", icon: Truck, perm: null },
     { to: "/incidents", label: "Health & safety incidents", icon: ShieldAlert, perm: "incidents.report" },
   ]],
   ["Accounts", [
@@ -23,6 +22,8 @@ const GROUPS = [
     { to: "/portal/vet", label: "Vet Dailies (vet portal)", icon: Stethoscope, perm: "portal.vet" },
     { to: "/portal/farrier", label: "Farrier Dailies (farrier portal)", icon: Hammer, perm: "portal.farrier" },
     { to: "/portal/clipping", label: "Clipping Dailies (clipper portal)", icon: Scissors, perm: "portal.clipping" },
+    { to: "/portal/chiropractor", label: "Chiropractor Dailies (chiropractor portal)", icon: HeartPulse, perm: "portal.chiropractor" },
+    { to: "/portal/physio", label: "Physio Dailies (physio portal)", icon: Activity, perm: "portal.physio" },
     { to: "/portal/transport", label: "Transport Dailies (drivers)", icon: Bus, perm: "portal.transport" },
   ]],
   ["Administration", [

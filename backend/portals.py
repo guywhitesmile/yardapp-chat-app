@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core import db, now_iso, uid, find_all, require_perm, get_config, set_config, horses_by_id, today_local, PORTAL_ROLES, record_event, base_doc
+from core import db, now_iso, uid, find_all, require_perm, get_config, set_config, horses_by_id, today_local, record_event, base_doc
 
 router = APIRouter(prefix="/api")
 
@@ -89,28 +89,85 @@ async def set_miles(body: MilesIn, member: dict = Depends(require_perm("accounts
 # ---------------- Vet and Farrier portals ----------------
 # kind -> (ticks collection, Dailies group, category within the group, word used in messages)
 JOBS = {"vet": ("vet_jobs", "veterinary", None, "Vet"), "farrier": ("farrier_jobs", "services", "farriery", "Farrier"),
-        "clipping": ("clipping_jobs", "services", "clipping", "Clipper")}
+        "clipping": ("clipping_jobs", "services", "clipping", "Clipper"), "chiropractor": ("chiropractor_jobs", "services", "chiropractor", "Chiropractor"),
+        "physio": ("physio_jobs", "services", "physio", "Physio")}
+PROFESSIONS = ("chiropractor", "physio")
+# provisional, to be refined with Henry and the vet: which work needs a written result before it can be completed
+RESULTS_DEFAULT = {"vet": ["Stomach scope", "Bloods", "X-ray", "Tracheal wash"], "chiropractor": False, "physio": False}
+
+
+async def results_rules() -> dict:
+    return {**RESULTS_DEFAULT, **(await get_config("portal_results_required", {}) or {})}
+
+
+def _procedure(plan: dict) -> str:
+    return "Stomach scope" if plan.get("form") == "stomach_scope" else (plan.get("text") or "").split(" · ")[0]
+
+
+def _needs_result(kind: str, plan: dict, rules: dict) -> bool:
+    r = rules.get(kind)
+    if isinstance(r, list):
+        return _procedure(plan).strip().lower() in {x.strip().lower() for x in r}
+    return bool(r)
+
+
+async def last_seen(kind: str, horse_ids: list | None = None) -> dict:
+    """Latest genuinely completed visit per horse (portal tick, completion reported in Chats, or an imported historical visit).
+    Requests, postponements and cancellations never count."""
+    coll, _, cat, _ = JOBS[kind]
+    hq = {"$in": horse_ids} if horse_ids is not None else {"$exists": True}
+    out = {}
+
+    def put(h, d, src):
+        if d and (h not in out or d > out[h]["date"]):
+            out[h] = {"date": d, "source": src}
+    for j in await find_all(coll, {"done": True, "horse_ids": hq}, proj={"_id": 0, "date": 1, "horse_ids": 1}, limit=20000):
+        for h in j.get("horse_ids") or []:
+            put(h, j["date"], "portal")
+    for p in await find_all("plans", {"category": cat or "vet", "status": "reported_completed", "withdrawn": {"$ne": True}, "horse_ids": hq},
+                            proj={"_id": 0, "horse_ids": 1, "completed_date": 1, "planned_date": 1}, limit=20000):
+        for h in p.get("horse_ids") or []:
+            put(h, p.get("completed_date") or p.get("planned_date"), "chats")
+    for v in await find_all("professional_history", {"profession": kind, "horse_id": hq, "void": {"$ne": True}}, proj={"_id": 0, "horse_id": 1, "date": 1}, limit=50000):
+        put(v["horse_id"], v["date"], "imported")
+    return out
 
 
 async def job_rows(kind: str, day: str, member: dict) -> list[dict]:
     from ledger import dailies2
     coll, group, cat, _ = JOBS[kind]
     d = await dailies2(day, {**member, "role": "vet"})  # the visiting vet / farrier sees every horse with their kind of work that day
-    done = {j["row_id"]: j for j in await find_all(coll, {"date": day, "done": True})}
-    # a cancelled request is no longer on the list (unless it had already been ticked as done)
-    return [{"row_id": r["row_id"], "op_id": r["op_id"], "title": r["title"], "horses": r["horses"], "horse_ids": r.get("horse_ids") or [],
-             "state": r["state"], "done": done.get(r["row_id"])} for r in d["groups"].get(group, [])
-            if (not cat or r.get("category") == cat) and (r["state"] != "cancelled" or r["row_id"] in done)]
+    ticks = {j["row_id"]: j for j in await find_all(coll, {"date": day, "$or": [{"done": True}, {"pending": True}]})}
+    rows = [r for r in d["groups"].get(group, []) if (not cat or r.get("category") == cat) and (r["state"] != "cancelled" or (ticks.get(r["row_id"]) or {}).get("done"))]
+    plans = {}
+    for o in await find_all("operations", {"id": {"$in": [r["op_id"] for r in rows]}}, proj={"_id": 0, "id": 1, "links": 1}, limit=2000):
+        pid = next((l["id"] for l in o.get("links") or [] if l["collection"] == "plans"), None)
+        if pid:
+            plans[o["id"]] = await db.plans.find_one({"id": pid}, {"_id": 0, "notes": 1, "text": 1, "form": 1, "planned_date": 1, "status": 1, "result": 1, "history": 1})
+    rules = await results_rules()
+    seen = await last_seen(kind, sorted({h for r in rows for h in r.get("horse_ids") or []})) if kind in PROFESSIONS else {}
+    out = []
+    for r in rows:
+        p = plans.get(r["op_id"]) or {}
+        t = ticks.get(r["row_id"])
+        chat = next((h for h in reversed(p.get("history") or []) if h.get("to") == "reported_completed" and h.get("source")), None)
+        done = t if t and t.get("done") else ({"via": "chats", "done_by_name": chat.get("by_name"), "done_at": chat.get("at"), "result": p.get("result")}
+                                               if p.get("status") == "reported_completed" and chat else None)
+        out.append({"row_id": r["row_id"], "op_id": r["op_id"], "title": r["title"], "horses": r["horses"], "horse_ids": r.get("horse_ids") or [],
+                    "state": r["state"], "done": done, "pending": t if t and t.get("pending") and not t.get("done") else None,
+                    "procedure": _procedure(p) if kind == "vet" else None, "instructions": p.get("notes"), "requested_date": p.get("planned_date"),
+                    "result_required": _needs_result(kind, p, rules), "last_seen": {h: seen.get(h) for h in r.get("horse_ids") or []} if kind in PROFESSIONS else None})
+    return out
 
 
-async def _mark_source(op_id: str, to: str, frm: str, member: dict, note: str):
+async def _mark_source(op_id: str, to: str, frm: str, member: dict, note: str, extra: dict | None = None):
     """The portal tick is the completion of the same activity: its plan / service request (and so Dailies and the horse record) move with it."""
     import ledger
     op = await db.operations.find_one({"id": op_id}, {"_id": 0, "links": 1})
     for l in (op or {}).get("links") or []:
         if l["collection"] in ("plans", "service_requests"):
             r = await db[l["collection"]].update_one({"id": l["id"], "status": frm, "withdrawn": {"$ne": True}},
-                                                     {"$set": {"status": to, "updated_at": now_iso()}, "$inc": {"version": 1},
+                                                     {"$set": {"status": to, "updated_at": now_iso(), **(extra or {})}, "$inc": {"version": 1},
                                                       "$push": {"history": {"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "from": frm, "to": to, "note": note}}})
             # re-sync when already moved too: an interrupted earlier attempt may have changed the source without its operation
             if r.modified_count or await db[l["collection"]].find_one({"id": l["id"], "status": to}, {"_id": 1}):
@@ -120,7 +177,7 @@ async def _mark_source(op_id: str, to: str, frm: str, member: dict, note: str):
 async def _day_view(kind: str, date: str, member: dict):
     day = _day(date)
     rows = await job_rows(kind, day, member)
-    return {"date": day, "today": today_local(), "rows": rows, "done": sum(1 for r in rows if r["done"])}
+    return {"date": day, "today": today_local(), "rows": rows, "done": sum(1 for r in rows if r["done"]), "pending": sum(1 for r in rows if r["pending"])}
 
 
 @router.get("/portal/vet")
@@ -142,6 +199,9 @@ class VetDoneIn(BaseModel):
     date: str
     row_id: str
     done: bool = True
+    stage: str = "done"  # done | pending (performed / sample taken, result to follow)
+    result: Optional[str] = None
+    notes: Optional[str] = None
 
 
 def _pending(member: dict) -> dict:
@@ -154,10 +214,17 @@ async def _tick_effects(kind: str, j: dict):
     coll, _, _, word = JOBS[kind]
     actor = {"user_id": j["effects_by"], "name": j.get("effects_by_name")}
     ref = {"collection": coll, "id": j["row_id"]}
-    if j["done"]:
-        await record_event(actor["user_id"], f"{kind}.done", j.get("horse_ids") or [], j["done_at"], f"{word} work done: {j['title']} — {j.get('done_by_name')}",
-                           ref=ref, idem_key=f"{coll}|{j['date']}|{j['row_id']}|{j['effects']}")
-        await _mark_source(j["op_id"], "reported_completed", "planned", actor, f"Ticked done in the {word} portal")
+    if j.get("done"):
+        res = f" — result: {j['result']}" if j.get("result") else ""
+        nts = f" — notes: {j['notes']}" if j.get("notes") else ""
+        await record_event(actor["user_id"], f"{kind}.done", j.get("horse_ids") or [], j["done_at"], f"{word} work done: {j['title']} — {j.get('done_by_name')}{res}{nts}",
+                           ref=ref, idem_key=f"{coll}|{j['date']}|{j['row_id']}|{j['effects']}", data={k: j.get(k) for k in ("result", "notes") if j.get(k)})
+        await _mark_source(j["op_id"], "reported_completed", "planned", actor, f"Ticked done in the {word} portal{res}{nts}",
+                           {"completed_date": j["date"], **{f"portal_{k}": j[k] for k in ("result", "notes") if j.get(k)}, **({"result": j["result"]} if j.get("result") else {})})
+    elif j.get("pending"):
+        await record_event(actor["user_id"], f"{kind}.results_pending", j.get("horse_ids") or [], j["pending_at"],
+                           f"{word}: {j['title']} performed — results pending ({j.get('pending_by_name')})" + (f" — notes: {j['notes']}" if j.get("notes") else ""),
+                           ref=ref, status="observed", idem_key=f"{coll}|{j['date']}|{j['row_id']}|{j['effects']}")
     else:
         await record_event(actor["user_id"], f"{kind}.undone", j.get("horse_ids") or [], j["undone_at"], f"{word} work un-ticked (not done): {j['title']} — {j.get('undone_by_name')}",
                            ref=ref, status="observed", idem_key=f"{coll}|{j['date']}|{j['row_id']}|{j['effects']}")
@@ -190,12 +257,34 @@ async def _tick(kind: str, body: VetDoneIn, member: dict):
     if row["done"]:
         if row["done"].get("effects"):  # the earlier tick was saved but its follow-on was interrupted: repair, don't just say yes
             await _tick_effects(kind, row["done"])
+        if row["done"].get("via") == "chats":
+            raise HTTPException(409, "Already completed in Chats")
         return {"ok": True, "repeat": True}
     if row["state"] == "cancelled":
         raise HTTPException(409, "This request was cancelled")
-    doc = {"date": day, "row_id": body.row_id, "op_id": row["op_id"], "title": row["title"], "horses": row["horses"], "horse_ids": row["horse_ids"],
-           "done": True, "done_by": member["user_id"], "done_by_name": member.get("name"), "done_at": now_iso(), **_pending(member)}
+    if body.stage not in ("done", "pending") or len(body.result or "") > 2000 or len(body.notes or "") > 2000:
+        raise HTTPException(422, "Invalid completion")
+    result, notes = (body.result or "").strip() or None, (body.notes or "").strip() or None
     from pymongo.errors import DuplicateKeyError
+    if body.stage == "pending":
+        if row["pending"]:
+            if row["pending"].get("effects"):
+                await _tick_effects(kind, row["pending"])
+            return {"ok": True, "repeat": True}
+        doc = {"date": day, "row_id": body.row_id, "op_id": row["op_id"], "title": row["title"], "horses": row["horses"], "horse_ids": row["horse_ids"],
+               "done": False, "pending": True, "pending_by": member["user_id"], "pending_by_name": member.get("name"), "pending_at": now_iso(), "notes": notes, **_pending(member)}
+        try:
+            r = await db[coll].update_one({"date": day, "row_id": body.row_id, "done": {"$ne": True}, "pending": {"$ne": True}}, {"$set": doc}, upsert=True)
+        except DuplicateKeyError:
+            return {"ok": True, "repeat": True}
+        if r.modified_count or r.upserted_id:
+            await _tick_effects(kind, doc)
+        return {"ok": True, "pending": True}
+    if row["result_required"] and (not result or result.lower() in ("result pending", "pending", "tbc", "to follow")):
+        raise HTTPException(422, f"A result is required for {row.get('procedure') or row['title']} before it can be completed (use Results pending if it is not back yet)")
+    doc = {"date": day, "row_id": body.row_id, "op_id": row["op_id"], "title": row["title"], "horses": row["horses"], "horse_ids": row["horse_ids"],
+           "done": True, "pending": False, "result": result, "notes": notes if notes else (row["pending"] or {}).get("notes"),
+           "done_by": member["user_id"], "done_by_name": member.get("name"), "done_at": now_iso(), **_pending(member)}
     try:  # only one tick wins when two phones tick at the same moment (unique date + row)
         r = await db[coll].update_one({"date": day, "row_id": body.row_id, "done": {"$ne": True}}, {"$set": doc}, upsert=True)
     except DuplicateKeyError:
@@ -237,6 +326,48 @@ async def clipping_done(body: VetDoneIn, member: dict = Depends(require_perm("po
     return await _tick("clipping", body, member)
 
 
+@router.get("/portal/vet/treatments")
+async def vet_treatments(date: str = "", member: dict = Depends(require_perm("portal.vet"))):
+    """Read-only: the same daily treatment lists as the main Dailies, from the same courses and administrations. No confirm / amend here."""
+    import meds
+    m = await meds.meds_day(_day(date), {**member, "role": "vet"})
+    for s in m["sections"]:  # view only: the visiting vet cannot confirm, correct or change a course from here
+        for r in s["rows"]:
+            r["can_confirm"] = r["can_correct"] = False
+    m["can_manage"] = False
+    return {"date": _day(date), "today": today_local(), "read_only": True, "meds": m}
+
+
+@router.get("/portal/horses")
+async def portal_horses(member: dict = Depends(require_perm("portal.transport"))):
+    """Names only, for choosing horses on a driver's custom trip."""
+    return await find_all("horses", {"status": {"$nin": ["departed", "left", "archived"]}}, proj={"_id": 0, "id": 1, "name": 1}, sort=[("name", 1)], limit=2000)
+
+
+@router.get("/admin/portal-results")
+async def get_results_rules(member: dict = Depends(require_perm("system.admin"))):
+    return await results_rules()
+
+
+@router.put("/admin/portal-results")
+async def put_results_rules(body: dict, member: dict = Depends(require_perm("system.admin"))):
+    """Provisional and configurable: {"vet": [procedures needing a result], "chiropractor": bool, "physio": bool}."""
+    clean = {}
+    for k, v in body.items():
+        if k not in JOBS or not (isinstance(v, bool) or (isinstance(v, list) and all(isinstance(x, str) and len(x) < 60 for x in v))):
+            raise HTTPException(422, "Invalid rule")
+        clean[k] = v
+    await set_config("portal_results_required", {**(await get_config("portal_results_required", {}) or {}), **clean}, member["user_id"])
+    return await results_rules()
+
+
+@router.get("/visits/last-seen")
+async def visits_last_seen(profession: str, member: dict = Depends(require_perm("horses.read_all"))):
+    if profession not in PROFESSIONS:
+        raise HTTPException(404, "Unknown profession")
+    return await last_seen(profession)
+
+
 # ---------------- Transport portal ----------------
 def _trip_id(day: str, course: str, journey: int = 1) -> str:
     return f"{day}|{course}" if journey == 1 else f"{day}|{course}|{journey}"
@@ -267,13 +398,22 @@ async def trips(day: str) -> list[dict]:
     res = []
     import hri_results
     ran = await hri_results.ran_on(day)
+    custom = [t for t in state.values() if t.get("kind") == "custom" and not t.get("withdrawn")]
+    hn = await horses_by_id({h for t in custom for h in t.get("horse_ids") or []})
+    un = {s["user_id"]: {"name": s["name"]} for s in await racing_staff_list()} if custom else {}
+    for t in custom:  # a driver's own non-racing journey: same trip record, same ticks, same Dailies / Accounts path
+        out[t["id"]] = {"id": t["id"], "date": day, "racecourse": t["destination"], "destination": t["destination"], "kind": "custom", "journey": 1, "miles_one_way": None,
+                        "horses": {h: {"id": h, "name": hn.get(h, {}).get("name", "?")} for h in t.get("horse_ids") or []},
+                        "staff": {s: {"id": s, "name": un.get(s, {}).get("name", "?")} for s in t.get("staff_ids") or []},
+                        "notes": [t["notes"]] if t.get("notes") else [], "completed": t.get("completed"), "created_by_name": t.get("created_by_name")}
     for t in out.values():
         st = state.get(t["id"], {})
         hs = [{**h, **(st.get("horses") or {}).get(h["id"], {}), "hri": ran(t["racecourse"], h["name"])} for h in t["horses"].values()]
         sf = [{**s, **(st.get("staff") or {}).get(s["id"], {})} for s in t["staff"].values()]
         m = t["miles_one_way"]
-        res.append({**t, "horses": hs, "staff": sf, "miles_return": round(m * 2, 1) if m else None, "driver": st.get("driver_name"), "updated_at": st.get("updated_at")})
-    return sorted(res, key=lambda t: (t["racecourse"], t["journey"]))
+        res.append({**t, "kind": t.get("kind", "racing"), "horses": hs, "staff": sf, "miles_return": round(m * 2, 1) if m else None, "driver": st.get("driver_name"), "updated_at": st.get("updated_at"),
+                    "driver_miles": st.get("driver_miles")})
+    return sorted(res, key=lambda t: (t.get("kind") == "custom", t["racecourse"], t["journey"]))
 
 
 class JourneyIn(BaseModel):
@@ -401,12 +541,12 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
         ow = await owners(h)
         treat.append({"horse": {"id": h, "name": hs.get(h, {}).get("name", "?")}, "owners": ow, "allocation": allocation(ow), "items": it})
     jobs = {}
-    for k in ("vet", "clipping"):  # farrier work is not charged to owners (agreed 2026-12-21): it stays in Dailies, the Farrier portal and horse records only
+    for k in ("vet", "clipping", "chiropractor", "physio"):  # farrier work is not charged to owners (agreed 2026-12-21): it stays in Dailies, the Farrier portal and horse records only
         rows = []
         for j in await find_all(JOBS[k][0], {"date": day, "done": True}, sort=[("done_at", 1)]):
             op = await db.operations.find_one({"id": j.get("op_id")}, {"_id": 0, "withdrawn": 1, "state": 1})
             ow = {h: await owners(h) for h in j.get("horse_ids") or []}
-            rows.append({"id": f"{k}:{day}:{j['row_id']}", "title": j["title"], "horses": j["horses"], "horse_ids": j.get("horse_ids") or [],
+            rows.append({"id": f"{k}:{day}:{j['row_id']}", "title": j["title"], "horses": j["horses"], "horse_ids": j.get("horse_ids") or [], "result": j.get("result"), "notes": j.get("notes"),
                          "owners": ow, "allocation": {h: allocation(o) for h, o in ow.items()}, "by": j.get("done_by_name"), "at": j.get("done_at"),
                          "amount": None, "chargeability": "rule_to_agree", "source": {"collection": JOBS[k][0], "row_id": j["row_id"], "op_id": j.get("op_id")},
                          "review": "The chat message for this was deleted — check before charging" if not op or op.get("withdrawn") else None})
@@ -420,9 +560,9 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
             if h.get("went"):
                 ow = await owners(h["id"])
                 went.append({"name": h["name"], "weight_kg": h.get("weight_kg"), "hri": h.get("hri"), "owners": ow, "allocation": allocation(ow)})
-        if went:
-            trip_rows.append({"id": f"trip:{t['id']}", "racecourse": t["racecourse"], "journey": t["journey"], "miles_return": t["miles_return"],
-                              "miles_set": t["miles_one_way"] is not None, "driver": t["driver"], "horses": went,
+        if went and (t.get("kind") != "custom" or t.get("completed")):  # a custom trip counts once the driver has confirmed it complete
+            trip_rows.append({"id": f"trip:{t['id']}", "racecourse": t["racecourse"], "kind": t.get("kind", "racing"), "journey": t["journey"], "miles_return": t["miles_return"],
+                              "miles_set": t["miles_one_way"] is not None, "driver_miles": t.get("driver_miles"), "driver": t["driver"], "horses": went,
                               "staff": [s["name"] for s in t["staff"] if s.get("went")], "amount": None, "chargeability": "rule_to_agree",
                               "review": "Going Racing message was deleted after the driver confirmed — check" if any(h.get("source_withdrawn") and h.get("went") for h in t["horses"]) else None})
 
@@ -433,7 +573,104 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
         {"key": "treatments", "label": "Treatments & Medication", "horses": treat, **tot([i for h in treat for i in h["items"]])},
         {"key": "veterinary", "label": "Veterinary", "jobs": jobs["vet"], **tot(jobs["vet"])},
         {"key": "clipping", "label": "Clipping", "jobs": jobs["clipping"], **tot(jobs["clipping"])},
+        {"key": "chiropractor", "label": "Chiropractor", "jobs": jobs["chiropractor"], **tot(jobs["chiropractor"])},
+        {"key": "physio", "label": "Physio", "jobs": jobs["physio"], **tot(jobs["physio"])},
         {"key": "racing_transport", "label": "Racing / Transport", "trips": trip_rows, **tot(trip_rows)},
     ]
     return {"date": day, "today": today_local(), "sections": sections, "total": round(sum(s["total"] for s in sections), 2),
             "prices": prices, "racecourses": await courses()}
+
+
+# ---------------- driver's own (non-racing) trips: the same trip record and ticks as racing journeys ----------------
+class CustomTripIn(BaseModel):
+    client_id: str
+    date: str
+    destination: str
+    horse_ids: list[str]
+    staff_ids: list[str] = []
+    notes: Optional[str] = None
+    total_miles: Optional[float] = None
+
+
+@router.post("/portal/transport/custom")
+async def custom_trip(body: CustomTripIn, member: dict = Depends(require_perm("portal.transport"))):
+    """A planned journey such as horses to Fethard Veterinary Hospital. Travel is still only confirmed by ticking each horse that went."""
+    day = _day(body.date)
+    dest = " ".join(body.destination.split())[:120]
+    if not dest or not body.horse_ids or len(body.horse_ids) > 30 or not 8 <= len(body.client_id) <= 80 or (body.total_miles is not None and not 0 <= body.total_miles <= 2000):
+        raise HTTPException(422, "A destination and at least one horse are needed")
+    known = await horses_by_id(set(body.horse_ids))
+    if set(body.horse_ids) - set(known):
+        raise HTTPException(422, "Unknown horse")
+    tid = f"custom|{body.client_id}"
+    doc = {"id": tid, "kind": "custom", "date": day, "racecourse": dest, "destination": dest, "horse_ids": list(dict.fromkeys(body.horse_ids)),
+           "staff_ids": list(dict.fromkeys(body.staff_ids)), "notes": (body.notes or "").strip()[:500] or None, "created_by": member["user_id"],
+           "created_by_name": member.get("name"), "driver_name": member.get("name"), "created_at": now_iso(), "updated_at": now_iso(), "miles_one_way": None}
+    if body.total_miles is not None:
+        doc["driver_miles"] = {"value": round(body.total_miles, 1), "by": member.get("name"), "at": now_iso(), "kind": "total_trip"}
+    await db.transport_trips.update_one({"id": tid}, {"$setOnInsert": doc}, upsert=True)  # a resend (no signal) is the same trip
+    return {"date": day, "today": today_local(), "trips": await trips(day)}
+
+
+class TripActionIn(BaseModel):
+    date: str
+    trip_id: str
+    action: str  # complete | cancel
+
+
+@router.post("/portal/transport/custom/action")
+async def custom_trip_action(body: TripActionIn, member: dict = Depends(require_perm("portal.transport"))):
+    day = _day(body.date)
+    t = next((x for x in await trips(day) if x["id"] == body.trip_id and x.get("kind") == "custom"), None)
+    if not t:
+        raise HTTPException(404, "Trip not found")
+    went = [h for h in t["horses"] if h.get("went")]
+    if body.action == "complete":
+        if not went:
+            raise HTTPException(409, "Tick at least one horse that travelled before completing the trip")
+        r = await db.transport_trips.update_one({"id": t["id"], "completed": None}, {"$set": {"completed": {"by": member.get("name"), "at": now_iso()}, "updated_at": now_iso()}})
+        if r.modified_count:
+            await record_event(member["user_id"], "transport.trip_completed", [h["id"] for h in went], now_iso(), f"Trip to {t['destination']} completed — {member.get('name')}",
+                               ref={"collection": "transport_trips", "id": t["id"]}, idem_key=f"tripdone|{t['id']}")
+    elif body.action == "cancel":
+        if went or t.get("completed"):
+            raise HTTPException(409, "Horses are already ticked as travelled — untick them first")
+        await db.transport_trips.update_one({"id": t["id"]}, {"$set": {"withdrawn": True, "withdrawn_by": member.get("name"), "withdrawn_at": now_iso()}})
+    else:
+        raise HTTPException(422, "Unknown action")
+    return {"date": day, "today": today_local(), "trips": await trips(day)}
+
+
+class DriverMilesIn(BaseModel):
+    date: str
+    trip_id: str
+    miles: float
+
+
+@router.post("/portal/transport/miles")
+async def driver_miles(body: DriverMilesIn, member: dict = Depends(require_perm("portal.transport"))):
+    """The driver's actual total trip mileage, kept alongside (never replacing) the standard racecourse distance."""
+    day = _day(body.date)
+    t = next((x for x in await trips(day) if x["id"] == body.trip_id), None)
+    if not t or not 0 <= body.miles <= 2000:
+        raise HTTPException(422, "Trip or mileage not valid")
+    await db.transport_trips.update_one({"id": t["id"]}, {"$set": {"driver_miles": {"value": round(body.miles, 1), "by": member.get("name"), "at": now_iso(), "kind": "total_trip"},
+                                                                    "date": day, "racecourse": t["racecourse"], "updated_at": now_iso()},
+                                                           "$setOnInsert": {"miles_one_way": t["miles_one_way"]}, "$push": {"miles_history": {"value": round(body.miles, 1), "by": member.get("name"), "at": now_iso()}}},
+                                        upsert=True)
+    return {"date": day, "today": today_local(), "trips": await trips(day)}
+
+
+# ---------------- Chiropractor and Physio: the shared professional portal ----------------
+def _prof_routes(kind: str):
+    async def day_view(date: str = "", member: dict = Depends(require_perm(f"portal.{kind}"))):
+        return await _day_view(kind, date, member)
+
+    async def done(body: VetDoneIn, member: dict = Depends(require_perm(f"portal.{kind}"))):
+        return await _tick(kind, body, member)
+    router.add_api_route(f"/portal/{kind}", day_view, methods=["GET"])
+    router.add_api_route(f"/portal/{kind}/done", done, methods=["POST"])
+
+
+for _k in PROFESSIONS:
+    _prof_routes(_k)

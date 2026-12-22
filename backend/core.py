@@ -254,15 +254,15 @@ async def update_versioned(coll: str, doc_id: str, expected_version: int | None,
 
 
 # ---------------- roles & permissions ----------------
-ROLES = ["admin", "trainer", "accounts", "barn_manager", "racing_office", "vet", "hs_manager", "yard_staff", "visiting_vet", "farrier", "clipper", "driver", "pending"]
+ROLES = ["admin", "trainer", "accounts", "barn_manager", "racing_office", "vet", "hs_manager", "yard_staff", "visiting_vet", "farrier", "clipper", "driver", "chiropractor", "physio", "pending"]
 DEFAULT_ROLE = "pending"
 RETIRED_ROLES: dict = {}
 RANK = {r: len(ROLES) - i for i, r in enumerate(ROLES)}
 ROLE_LABELS = {"admin": "System administrator", "trainer": "Trainer", "accounts": "Accounts", "barn_manager": "Barn manager",
                "racing_office": "Racing office", "vet": "Veterinary-authorised", "hs_manager": "Health & safety manager",
-               "yard_staff": "Yard staff", "visiting_vet": "Vet (portal)", "farrier": "Farrier (portal)", "clipper": "Clipper (portal)", "driver": "Lorry driver", "pending": "Awaiting approval"}
+               "yard_staff": "Yard staff", "visiting_vet": "Vet (portal)", "farrier": "Farrier (portal)", "clipper": "Clipper (portal)", "driver": "Lorry driver", "chiropractor": "Chiropractor (portal)", "physio": "Physio (portal)", "pending": "Awaiting approval"}
 # vets and lorry drivers only ever see their own portal: every other part of the API is closed to them
-PORTAL_ROLES = {"visiting_vet": "vet", "farrier": "farrier", "clipper": "clipping", "driver": "transport"}
+PORTAL_ROLES = {"visiting_vet": "vet", "farrier": "farrier", "clipper": "clipping", "driver": "transport", "chiropractor": "chiropractor", "physio": "physio"}
 PORTAL_PATHS = ("/api/portal/", "/api/push/", "/api/reliability/")
 PORTAL_EXACT = {"/api/me", "/api/presence"}
 ACTIVE = set(ROLES) - {"pending"}
@@ -298,6 +298,9 @@ PERMS = {
     "portal.farrier": {"farrier", "admin", "trainer", "barn_manager"},
     "portal.clipping": {"clipper", "admin", "trainer", "barn_manager"},
     "portal.transport": {"driver", "admin", "trainer", "racing_office"},
+    "portal.chiropractor": {"chiropractor", "admin", "trainer", "barn_manager"},
+    "portal.physio": {"physio", "admin", "trainer", "barn_manager"},
+    "import.visits": {"admin", "trainer"},
 }
 
 ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"

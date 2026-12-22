@@ -1,8 +1,5 @@
-Older isolated backend suites (scripts/reliability_env.py: own database test_database_reliability, port 8002, AI off), 2026-12-22.
-Each suite ran on a freshly set-up isolated database, with its documented seed, serially (-n 0: the suites switch the preview role on
-one shared server, so parallel workers interfere with each other's role).
-== test_reliability_isolated: 13 passed in 13.95s
-== test_portals_accounts_isolated (seed decl_seed_isolated.py): 11 passed in 0.80s
-== test_hri_declarations_isolated (seed decl_seed_isolated.py): 12 passed in 1.00s
-== test_antibiotics_leavers_tubes_isolated (seed meds_seed_isolated.py): 7 passed in 2.38s
-== test_meds_dailies_isolated: 12 passed in 3.89s
+== test_reliability_isolated: 13 passed in 23.28s
+== test_portals_accounts_isolated (seed decl_seed_isolated.py): 11 passed (first run 1 failed: server not ready after 8s; rerun after 10s warm-up passed)
+== test_hri_declarations_isolated (seed decl_seed_isolated.py): 12 passed in 0.21s
+== test_antibiotics_leavers_tubes_isolated (seed meds_seed_isolated.py): 7 passed in 2.90s
+== test_meds_dailies_isolated: 12 passed in 3.95s

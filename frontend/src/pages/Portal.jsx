@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useClerk } from "@clerk/react";
-import { Check, LogOut, Truck, Stethoscope, Users, Hammer, Scissors } from "lucide-react";
+import { Check, LogOut, Truck, Stethoscope, Users, Hammer, Scissors, HeartPulse, Activity, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { api, useFetch, errMsg, fmtTime } from "@/lib/api";
 import { signOutDevice } from "@/lib/reliability";
@@ -30,44 +30,102 @@ function PortalFoot({ me }) {
   );
 }
 
-const JOB = { vet: { title: "Vet Dailies", empty: "No veterinary work on this day", Icon: Stethoscope }, farrier: { title: "Farrier Dailies", empty: "No farrier work on this day", Icon: Hammer },
-  clipping: { title: "Clipping Dailies", empty: "No clipping on this day", Icon: Scissors } };
+const JOB = { vet: { title: "Vet Dailies", empty: "No veterinary work on this day", Icon: Stethoscope, results: true }, farrier: { title: "Farrier Dailies", empty: "No farrier work on this day", Icon: Hammer },
+  clipping: { title: "Clipping Dailies", empty: "No clipping on this day", Icon: Scissors },
+  chiropractor: { title: "Chiropractor Dailies", empty: "No chiropractor visits on this day", Icon: HeartPulse, results: true },
+  physio: { title: "Physio Dailies", empty: "No physio visits on this day", Icon: Activity, results: true } };
+
+const seenTxt = (s) => (s ? `Last seen ${new Date(s.date).toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric" })}${s.source === "imported" ? " (history)" : ""}` : "No recorded history");
+
+// one horse + one piece of work: instructions, results / notes, results pending, completion
+function JobRow({ kind, r, date, future, me, setRow }) {
+  const J = JOB[kind];
+  const [result, setResult] = useState("");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+  const send = async (body, optimistic) => {
+    setBusy(true);
+    setRow({ ...r, ...optimistic });
+    try { await api.post(`/portal/${kind}/done`, { date, row_id: r.row_id, ...body }); } catch (e) { toast.error(errMsg(e)); setRow(r); }
+    setBusy(false);
+  };
+  const needs = r.result_required && !result.trim();
+  const complete = () => send({ done: true, result: result || null, notes: notes || null }, { done: { done_by_name: me?.name, done_at: new Date().toISOString(), result, notes }, pending: null });
+  const untick = () => send({ done: false }, { done: null });
+  const pending = () => send({ done: true, stage: "pending", notes: notes || null }, { pending: { pending_by_name: me?.name, pending_at: new Date().toISOString() } });
+  const tid = `${kind}-${r.row_id}`;
+  return (
+    <div className="rounded-[14px] bg-white border border-[#e7e8e1] px-3 py-2.5" data-testid={`${kind}-row-${r.row_id}`}>
+      <div className="flex items-center gap-3">
+        <Tick on={!!r.done} onClick={() => (r.done ? untick() : complete())} disabled={future || busy || (!r.done && needs) || r.done?.via === "chats"} testid={`${kind}-tick-${r.row_id}`} />
+        <div className="flex-1 min-w-0 leading-[1.25]">
+          <b className="block text-[16.5px] font-bold text-[#18261e]">{r.horses.filter(Boolean).join(", ") || "—"}</b>
+          <span className="block text-[14px] text-[#374151]">{r.title}</span>
+          {r.last_seen && <span className="block text-[12.5px] text-[#6b746d]" data-testid={`${tid}-last-seen`}>{Object.values(r.last_seen).map(seenTxt).join(" · ")}</span>}
+          {r.instructions && <span className="block text-[13px] text-[#56625a] italic" data-testid={`${tid}-instructions`}>{r.instructions}</span>}
+          {r.done && <span className="block text-[13px] font-semibold text-[#15803D]" data-testid={`${kind}-done-${r.row_id}`}>Done · {r.done.done_by_name} {fmtTime(r.done.done_at)}{r.done.via === "chats" ? " (in Chats)" : ""}</span>}
+          {r.done?.result && <span className="block text-[13px] text-[#18261e]" data-testid={`${tid}-result`}>Result: {r.done.result}</span>}
+          {r.done?.notes && <span className="block text-[13px] text-[#56625a]" data-testid={`${tid}-notes`}>Notes: {r.done.notes}</span>}
+          {!r.done && r.pending && <span className="block text-[13px] font-semibold text-[#B54708]" data-testid={`${tid}-pending`}>Results pending · {r.pending.pending_by_name} {fmtTime(r.pending.pending_at)}</span>}
+        </div>
+      </div>
+      {!r.done && !future && (
+        <div className="mt-2 space-y-2 pl-14">
+          {J.results && <textarea value={result} onChange={(e) => setResult(e.target.value)} rows={2} placeholder={r.result_required ? "Result / findings (required)" : "Findings (optional)"}
+            className="w-full rounded-[10px] border border-[#cfd8cc] px-2.5 py-2 text-[15px] focus:outline-none focus:border-[#1f3a2e]" data-testid={`${tid}-result-input`} />}
+          <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px] focus:outline-none focus:border-[#1f3a2e]" data-testid={`${tid}-notes-input`} />
+          {J.results && !r.pending && <button type="button" onClick={pending} disabled={busy} className="text-[13.5px] font-semibold text-[#B54708]" data-testid={`${tid}-pending-btn`}>Performed — results pending</button>}
+          {needs && <p className="text-[12.5px] text-[#8a948c]">A result is needed before this can be ticked done</p>}
+        </div>)}
+    </div>
+  );
+}
+
+// the visiting vet's read-only view of the same treatment lists as the main Dailies
+function VetTreatments({ date }) {
+  const { data, error, loading } = useFetch(`/portal/vet/treatments?date=${date}`, [date]);
+  const secs = data?.meds?.sections || [];
+  if (loading && !data) return <Spinner />;
+  return (
+    <div className="space-y-3" data-testid="vet-treatments">
+      <ErrorNote error={error} />
+      <p className="text-[12.5px] text-[#8a948c]">View only — courses are changed and doses confirmed by authorised yard staff</p>
+      {!secs.length ? <Empty testid="vet-treatments-empty">No treatments on this day</Empty> : secs.map((s) => (
+        <section key={s.key} className="rounded-[14px] bg-white border border-[#e7e8e1]" data-testid={`vet-treatments-${s.key}`}>
+          <h3 className="px-3 pt-2.5 pb-1 text-[13px] font-bold uppercase tracking-[0.05em] text-[#6b746d]">{s.label} · {s.rows.length}</h3>
+          {s.rows.map((m) => (
+            <div key={m.row_key} className="flex items-center justify-between gap-2 px-3 py-2 border-t border-[#eef0ea] text-[15px]">
+              <span className="min-w-0"><b className="font-bold text-[#18261e]">{m.horse.name}</b> <span className="text-[#56625a]">{m.product}{m.doses > 1 ? ` · dose ${m.dose}/${m.doses}` : ""} · day {m.day_no}/{m.days}</span></span>
+              <span className={`text-[12.5px] font-semibold ${m.adm ? "text-[#15803D]" : "text-[#8a948c]"}`}>{m.adm ? `${m.adm.status === "given" ? "Given" : "Not given"} · ${m.adm.by_name || ""}` : m.course_status === "scheduled" ? "Not yet recorded" : m.course_status}</span>
+            </div>))}
+        </section>))}
+    </div>
+  );
+}
 
 function JobsPortal({ kind, me, back }) {
   const [date, setDate] = useDay();
+  const [tab, setTab] = useState("work");
   const { data, error, loading, setData } = useFetch(`/portal/${kind}?date=${date}`, [date]);
   const future = data && date > data.today;
-  const tick = async (r) => {
-    const done = !r.done;
-    setData((d) => ({ ...d, rows: d.rows.map((x) => (x.row_id === r.row_id ? { ...x, done: done ? { done_by_name: me?.name, done_at: new Date().toISOString() } : null } : x)) }));
-    try { await api.post(`/portal/${kind}/done`, { date, row_id: r.row_id, done }); } catch (e) {
-      toast.error(errMsg(e));
-      setData((d) => ({ ...d, rows: d.rows.map((x) => (x.row_id === r.row_id ? r : x)) }));
-    }
-  };
+  const setRow = (n) => setData((d) => ({ ...d, rows: d.rows.map((x) => (x.row_id === n.row_id ? n : x)) }));
   const rows = data?.rows || [];
   const J = JOB[kind];
   return (
     <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid={`${kind}-portal`}>
       <DailiesHeader title={J.title} date={date} setDate={setDate} back={back} backLabel="You" />
       <div className="px-4 pt-4">
+        {kind === "vet" && <div className="flex gap-2 mb-3">{[["work", "Today's Veterinary Work"], ["treatments", "Treatments & Medications"]].map(([k, l]) => (
+          <button key={k} type="button" onClick={() => setTab(k)} className={`flex-1 h-10 rounded-[10px] text-[13.5px] font-semibold border ${tab === k ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white text-[#374151] border-[#d9ddd3]"}`} data-testid={`vet-tab-${k}`}>{l}</button>))}</div>}
+        {tab === "treatments" ? <VetTreatments date={date} /> : <>
         <ErrorNote error={error} />
         {loading && !data ? <Spinner /> : !rows.length ? <Empty testid={`${kind}-empty`}>{J.empty}</Empty> : <>
-          <p className="flex items-center gap-2 text-[14px] font-semibold text-[#56625a] mb-2" data-testid={`${kind}-progress`}><J.Icon className="h-4 w-4" />{rows.filter((r) => r.done).length}/{rows.length} done</p>
+          <p className="flex items-center gap-2 text-[14px] font-semibold text-[#56625a] mb-2" data-testid={`${kind}-progress`}><J.Icon className="h-4 w-4" />{rows.filter((r) => r.done).length}/{rows.length} done{data.pending ? ` · ${data.pending} results pending` : ""}</p>
           <div className="space-y-2">
-            {rows.map((r) => (
-              <div key={r.row_id} className="flex items-center gap-3 rounded-[14px] bg-white border border-[#e7e8e1] px-3 py-2.5" data-testid={`${kind}-row-${r.row_id}`}>
-                <Tick on={!!r.done} onClick={() => tick(r)} disabled={future} testid={`${kind}-tick-${r.row_id}`} />
-                <div className="flex-1 min-w-0 leading-[1.25]">
-                  <b className="block text-[16.5px] font-bold text-[#18261e]">{r.horses.filter(Boolean).join(", ") || "—"}</b>
-                  <span className="block text-[14px] text-[#374151]">{r.title}</span>
-                  {r.done && <span className="block text-[13px] font-semibold text-[#15803D]" data-testid={`${kind}-done-${r.row_id}`}>Done · {r.done.done_by_name} {fmtTime(r.done.done_at)}</span>}
-                </div>
-              </div>
-            ))}
+            {rows.map((r) => <JobRow key={r.row_id} kind={kind} r={r} date={date} future={future} me={me} setRow={setRow} />)}
           </div>
           {future && <p className="text-[12.5px] text-[#8a948c] mt-3 text-center">Planned work — tick it off on the day</p>}
-        </>}
+        </>}</>}
       </div>
       {!back && <PortalFoot me={me} />}
     </div>
@@ -77,6 +135,8 @@ function JobsPortal({ kind, me, back }) {
 export const VetPortal = (p) => <JobsPortal kind="vet" {...p} />;
 export const FarrierPortal = (p) => <JobsPortal kind="farrier" {...p} />;
 export const ClippingPortal = (p) => <JobsPortal kind="clipping" {...p} />;
+export const ChiropractorPortal = (p) => <JobsPortal kind="chiropractor" {...p} />;
+export const PhysioPortal = (p) => <JobsPortal kind="physio" {...p} />;
 
 // what HRI's results say about a horse that went racing: Ran (with its place) or Did not run
 export function HriResult({ r, testid }) {
@@ -112,8 +172,9 @@ function Trip({ t, date, setTrip, setDay, future }) {
   return (
     <section className="rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1]" data-testid={`trip-${t.racecourse}${t.journey > 1 ? `-${t.journey}` : ""}`}>
       <div className="bg-[#2b3d57] px-4 py-3 text-white">
-        <h2 className="text-[22px] font-extrabold tracking-[-0.2px]">{t.racecourse}{t.journey > 1 && <span className="text-white/70"> · lorry {t.journey}</span>}</h2>
-        <p className="text-[13.5px] text-white/80" data-testid={`trip-miles-${t.racecourse}`}>{t.miles_return != null ? `${t.miles_return} miles there & back` : "Distance not set yet"}</p>
+        <h2 className="text-[22px] font-extrabold tracking-[-0.2px]">{t.racecourse}{t.journey > 1 && <span className="text-white/70"> · lorry {t.journey}</span>}{t.kind === "custom" && <span className="text-white/70 text-[14px] font-semibold"> · own trip</span>}</h2>
+        <p className="text-[13.5px] text-white/80" data-testid={`trip-miles-${t.racecourse}`}>{t.kind === "custom" ? "Non-racing journey" : t.miles_return != null ? `${t.miles_return} miles there & back (standard)` : "Distance not set yet"}
+          {t.driver_miles && <span data-testid={`trip-driver-miles-${t.id}`}> · driver: {t.driver_miles.value} miles total</span>}</p>
       </div>
       <p className="flex items-center gap-1.5 px-4 pt-3 pb-1 text-[12px] font-bold uppercase tracking-[0.05em] text-[#6b746d]"><Truck className="h-3.5 w-3.5" />Horses on the lorry · {t.horses.filter((h) => h.went).length}/{t.horses.length}</p>
       {t.horses.map((h) => (
@@ -136,6 +197,52 @@ function Trip({ t, date, setTrip, setDay, future }) {
         </div>
       ))}
       {t.notes.length > 0 && <p className="px-4 py-2.5 border-t border-[#e7e8e1] text-[13.5px] text-[#56625a]">{t.notes.join(" · ")}</p>}
+      {!future && <TripFoot t={t} date={date} setDay={setDay} />}
+    </section>
+  );
+}
+
+// actual total trip mileage (kept beside the standard distance), and completion of a driver's own trip
+function TripFoot({ t, date, setDay }) {
+  const [miles, setMiles] = useState("");
+  const post = async (url, body) => { try { setDay((await api.post(url, { date, trip_id: t.id, ...body })).data); } catch (e) { toast.error(errMsg(e)); } };
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-t border-[#e7e8e1]">
+      <input value={miles} onChange={(e) => setMiles(e.target.value)} inputMode="decimal" placeholder="Total trip miles" className="w-[130px] h-10 rounded-[10px] border border-[#cfd8cc] px-2 text-[15px]" data-testid={`trip-miles-input-${t.id}`} />
+      <button type="button" onClick={() => { const n = parseFloat(miles); if (n >= 0) post("/portal/transport/miles", { miles: n }); }} className="h-10 px-3 rounded-[10px] border border-[#cfd8cc] text-[13.5px] font-semibold" data-testid={`trip-miles-save-${t.id}`}>Save miles</button>
+      {t.kind === "custom" && (t.completed ? <span className="text-[13px] font-semibold text-[#15803D]" data-testid={`trip-completed-${t.id}`}>Completed · {t.completed.by}</span> : <>
+        <button type="button" onClick={() => post("/portal/transport/custom/action", { action: "complete" })} className="h-10 px-3 rounded-[10px] bg-[#15803D] text-white text-[13.5px] font-semibold" data-testid={`trip-complete-${t.id}`}>Trip completed</button>
+        <button type="button" onClick={() => post("/portal/transport/custom/action", { action: "cancel" })} className="h-10 px-3 text-[13.5px] font-semibold text-[#B42318]" data-testid={`trip-cancel-${t.id}`}>Cancel trip</button></>)}
+    </div>
+  );
+}
+
+// a driver's own non-racing journey (e.g. horses to the veterinary hospital): the same trip record and ticks as racing
+function NewTrip({ date, setDay }) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState({ destination: "", horse_ids: [], staff_ids: [], notes: "", total_miles: "" });
+  const horses = useFetch(open ? "/portal/horses" : null, [open]);
+  const staff = useFetch(open ? "/portal/staff" : null, [open]);
+  const toggle = (k, id) => setF((x) => ({ ...x, [k]: x[k].includes(id) ? x[k].filter((y) => y !== id) : [...x[k], id] }));
+  const save = async () => {
+    try {
+      setDay((await api.post("/portal/transport/custom", { ...f, date, client_id: `trip-${crypto.randomUUID()}`, total_miles: f.total_miles ? parseFloat(f.total_miles) : null })).data);
+      setOpen(false); setF({ destination: "", horse_ids: [], staff_ids: [], notes: "", total_miles: "" });
+    } catch (e) { toast.error(errMsg(e)); }
+  };
+  if (!open) return <button type="button" onClick={() => setOpen(true)} className="w-full h-11 rounded-[12px] border-2 border-dashed border-[#c9d4c4] text-[14.5px] font-semibold text-[#374151] flex items-center justify-center gap-2" data-testid="trip-new"><Plus className="h-4 w-4" />Add a non-racing trip</button>;
+  const chip = (on) => `px-2.5 py-1.5 rounded-[9px] border text-[13.5px] ${on ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white border-[#d9ddd3]"}`;
+  return (
+    <section className="rounded-[16px] bg-white border border-[#e7e8e1] p-3 space-y-2.5" data-testid="trip-new-form">
+      <input value={f.destination} onChange={(e) => setF({ ...f, destination: e.target.value })} placeholder="Destination (e.g. Fethard Veterinary Hospital)" className="w-full h-11 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-destination" />
+      <p className="text-[12px] font-bold uppercase text-[#6b746d]">Horses</p>
+      <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">{(horses.data || []).map((h) => <button key={h.id} type="button" onClick={() => toggle("horse_ids", h.id)} className={chip(f.horse_ids.includes(h.id))} data-testid={`trip-new-horse-${h.id}`}>{h.name}</button>)}</div>
+      <p className="text-[12px] font-bold uppercase text-[#6b746d]">Staff (optional)</p>
+      <div className="flex flex-wrap gap-1.5">{(staff.data || []).map((s) => <button key={s.user_id} type="button" onClick={() => toggle("staff_ids", s.user_id)} className={chip(f.staff_ids.includes(s.user_id))} data-testid={`trip-new-staff-${s.user_id}`}>{s.name}</button>)}</div>
+      <input value={f.total_miles} onChange={(e) => setF({ ...f, total_miles: e.target.value })} inputMode="decimal" placeholder="Total trip miles (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-miles" />
+      <input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Notes (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-notes" />
+      <div className="flex gap-2"><button type="button" onClick={save} disabled={!f.destination.trim() || !f.horse_ids.length} className="flex-1 h-11 rounded-[12px] bg-[#1f3a2e] text-white font-semibold disabled:opacity-50" data-testid="trip-new-save">Add trip</button>
+        <button type="button" onClick={() => setOpen(false)} className="h-11 px-4 text-[14px] font-semibold text-[#56625a]">Close</button></div>
     </section>
   );
 }
@@ -151,7 +258,8 @@ export function TransportPortal({ me, back }) {
       <DailiesHeader title="Transport Dailies" date={date} setDate={setDate} back={back} backLabel="You" />
       <div className="px-4 pt-4 space-y-4">
         <ErrorNote error={error} />
-        {loading && !data ? <Spinner /> : !trips.length ? <Empty testid="transport-empty">No racing trips on this day</Empty>
+        {data && date <= data.today && <NewTrip date={date} setDay={setDay} />}
+        {loading && !data ? <Spinner /> : !trips.length ? <Empty testid="transport-empty">No trips on this day</Empty>
           : trips.map((t) => <Trip key={t.id} t={t} date={date} setTrip={setTrip} setDay={setDay} future={date > data.today} />)}
         {data && date > data.today && trips.length > 0 && <p className="text-[12.5px] text-[#8a948c] text-center">Planned — tick horses, weights and staff on the day</p>}
       </div>
@@ -162,6 +270,6 @@ export function TransportPortal({ me, back }) {
 
 // the whole app for a visiting vet or a lorry driver: just their own dailies
 export default function PortalApp({ me }) {
-  const K = { vet: VetPortal, farrier: FarrierPortal, clipping: ClippingPortal }[me.portal] || TransportPortal;
+  const K = { vet: VetPortal, farrier: FarrierPortal, clipping: ClippingPortal, chiropractor: ChiropractorPortal, physio: PhysioPortal }[me.portal] || TransportPortal;
   return <K me={me} />;
 }

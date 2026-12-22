@@ -122,11 +122,12 @@ function rank(horses, q, skip) {
   return out.sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).slice(0, 6).map((x) => x[1]);
 }
 
-function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef }) {
+function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef, seen }) {
   const list = useMemo(() => rank(horses, draft.hq, skip), [horses, draft.hq, skip]);
+  const last = (h) => seen && <span className="ml-2 text-[12.5px] font-normal text-[#667781]" data-testid={`structured-last-seen-${h.id}`}>{seen[h.id] ? `last seen ${seen[h.id].date}` : "No recorded history"}</span>;
   if (draft.horse) return (
     <div className="flex items-center justify-between h-9 px-3 rounded-lg bg-[#e4eae0] text-[15px]" data-testid="structured-horse-selected">
-      <span className="font-medium truncate">{draft.horse.name}</span>
+      <span className="font-medium truncate">{draft.horse.name}{last(draft.horse)}</span>
       <button onClick={onClear} aria-label="Change horse" data-testid="structured-horse-clear"><X className="h-4 w-4 text-[#667781]" /></button>
     </div>
   );
@@ -139,7 +140,7 @@ function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef }) {
         <div className="relative z-30 mt-1 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid="structured-horse-options">
           {list.length ? list.map((h) => (
             <button key={h.id} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h)} className="block w-full text-left px-3.5 py-2.5 text-[16px] font-semibold text-[#18261e] border-b border-[#eef0ea] last:border-0 active:bg-[#e4eae0] hover:bg-[#f1f4ee]"
-              data-testid={`structured-horse-option-${h.id}`}>{h.name}</button>
+              data-testid={`structured-horse-option-${h.id}`}>{h.name}{last(h)}</button>
           )) : <p className="px-3 py-2 text-sm text-[#667781]" data-testid="structured-horse-none">No horse in the register matches</p>}
         </div>
       )}
@@ -377,6 +378,8 @@ function keepInView(panel, el) {
 export function StructuredPanel({ s, set, horses, maxH }) {
   const horseRef = useRef(), tempRef = useRef(), noteRef = useRef(), dateRef = useRef(), leftRef = useRef();
   const t = tdef(s);
+  const prof = ["chiropractor", "physio"].includes(t?.key) ? t.key : null;
+  const { data: seen } = useFetch(prof ? `/visits/last-seen?profession=${prof}` : null, [prof]);
   const d = s.draft;
   const skip = useMemo(() => new Set(s.entries.map((e) => e.horse_id)), [s.entries]);
   const setD = (p) => set({ ...s, draft: { ...d, ...p } });
@@ -421,7 +424,7 @@ export function StructuredPanel({ s, set, horses, maxH }) {
             <button onClick={changeType} className="text-[13px]" style={{ color: BLUE }} data-testid="structured-change-type">Change</button>
           </div>
           {t.fields !== "racing" && <EntryList t={t} s={s} set={set} onEdit={edit} />}
-          {t.fields !== "racing" && <HorsePicker horses={horses} draft={d} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} />}
+          {t.fields !== "racing" && <HorsePicker horses={horses} draft={d} seen={prof ? seen || {} : null} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} />}
           {t.fields === "form" && <FormFields t={t} v={d.v || {}} setV={(v) => setD({ v })} products={REG.products} compact={!!maxH} />}
           {t.fields === "dates" && t.key === "peptizole" && <PeptizolePlan d={d} setD={setD} dateRef={dateRef} />}
           {t.key === "antibiotics" && <div className="flex gap-2 mt-2" data-testid="antibiotic-options">

@@ -15,8 +15,8 @@ DONE = {"reported_completed", "verified_completed"}
 NOT_DONE = {"cancelled", "confirmed_not_done"}
 GROUPS = {"vet": "veterinary", "treatments": "treatments", "monitoring": "monitoring", "observation": "monitoring",
           "exercise": "exercise_feeding", "feed": "exercise_feeding", "clipping": "services", "farriery": "services",
-          "chiropractor": "services", "movements": "racing_movements", "racing_travel": "racing_movements", "general": "other"}
-SERVICE_CAT = {"clipping": "clipping", "farrier": "farriery", "chiropractor": "chiropractor"}
+          "chiropractor": "services", "physio": "services", "movements": "racing_movements", "racing_travel": "racing_movements", "general": "other"}
+SERVICE_CAT = {"clipping": "clipping", "farrier": "farriery", "chiropractor": "chiropractor", "physio": "physio"}
 SPECIALIST = ("plans", "service_requests", "observations", "measurements", "treatment_instructions")
 TEMP_ALERT = 38.5
 
@@ -614,11 +614,14 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     if out["trips"]:
         out["counts"]["racing_movements"] = out["counts"].get("racing_movements", 0) + len(out["trips"])
     import portals
-    for kind, (coll, grp, _, word) in portals.JOBS.items():  # ticked off by the vet / farrier / clipper in their portal
-        done = {j["row_id"]: j for j in await find_all(coll, {"date": date, "done": True})}
+    for kind, (coll, grp, _, word) in portals.JOBS.items():  # ticked off (or results pending) by the professional in their portal
+        ticks = {j["row_id"]: j for j in await find_all(coll, {"date": date, "$or": [{"done": True}, {"pending": True}]})}
         for r in out["groups"].get(grp, []):
-            if r["row_id"] in done:
-                r["portal_done"] = {"by": done[r["row_id"]].get("done_by_name"), "at": done[r["row_id"]]["done_at"], "word": word.lower()}
+            j = ticks.get(r["row_id"])
+            if j and j.get("done"):
+                r["portal_done"] = {"by": j.get("done_by_name"), "at": j["done_at"], "word": word.lower(), "result": j.get("result"), "notes": j.get("notes")}
+            elif j:
+                r["portal_pending"] = {"by": j.get("pending_by_name"), "at": j.get("pending_at"), "word": word.lower(), "notes": j.get("notes")}
     return out
 
 
