@@ -1,0 +1,76 @@
+.................................................................s       [100%]
+=============================== warnings summary ===============================
+test_audit_findings.py::test_two_hri_ids_with_one_name_never_overwrite_one_register_horse
+  /root/.venv/lib/python3.11/site-packages/starlette/formparsers.py:12: PendingDeprecationWarning: Please use `import python_multipart` instead.
+    import multipart
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED test_journeys.py::TestRoles::test_unsigned_refused
+PASSED test_journeys.py::TestRoles::test_pending_user_blocked
+PASSED test_journeys.py::TestRoles::test_portal_users_see_only_their_portal[audit_visiting_vet-/api/portal/vet-/api/portal/farrier]
+PASSED test_journeys.py::TestRoles::test_portal_users_see_only_their_portal[audit_farrier-/api/portal/farrier-/api/portal/vet]
+PASSED test_journeys.py::TestRoles::test_portal_users_see_only_their_portal[audit_clipper-/api/portal/clipping-/api/portal/transport]
+PASSED test_journeys.py::TestRoles::test_portal_users_see_only_their_portal[audit_driver-/api/portal/transport-/api/portal/clipping]
+PASSED test_journeys.py::TestRoles::test_accounts_by_day_restricted
+PASSED test_journeys.py::TestPeptizoleAntepsin::test_course_ticks_accounts_and_corrections
+PASSED test_journeys.py::TestPeptizoleAntepsin::test_race_date_plan_validated
+PASSED test_journeys.py::TestPeptizoleAntepsin::test_duplicate_submission_same_client_id
+PASSED test_journeys.py::TestPeptizoleAntepsin::test_yard_staff_course_is_not_a_tick_list
+PASSED test_journeys.py::test_portal_journey[vet-vet_board-values0-vet-audit_visiting_vet-veterinary]
+PASSED test_journeys.py::test_portal_journey[vet-stomach_scope-values1-vet-audit_visiting_vet-veterinary]
+PASSED test_journeys.py::test_portal_journey[farrier-farrier-values2-farrier-audit_farrier-farrier]
+PASSED test_journeys.py::test_portal_journey[clipping-clipping-values3-clipping-audit_clipper-clipping]
+PASSED test_journeys.py::test_monitoring_cards
+PASSED test_journeys.py::test_other_medication_doses
+PASSED test_journeys.py::test_going_racing_transport_hri
+PASSED test_journeys.py::test_free_text_message_not_read_without_ai
+PASSED test_audit_findings.py::test_cancelled_farrier_request_closes_the_original
+PASSED test_audit_findings.py::test_vet_completion_links_to_the_request
+PASSED test_audit_findings.py::test_scope_request_and_result_are_one_activity
+PASSED test_audit_findings.py::test_portal_tick_updates_activity_and_untick_is_in_history
+PASSED test_audit_findings.py::test_deleted_message_keeps_the_confirmed_service_for_review
+PASSED test_audit_findings.py::test_withdrawn_course_rejects_a_stale_tick
+PASSED test_audit_findings.py::test_unclear_frequency_is_not_scheduled
+PASSED test_audit_findings.py::test_stopped_other_medication_stops_future_days
+PASSED test_audit_findings.py::test_single_day_course_shows_it_finishes
+PASSED test_audit_findings.py::test_stopped_poultice_not_shown_next_day
+PASSED test_audit_findings.py::test_deleted_pending_message_is_not_recreated
+PASSED test_audit_findings.py::test_interrupted_structured_write_finishes_the_missing_plan
+PASSED test_audit_findings.py::test_weight_alone_is_not_departure_and_staff_only_is_not_chargeable
+PASSED test_audit_findings.py::test_confirmed_journey_survives_withdrawn_message_and_mileage_is_kept
+PASSED test_audit_findings.py::test_farrier_visible_everywhere_but_zero_owner_charges
+PASSED test_audit_findings.py::test_no_new_legacy_candidates_and_only_agreed_prices
+PASSED test_audit_findings.py::test_simultaneous_medication_ticks_make_one_administration
+PASSED test_audit_findings.py::test_simultaneous_portal_ticks_make_one_job
+PASSED test_audit_findings.py::test_two_hri_ids_with_one_name_never_overwrite_one_register_horse
+PASSED test_audit_findings.py::test_reply_preview_only_from_the_same_chat
+PASSED test_audit_findings.py::test_restricted_chat_never_reaches_ai
+PASSED test_t1_adversarial.py::test_farrier_tick_leaves_accounts_total_unchanged
+PASSED test_t1_adversarial.py::test_peptizole_priced_per_tube_and_antibiotics_unpriced
+PASSED test_t1_adversarial.py::test_invalid_tubes_rejected
+PASSED test_t1_adversarial.py::test_deleted_structured_message_not_recreated_by_reliability_check
+PASSED test_t1_adversarial.py::test_reliability_check_admin_only
+PASSED test_t1_adversarial.py::test_double_post_same_client_id_creates_one_message
+PASSED test_t1_adversarial.py::test_cancelled_course_stale_tick_409
+PASSED test_t1_adversarial.py::test_portal_users_cannot_read_accounts
+PASSED test_t1_adversarial.py::test_weight_only_no_trip_in_accounts
+PASSED test_phase2.py::test_legacy_billing_routes_and_generation_are_gone
+PASSED test_phase2.py::test_staff_only_confirmations_never_reach_accounts
+PASSED test_phase2.py::test_all_horses_withdrawn_before_departure_means_no_trip
+PASSED test_phase2.py::test_travelled_but_did_not_run_keeps_travel_history
+PASSED test_phase2.py::test_two_separate_lorries_to_one_racecourse
+PASSED test_phase2.py::test_peptizole_is_priced_on_confirmed_tubes_only_and_portal_roles_cannot_confirm
+PASSED test_phase2.py::test_ownership_allocation_uses_the_activity_date_and_names_gaps
+PASSED test_phase2.py::test_reconciliation_is_off_by_default_and_only_suggests
+PASSED test_phase2.py::test_ask_answers_racing_accounts_and_uncaptured_without_ai
+PASSED test_t1_phase2_adversarial.py::test_put_unknown_provider_refused
+PASSED test_t1_phase2_adversarial.py::test_settings_out_of_range_and_non_admin_refused
+PASSED test_t1_phase2_adversarial.py::test_run_when_disabled_returns_disabled_and_writes_nothing
+PASSED test_t1_phase2_adversarial.py::test_suggestions_hidden_when_reviewer_not_member_of_source_chat
+PASSED test_t1_phase2_adversarial.py::test_journey_move_blocked_when_weight_recorded_and_bad_inputs
+PASSED test_t1_phase2_adversarial.py::test_tick_with_trip_id_and_mismatched_racecourse
+PASSED test_t1_phase2_adversarial.py::test_tubes_null_rejected_and_missing_tubes_has_no_amount
+SKIPPED [1] test_t1_phase2_adversarial.py:140: Ask rate limit reached after the full suite
+65 passed, 1 skipped, 1 warning in 6.48s

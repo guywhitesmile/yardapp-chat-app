@@ -1,3 +1,19 @@
+> **Update 2026-12-21/22 (branch `dev/hardening-2026-12-21`). This supersedes the sections below wherever they differ.**
+> - **Accounts:** the legacy Accounts & Billing system has been removed.
+>   - Gone: `/accounts`, `/dailies/accounts`, `/dailies/charges/:id`, `/invoices`, `charge_candidates` generation, the invoice inbox and mock Yardman.
+>   - You → Accounts (`/accounts/day`) is the only Accounts system. Its rules are in `docs/ACCOUNTS_BUSINESS_RULES.md`.
+>   - Peptizole and Antepsin are charged on confirmed tubes. Farrier work is never charged.
+>   - Racing / Transport appears only once a horse is confirmed as travelled; separate lorries are supported, and there are no staff-only trips.
+>   - Each Accounts horse row shows the owners on the activity date and an allocation status.
+> - **Medication:** only admin, trainer, vet, barn manager and yard staff may confirm a dose.
+> - **AI and intelligence:**
+>   - Paid AI (per-message reading, voice transcription, the Ask parser) is off by default.
+>   - The per-message engine never records anything on its own.
+>   - The once-daily reconciliation (`backend/intelligence.py`, `docs/INTELLIGENCE_INTEGRATION.md`) only creates source-linked suggestions, shown on the Attention page.
+> - **Ask YardApp** also answers racing questions and "what was not captured".
+> - **Report:** `audit/DEVELOPMENT_REPORT_2026-12-21.md`.
+
+
 # YardApp: full application guide (audit handover)
 
 **Prepared:** 2026-12-21, from the code on the `main` branch of the Emergent workspace (the commit published with this file).

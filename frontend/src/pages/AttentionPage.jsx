@@ -46,10 +46,7 @@ const Conflict = ({ x }) => (<div data-testid={`attention-conflict-${x.op.id}`}>
   <p className="text-[13px] text-[#6B7280] mt-1">Open the horse's record to see both messages. Nothing has been changed automatically.</p>
 </div>);
 
-export function Suggestions() {
-  const me = useMe();
-  const ok = can(me, "meds.manage");
-  const { data, reload } = useFetch(ok ? "/intelligence/suggestions" : null, [ok]);
+export function Suggestions({ data, reload }) {
   const act = async (fp, action) => { try { await api.post(`/intelligence/suggestions/${fp}/review`, { action }); reload(); } catch (e) { toast.error(errMsg(e)); } };
   if (!data?.length) return null;
   return (
@@ -72,6 +69,9 @@ export function Suggestions() {
 
 export default function AttentionPage() {
   const { data, loading, reload } = useFetch("/attention");
+  const me = useMe();
+  const okS = can(me, "meds.manage");
+  const { data: sug, reload: reloadS } = useFetch(okS ? "/intelligence/suggestions" : null, [okS]);
   const { data: staff } = useFetch("/staff");
   const [i, setI] = useState(0);
   const items = data || [];
@@ -80,7 +80,7 @@ export default function AttentionPage() {
   return (
     <Page testid="attention-page">
       <Back to="/dailies" label="Dailies" />
-      {loading && !data ? <Spinner /> : !items.length ? <p className="text-[17px] font-semibold mt-8" data-testid="attention-empty">Nothing needs you right now.</p> : <>
+      {loading && !data ? <Spinner /> : !items.length ? (sug?.length ? null : <p className="text-[17px] font-semibold mt-8" data-testid="attention-empty">Nothing needs you right now.</p>) : <>
         <div className="flex items-center justify-between mt-3.5">
           <p className="text-[14px] text-[#6B7280]" data-testid="attention-position">{horse} · {Math.min(i, items.length - 1) + 1} of {items.length}</p>
           <div className="flex gap-1">
@@ -90,7 +90,7 @@ export default function AttentionPage() {
         </div>
         {x.proposal ? <Clarify key={x.proposal.id + x.proposal.items[0].idx} x={x} reload={reload} staff={staff} /> : x.activity ? <Activity x={x} reload={reload} /> : <Conflict x={x} />}
       </>}
-      <Suggestions />
+      <Suggestions data={sug} reload={reloadS} />
     </Page>
   );
 }

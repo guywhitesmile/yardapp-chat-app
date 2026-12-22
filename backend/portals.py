@@ -255,6 +255,7 @@ async def set_journey(body: JourneyIn, member: dict = Depends(require_perm("port
         raise HTTPException(409, "Already ticked on this lorry — untick it and clear the weight first")
     await db.transport_journeys.update_one({"date": day, "racecourse": body.racecourse, "horse_id": body.horse_id},
                                            {"$set": {"journey": body.journey, "by": member.get("name"), "at": now_iso()}}, upsert=True)
+    await db.transport_trips.update_one({"id": cur["id"]}, {"$unset": {f"horses.{body.horse_id}": ""}})  # an unticked mark never follows the horse back
     return {"date": day, "today": today_local(), "trips": await trips(day)}
 
 
@@ -278,7 +279,7 @@ class TickIn(BaseModel):
 async def transport_tick(body: TickIn, member: dict = Depends(require_perm("portal.transport"))):
     day = _day(body.date)
     t = next((x for x in await trips(day) if (x["id"] == body.trip_id if body.trip_id else x["racecourse"] == body.racecourse and x["journey"] == 1)), None)
-    if not t or body.kind not in ("horse", "staff") or body.id not in {x["id"] for x in t["horses" if body.kind == "horse" else "staff"]}:
+    if not t or t["racecourse"] != body.racecourse or body.kind not in ("horse", "staff") or body.id not in {x["id"] for x in t["horses" if body.kind == "horse" else "staff"]}:
         raise HTTPException(404, "Not on this trip")
     if body.weight_kg is not None and (body.kind != "horse" or not 250 <= body.weight_kg <= 800):
         raise HTTPException(422, "Enter the weight in kg (250–800)")
