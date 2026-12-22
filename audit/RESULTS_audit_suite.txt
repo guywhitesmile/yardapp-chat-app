@@ -1,4 +1,5 @@
-.................................................................s       [100%]
+........................................................................ [ 75%]
+.......................                                                  [100%]
 =============================== warnings summary ===============================
 test_audit_findings.py::test_two_hri_ids_with_one_name_never_overwrite_one_register_horse
   /root/.venv/lib/python3.11/site-packages/starlette/formparsers.py:12: PendingDeprecationWarning: Please use `import python_multipart` instead.
@@ -6,6 +7,22 @@ test_audit_findings.py::test_two_hri_ids_with_one_name_never_overwrite_one_regis
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
 ==================================== PASSES ====================================
+______________ test_concurrent_cancellation_and_administration[0] ______________
+------------------------------ Captured log call -------------------------------
+WARNING  urllib3.connectionpool:connectionpool.py:333 Connection pool is full, discarding connection: 127.0.0.1. Connection pool size: 10
+WARNING  urllib3.connectionpool:connectionpool.py:333 Connection pool is full, discarding connection: 127.0.0.1. Connection pool size: 10
+______________ test_concurrent_cancellation_and_administration[1] ______________
+------------------------------ Captured log call -------------------------------
+WARNING  urllib3.connectionpool:connectionpool.py:333 Connection pool is full, discarding connection: 127.0.0.1. Connection pool size: 10
+WARNING  urllib3.connectionpool:connectionpool.py:333 Connection pool is full, discarding connection: 127.0.0.1. Connection pool size: 10
+______________ test_concurrent_cancellation_and_administration[2] ______________
+------------------------------ Captured log call -------------------------------
+WARNING  urllib3.connectionpool:connectionpool.py:333 Connection pool is full, discarding connection: 127.0.0.1. Connection pool size: 10
+WARNING  urllib3.connectionpool:connectionpool.py:333 Connection pool is full, discarding connection: 127.0.0.1. Connection pool size: 10
+______________ test_concurrent_cancellation_and_administration[3] ______________
+------------------------------ Captured log call -------------------------------
+WARNING  urllib3.connectionpool:connectionpool.py:333 Connection pool is full, discarding connection: 127.0.0.1. Connection pool size: 10
+WARNING  urllib3.connectionpool:connectionpool.py:333 Connection pool is full, discarding connection: 127.0.0.1. Connection pool size: 10
 =========================== short test summary info ============================
 PASSED test_journeys.py::TestRoles::test_unsigned_refused
 PASSED test_journeys.py::TestRoles::test_pending_user_blocked
@@ -72,5 +89,34 @@ PASSED test_t1_phase2_adversarial.py::test_suggestions_hidden_when_reviewer_not_
 PASSED test_t1_phase2_adversarial.py::test_journey_move_blocked_when_weight_recorded_and_bad_inputs
 PASSED test_t1_phase2_adversarial.py::test_tick_with_trip_id_and_mismatched_racecourse
 PASSED test_t1_phase2_adversarial.py::test_tubes_null_rejected_and_missing_tubes_has_no_amount
-SKIPPED [1] test_t1_phase2_adversarial.py:140: Ask rate limit reached after the full suite
-65 passed, 1 skipped, 1 warning in 6.48s
+PASSED test_t1_phase2_adversarial.py::test_ask_refusals_for_portal_and_staff_roles
+PASSED test_phase3.py::test_interrupted_portal_tick_is_repaired_by_the_repeat[vet-vet_board-values0-audit_visiting_vet-vet_jobs-5]
+PASSED test_phase3.py::test_interrupted_portal_tick_is_repaired_by_the_repeat[farrier-farrier-values1-audit_farrier-farrier_jobs-6]
+PASSED test_phase3.py::test_interrupted_portal_tick_is_repaired_by_the_repeat[clipping-clipping-values2-audit_clipper-clipping_jobs-7]
+PASSED test_phase3.py::test_interrupted_tick_is_repaired_without_any_repeat[vet-vet_board-values0-audit_visiting_vet-vet_jobs-5]
+PASSED test_phase3.py::test_interrupted_tick_is_repaired_without_any_repeat[farrier-farrier-values1-audit_farrier-farrier_jobs-6]
+PASSED test_phase3.py::test_interrupted_tick_is_repaired_without_any_repeat[clipping-clipping-values2-audit_clipper-clipping_jobs-7]
+PASSED test_phase3.py::test_interrupted_untick_is_repaired
+PASSED test_phase3.py::test_interrupted_lorry_tick_reaches_the_horse_record_once
+PASSED test_phase3.py::test_interrupted_administration_is_completed_by_the_retry
+PASSED test_phase3.py::test_interrupted_administration_is_repaired_without_retry
+PASSED test_phase3.py::test_claim_left_by_a_lost_request_is_released
+PASSED test_phase3.py::test_concurrent_cancellation_and_administration[0]
+PASSED test_phase3.py::test_concurrent_cancellation_and_administration[1]
+PASSED test_phase3.py::test_concurrent_cancellation_and_administration[2]
+PASSED test_phase3.py::test_concurrent_cancellation_and_administration[3]
+PASSED test_phase3.py::test_peptizole_record_does_not_suppress_antepsin_and_exam_does_not_suppress_xray
+PASSED test_phase3.py::test_two_procedures_in_one_message_are_two_suggestions_and_repeats_consolidate
+PASSED test_phase3.py::test_plan_does_not_suppress_its_completion_or_cancellation
+PASSED test_phase3.py::test_later_completion_updates_and_cancellation_invalidates
+PASSED test_phase3.py::test_horse_correction_and_recording_close_the_old_suggestion
+PASSED test_phase3.py::test_unsupported_items_are_rejected_not_guessed
+PASSED test_phase3.py::test_photos_vet_board_pdf_word_and_voice_reach_the_review
+PASSED test_phase3.py::test_confidential_material_never_enters_the_outgoing_packet
+PASSED test_phase3.py::test_final_guard_refuses_to_build_a_request_containing_confidential_ids
+PASSED test_phase3.py::test_spend_cap_refuses_before_any_request
+PASSED test_phase3.py::test_settlement_uses_actual_usage_and_releases_the_reservation
+PASSED test_phase3.py::test_concurrent_reservations_never_exceed_the_cap
+PASSED test_phase3.py::test_paid_provider_cannot_send_without_approval_and_key
+PASSED test_phase3.py::test_per_message_extraction_pauses_while_the_review_is_on
+95 passed, 1 warning in 10.96s

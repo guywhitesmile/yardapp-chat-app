@@ -28,7 +28,7 @@ def test_put_unknown_provider_refused():
 
 
 def test_settings_out_of_range_and_non_admin_refused():
-    for bad in ({"frequency_hours": 0}, {"settle_minutes": -1}, {"max_messages": 0}, {"daily_cap_eur": -1}):
+    for bad in ({"frequency_hours": 0}, {"settle_minutes": -1}, {"max_messages": 0}, {"daily_cap_usd": -1}, {"daily_cap_usd": 5, "monthly_cap_usd": 1}, {"max_output_tokens": 999999}):
         assert call(ADMIN, "PUT", "/api/admin/intelligence", json={"enabled": False, "provider": "none", **bad}).status_code == 422, bad
     assert call("demo_trainer", "PUT", "/api/admin/intelligence", json={"enabled": False, "provider": "none"}).status_code == 403
     assert call("demo_trainer", "POST", "/api/admin/intelligence/run").status_code == 403

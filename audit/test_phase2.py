@@ -146,28 +146,28 @@ def test_reconciliation_is_off_by_default_and_only_suggests():
     m3 = _native("The grey needs her feet done")
     conf = _native(f"{farrier['name']} slipped near the wash box", channel="Knockeen Accidents", user="demo_trainer")
     smid = DB.structured_entries.find_one({"horse_id": clipped["id"], "type": "clipping"})["message_id"]
-    sims = [(m1, [{"category": "clipping", "horse": clipped["name"], "date": today(), "summary": "Clipped (reported)"}]),
-            (m2, [{"category": "farrier", "horse": farrier["name"], "date": today(), "summary": "Front shoe replaced (reported)"}]),
-            (m3, [{"category": "farrier", "horse": "the grey", "date": today(), "summary": "Feet need doing"}]),
-            (conf, [{"category": "other", "horse": farrier["name"], "date": today(), "summary": "MUST NEVER APPEAR"}]),
-            (smid, [{"category": "clipping", "horse": clipped["name"], "date": today(), "summary": "structured, must be ignored"}])]
+    sims = [(m1, [{"category": "clipping", "horse_id": clipped["id"], "horse_mention": clipped["name"], "subject": "full clip", "activity": "Clipped", "status": "completed", "dates": {"actual": today()}}]),
+            (m2, [{"category": "farrier", "horse_id": farrier["id"], "horse_mention": farrier["name"], "subject": "front shoe", "activity": "Front shoe replaced", "status": "reported", "dates": {"actual": today()}}]),
+            (m3, [{"category": "farrier", "horse_id": None, "horse_mention": "the grey", "subject": "trim", "activity": "Feet need doing", "status": "reported", "dates": {}}]),
+            (conf, [{"category": "other", "horse_id": farrier["id"], "horse_mention": farrier["name"], "subject": "slip", "activity": "MUST NEVER APPEAR", "status": "reported", "dates": {}}]),
+            (smid, [{"category": "clipping", "horse_id": clipped["id"], "horse_mention": clipped["name"], "subject": "clip", "activity": "structured, must be ignored", "status": "completed", "dates": {}}])]
     for mid, f in sims:
         DB.intelligence_simulated.update_one({"message_id": mid}, {"$set": {"findings": f}}, upsert=True)
     before = _counts()
     assert call(ADMIN, "PUT", "/api/admin/intelligence", json={"enabled": True, "provider": "simulated", "settle_minutes": 0, "lookback_hours": 2,
-                                                                 "daily_cap_eur": 1, "monthly_cap_eur": 5}).status_code == 200
+                                                                 "daily_cap_usd": 5, "monthly_cap_usd": 20}).status_code == 200
     run = call(ADMIN, "POST", "/api/admin/intelligence/run").json()
     assert run["status"] == "done" and run["already_recorded"] >= 1 and run["kept"] >= 2, run
     sug = call("demo_trainer", "GET", "/api/intelligence/suggestions").json()
     mine = {s["summary"]: s for s in sug if set(s["message_ids"]) & {m1, m2, m3, conf, smid}}
-    assert set(mine) == {"Front shoe replaced (reported)", "Feet need doing"}  # already recorded, confidential and structured are dropped
-    assert mine["Feet need doing"]["horse_status"] == "unresolved" and mine["Front shoe replaced (reported)"]["horse_id"] == farrier["id"]
+    assert set(mine) == {"Front shoe replaced", "Feet need doing"}  # already recorded, confidential and structured are dropped
+    assert mine["Feet need doing"]["horse_status"] == "unresolved" and mine["Front shoe replaced"]["horse_id"] == farrier["id"]
     assert _counts() == before  # no operational or financial record was created
     DB.intelligence_state.delete_one({"_id": "checkpoint"})  # replaying the same window must not duplicate
     again = call(ADMIN, "POST", "/api/admin/intelligence/run").json()
-    assert again["kept"] == 0 and again["duplicate"] >= 2
+    assert again["kept"] == 0 and again["consolidated"] >= 2, again
     assert call("demo_staff_a", "GET", "/api/intelligence/suggestions").status_code == 403
-    fp = mine["Front shoe replaced (reported)"]["fp"]
+    fp = mine["Front shoe replaced"]["fp"]
     assert call("demo_trainer", "POST", f"/api/intelligence/suggestions/{fp}/review", json={"action": "not_material"}).status_code == 200
     call(ADMIN, "PUT", "/api/admin/intelligence", json={"enabled": False, "provider": "none"})
 

@@ -219,11 +219,21 @@ async def outbox(event_type: str, payload: dict):
 
 async def record_event(actor_id: str, etype: str, horse_ids: list, occurred_at: str, summary: str,
                        ref: dict | None = None, source: dict | None = None, data: dict | None = None,
-                       status: str = "confirmed") -> dict:
+                       status: str = "confirmed", idem_key: str | None = None) -> dict:
     ev = base_doc(actor_id, type=etype, horse_ids=horse_ids or [], occurred_at=occurred_at or now_iso(),
                   recorded_at=now_iso(), summary=summary, ref=ref or {}, source=source or {},
                   data=data or {}, status=status, local_date=local_date(occurred_at or now_iso()))
-    await db.events.insert_one(ev)
+    if idem_key:  # a follow-on write repeated after an interruption records its event once only
+        from pymongo.errors import DuplicateKeyError
+        ev["idem_key"] = idem_key
+        try:
+            r = await db.events.update_one({"idem_key": idem_key}, {"$setOnInsert": ev}, upsert=True)
+        except DuplicateKeyError:
+            r = None
+        if not (r and r.upserted_id):
+            return clean(await db.events.find_one({"idem_key": idem_key}, {"_id": 0}) or ev)
+    else:
+        await db.events.insert_one(ev)
     await outbox("event.recorded", {"event_id": ev["id"], "type": etype})
     return clean(ev)
 

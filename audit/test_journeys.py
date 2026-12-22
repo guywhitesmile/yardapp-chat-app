@@ -25,8 +25,13 @@ def D(n=0):
     return (date.fromisoformat(today()) + timedelta(days=n)).isoformat()
 
 
+_N = iter(range(10**9))
+
+
 def H(user):
-    return {"X-Audit-User": user}
+    # the suite sends thousands of requests from one address; each block of 500 uses its own address so the per-address limit
+    # (600 a minute) is not what is being tested here
+    return {"X-Audit-User": user, "X-Forwarded-For": f"10.77.{next(_N) // 500 % 250}.1"}
 
 
 def call(user, method, path, **kw):
