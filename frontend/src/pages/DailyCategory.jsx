@@ -166,7 +166,7 @@ export default function DailyCategory() {
   const [date, setDate] = useDay();
   const [open, setOpen] = useState(null);
   const meds = group === "treatments";
-  const { data: d, error, loading } = useFetch(meds ? null : `/dailies2?date=${date}`, [date]);
+  const { data: d, error, loading } = useFetch(meds ? null : `/dailies2?date=${date}`, [date], { every: 10000 });
   const label = (GROUPS.find(([k]) => k === group) || [])[1] || "Other";
   const all = d?.groups?.[group] || [];
   const svc = group === "services";

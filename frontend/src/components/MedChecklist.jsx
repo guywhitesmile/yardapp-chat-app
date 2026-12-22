@@ -165,7 +165,7 @@ export function MedChecklist({ date, only }) {
   const [sent, setSent] = useState({});  // just reached the server: keep showing it until the refreshed list arrives, so nothing blinks
   useEffect(() => { setSent({}); }, [m]);
   useEffect(() => {
-    const t = setInterval(reload, 15000);  // everyone looking at the same day sees each other's ticks
+    const t = setInterval(() => { if (document.visibilityState === "visible") reload(); }, 10000);  // everyone looking at the same day sees each other's ticks
     const onMed = (e) => {
       if (e.detail?.clash) toast.error(e.detail.clash);
       else if (e.detail?.item) { setSent((s) => ({ ...s, [medKey(e.detail.item.payload)]: e.detail.item })); warmDay(shift(date, 1), true); warmDay(shift(date, -1), true); }  // the days either side know the new tubes default

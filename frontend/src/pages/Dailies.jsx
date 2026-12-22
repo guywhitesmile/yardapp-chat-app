@@ -100,7 +100,7 @@ export default function Dailies() {
   const me = useMe();
   const today = todayDublin();
   const [date, setDate] = useDay();
-  const { data: d, error, loading } = useFetch(`/dailies2?date=${date}`, [date]);
+  const { data: d, error, loading } = useFetch(`/dailies2?date=${date}`, [date], { every: 10000 });
   const [, bump] = useReducer((x) => x + 1, 0);
   useEffect(() => { window.addEventListener("ya:outbox", bump); return () => window.removeEventListener("ya:outbox", bump); }, []);
   useEffect(() => { if (d) { warmDay(shift(date, -1)); warmDay(shift(date, 1)); } }, [d?.date]); // eslint-disable-line react-hooks/exhaustive-deps

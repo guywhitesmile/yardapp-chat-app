@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useClerk } from "@clerk/react";
 import { Pill, Scissors, Trophy, Truck, ShieldAlert, Settings, Upload, Bell, LogOut, ChevronRight, History, CalendarDays, Stethoscope, Bus, Smartphone, Hammer, HeartPulse, Activity } from "lucide-react";
 import { toast } from "sonner";
-import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
+import { api, errMsg, useFetch, fmtDT, switchViewAs } from "@/lib/api";
 import { signOutDevice } from "@/lib/reliability";
 import { Badge } from "@/components/Shell";
 import { useMe, can } from "@/App";
@@ -112,7 +112,7 @@ export default function You() {
         {me.view_as_roles?.length > 0 && <label className="mt-3 flex items-center gap-2 rounded-[12px] bg-white/10 px-3 h-11" data-testid="view-as">
           <span className="text-[13.5px] font-semibold text-white/80 whitespace-nowrap">View app as</span>
           <select className="flex-1 min-w-0 bg-transparent text-[14.5px] font-semibold text-white [&>option]:text-[#18261e]" value={me.role} data-testid="view-as-select"
-            onChange={(e) => api.post("/preview-role", { role: e.target.value }).then(() => window.location.reload())}>
+            onChange={(e) => switchViewAs(e.target.value)}>
             {me.view_as_roles.map((r) => <option key={r.role} value={r.role}>{r.label}{r.role === "trainer" ? " (Henry)" : ""}</option>)}
           </select></label>}
       </div>

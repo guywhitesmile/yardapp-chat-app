@@ -4,7 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
-import { api, errMsg, setTokenGetter, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache, freshChannels, warmDay, clearAppData } from "@/lib/api";
+import { api, errMsg, setTokenGetter, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache, freshChannels, warmDay, clearAppData, forgetScreens } from "@/lib/api";
 import { InAppBanner } from "@/components/InAppBanner";
 import { unlockSound } from "@/lib/sounds";
 import { useReliableSending, signOutDevice } from "@/lib/reliability";
@@ -119,10 +119,17 @@ function Signed() {
     const loadMe = () => api.get("/me").then((r) => {
       let prev = null;
       try { prev = JSON.parse(localStorage.getItem("ya_me") || "null")?.user_id; } catch { /* none */ }
-      if (!prev) Object.keys(localStorage).filter((k) => /^ya_(snap|cache|last)/.test(k)).forEach((k) => localStorage.removeItem(k));  // leftovers from before signing in are never shown
+      if (!prev) Object.keys(localStorage).filter((k) => /^ya_(snap|cache|last|draft)/.test(k)).forEach((k) => localStorage.removeItem(k));  // leftovers from before signing in are never shown
       if (prev && prev !== r.data.user_id) {
         // a different person on this phone: nothing saved for the previous one may ever be shown
-        Object.keys(localStorage).filter((k) => /^ya_(snap|cache|last|me)/.test(k)).forEach((k) => localStorage.removeItem(k));
+        Object.keys(localStorage).filter((k) => /^ya_(snap|cache|last|me|draft)/.test(k)).forEach((k) => localStorage.removeItem(k));
+        localStorage.setItem("ya_me", JSON.stringify(r.data));
+        window.location.replace("/");
+        return;
+      }
+      if (me && (me.role !== r.data.role || (me.portal || null) !== (r.data.portal || null))) {
+        // same person, new role: screens and lists saved under the old role are dropped and the app reopens as the new one
+        forgetScreens();
         localStorage.setItem("ya_me", JSON.stringify(r.data));
         window.location.replace("/");
         return;

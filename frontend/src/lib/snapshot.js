@@ -51,6 +51,21 @@ export function startSnapshots() {
   return () => { mo.disconnect(); clearTimeout(timer); document.removeEventListener("visibilitychange", onHide); window.removeEventListener("pagehide", save); window.removeEventListener("scroll", soon, true); };
 }
 
+// text typed into the saved copy before the live screen was ready is moved onto the same activity, never lost or put elsewhere
+function keepTyped(snap) {
+  snap.querySelectorAll("[data-ya-draft]").forEach((s) => {
+    const [key, field] = (s.getAttribute("data-ya-draft") || "").split("|");
+    if (!s.value || !field || !owner || !key.startsWith(`ya_draft:${owner}:`)) return;
+    try {
+      const d = JSON.parse(localStorage.getItem(key) || "null") || {};
+      if (d[field]) return;  // the live screen already has its own text for it
+      localStorage.setItem(key, JSON.stringify({ ...d, [field]: s.value }));
+      window.dispatchEvent(new CustomEvent("ya:draft", { detail: key }));
+      if (document.activeElement === s) setTimeout(() => document.querySelector(`#root [data-ya-draft="${CSS.escape(`${key}|${field}`)}"]`)?.focus(), 0);
+    } catch { /* storage full */ }
+  });
+}
+
 // the live screen is ready: put it where the saved copy was scrolled, then lift the copy away in the same frame
 let revealed = false;
 export function reveal() {
@@ -66,6 +81,7 @@ export function reveal() {
     });
     const y = +(snap.getAttribute("data-y") || 0);
     if (y) window.scrollTo(0, y);
+    keepTyped(snap);
   }
   requestAnimationFrame(() => { snap.remove(); done(); });
 }

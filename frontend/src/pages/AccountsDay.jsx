@@ -78,7 +78,7 @@ function Distances({ courses, reload }) {
 
 export default function AccountsDay() {
   const [date, setDate] = useDay();
-  const { data: d, error, loading, reload } = useFetch(`/accounts/day?date=${date}`, [date]);
+  const { data: d, error, loading, reload } = useFetch(`/accounts/day?date=${date}`, [date], { every: 15000 });
   const sec = (k) => d.sections.find((s) => s.key === k);
   return (
     <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid="accounts-day">

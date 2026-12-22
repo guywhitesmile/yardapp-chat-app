@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useClerk } from "@clerk/react";
 import { Check, LogOut, Truck, Stethoscope, Users, Hammer, Scissors, HeartPulse, Activity, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { api, useFetch, errMsg, fmtTime } from "@/lib/api";
+import { api, useFetch, errMsg, fmtTime, switchViewAs } from "@/lib/api";
 import { signOutDevice } from "@/lib/reliability";
 import { Spinner, ErrorNote } from "@/components/Shell";
 import { DailiesHeader, useDay } from "@/pages/Dailies";
@@ -22,7 +22,7 @@ function PortalFoot({ me }) {
   return (
     <div className="px-4 py-8 space-y-3 text-center">
       {me?.view_as_roles?.length > 0 && <select defaultValue={me.role} className="h-10 rounded-xl border border-[#cfd8cc] px-3 bg-white text-[14px]" data-testid="portal-view-as"
-        onChange={(e) => api.post("/preview-role", { role: e.target.value }).then(() => window.location.reload())}>
+        onChange={(e) => switchViewAs(e.target.value)}>
         {me.view_as_roles.map((r) => <option key={r.role} value={r.role}>View as: {r.label}</option>)}
       </select>}
       <button onClick={() => signOutDevice(signOut, "Sign out of YardApp on this device?")} className="mx-auto flex items-center gap-2 text-[14px] font-semibold text-[#B42318]" data-testid="portal-signout"><LogOut className="h-4 w-4" />Sign out</button>
@@ -37,16 +37,40 @@ const JOB = { vet: { title: "Vet Dailies", empty: "No veterinary work on this da
 
 const seenTxt = (s) => (s ? `Last seen ${new Date(s.date).toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric" })}${s.source === "imported" ? " (history)" : ""}` : "No recorded history");
 
+// typed results / notes kept on the phone for this person, role, day and activity until they are saved to the server
+const draftKey = (me, kind, date, rowId) => `ya_draft:${me?.user_id}:${me?.role}:${kind}:${date}:${rowId}`;
+const readDraft = (k) => { try { return JSON.parse(localStorage.getItem(k) || "null") || {}; } catch { return {}; } };
+function useDraft(k) {
+  const [d, setD] = useState(() => readDraft(k));
+  const cur = useRef(k);
+  if (cur.current !== k) { cur.current = k; setD(readDraft(k)); }
+  const set = (p) => setD((x) => {
+    const n = { ...x, ...p };
+    try { if (n.result || n.notes) localStorage.setItem(k, JSON.stringify(n)); else localStorage.removeItem(k); } catch { /* storage full: kept on screen only */ }
+    return n;
+  });
+  const clear = () => { localStorage.removeItem(k); setD({}); };
+  useEffect(() => {
+    // typed on the saved screen before the live one was ready: picked up here
+    const on = (e) => { if (e.detail === k) setD(readDraft(k)); };
+    window.addEventListener("ya:draft", on);
+    return () => window.removeEventListener("ya:draft", on);
+  }, [k]);
+  return [d, set, clear];
+}
+
 // one horse + one piece of work: instructions, results / notes, results pending, completion
 function JobRow({ kind, r, date, future, me, setRow }) {
   const J = JOB[kind];
-  const [result, setResult] = useState("");
-  const [notes, setNotes] = useState("");
+  const dk = draftKey(me, kind, date, r.row_id);
+  const [draft, setDraft, clearDraft] = useDraft(dk);
+  const result = draft.result || "", notes = draft.notes || "";
+  const setResult = (v) => setDraft({ result: v }), setNotes = (v) => setDraft({ notes: v });
   const [busy, setBusy] = useState(false);
   const send = async (body, optimistic) => {
     setBusy(true);
     setRow({ ...r, ...optimistic });
-    try { await api.post(`/portal/${kind}/done`, { date, row_id: r.row_id, ...body }); } catch (e) { toast.error(errMsg(e)); setRow(r); }
+    try { await api.post(`/portal/${kind}/done`, { date, row_id: r.row_id, ...body }); if (body.done) clearDraft(); } catch (e) { toast.error(errMsg(e)); setRow(r); }
     setBusy(false);
   };
   const needs = r.result_required && !result.trim();
@@ -72,8 +96,8 @@ function JobRow({ kind, r, date, future, me, setRow }) {
       {!r.done && !future && (
         <div className="mt-2 space-y-2 pl-14">
           {J.results && <textarea value={result} onChange={(e) => setResult(e.target.value)} rows={2} placeholder={r.result_required ? "Result / findings (required)" : "Findings (optional)"}
-            className="w-full rounded-[10px] border border-[#cfd8cc] px-2.5 py-2 text-[15px] focus:outline-none focus:border-[#1f3a2e]" data-testid={`${tid}-result-input`} />}
-          <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px] focus:outline-none focus:border-[#1f3a2e]" data-testid={`${tid}-notes-input`} />
+            className="w-full rounded-[10px] border border-[#cfd8cc] px-2.5 py-2 text-[15px] focus:outline-none focus:border-[#1f3a2e]" data-ya-draft={`${dk}|result`} data-testid={`${tid}-result-input`} />}
+          <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px] focus:outline-none focus:border-[#1f3a2e]" data-ya-draft={`${dk}|notes`} data-testid={`${tid}-notes-input`} />
           {J.results && !r.pending && <button type="button" onClick={pending} disabled={busy} className="text-[13.5px] font-semibold text-[#B54708]" data-testid={`${tid}-pending-btn`}>Performed — results pending</button>}
           {needs && <p className="text-[12.5px] text-[#8a948c]">A result is needed before this can be ticked done</p>}
         </div>)}
@@ -83,7 +107,7 @@ function JobRow({ kind, r, date, future, me, setRow }) {
 
 // the visiting vet's read-only view of the same treatment lists as the main Dailies
 function VetTreatments({ date }) {
-  const { data, error, loading } = useFetch(`/portal/vet/treatments?date=${date}`, [date]);
+  const { data, error, loading } = useFetch(`/portal/vet/treatments?date=${date}`, [date], { every: 15000 });
   const secs = data?.meds?.sections || [];
   if (loading && !data) return <Spinner />;
   return (
@@ -106,7 +130,7 @@ function VetTreatments({ date }) {
 function JobsPortal({ kind, me, back }) {
   const [date, setDate] = useDay();
   const [tab, setTab] = useState("work");
-  const { data, error, loading, setData } = useFetch(`/portal/${kind}?date=${date}`, [date]);
+  const { data, error, loading, setData } = useFetch(`/portal/${kind}?date=${date}`, [date], { every: 10000 });
   const future = data && date > data.today;
   const setRow = (n) => setData((d) => ({ ...d, rows: d.rows.map((x) => (x.row_id === n.row_id ? n : x)) }));
   const rows = data?.rows || [];
@@ -253,7 +277,7 @@ function NewTrip({ date, setDay }) {
 
 export function TransportPortal({ me, back }) {
   const [date, setDate] = useDay();
-  const { data, error, loading, setData } = useFetch(`/portal/transport?date=${date}`, [date]);
+  const { data, error, loading, setData } = useFetch(`/portal/transport?date=${date}`, [date], { every: 10000 });
   const setTrip = (t) => setData((d) => ({ ...d, trips: d.trips.map((x) => (x.id === t.id ? t : x)) }));
   const setDay = (d) => setData(d);
   const trips = data?.trips || [];

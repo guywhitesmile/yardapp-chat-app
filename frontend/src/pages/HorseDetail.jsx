@@ -109,8 +109,8 @@ export default function HorseDetail() {
   const loc = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(null);
-  const { data: h, error, loading, reload } = useFetch(`/horses/${id}`, [id]);
-  const { data: rawOps } = useFetch(`/operations?horse_id=${id}`, [id]);
+  const { data: h, error, loading, reload } = useFetch(`/horses/${id}`, [id], { every: 15000 });
+  const { data: rawOps } = useFetch(`/operations?horse_id=${id}`, [id], { every: 15000 });
   if (loading && !h) return <Spinner />;
   if (!h) return <ErrorNote error={error} />;
   const ops = live(rawOps).filter((o) => !o.merged_into).sort((a, b) => opKey(b).localeCompare(opKey(a)));

@@ -1,5 +1,6 @@
 import axios from "axios";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 export const BACKEND = process.env.REACT_APP_BACKEND_URL;
 let tokenGetter = async () => null, lastToken = null;
@@ -42,6 +43,9 @@ api.interceptors.response.use(undefined, async (e) => {
   throw e;
 });
 
+// saved screens, lists and identity: dropped whenever the person or their role changes, so nothing from before can show
+export const forgetScreens = () => Object.keys(localStorage).filter((k) => /^ya_(snap|cache|last|me)/.test(k)).forEach((k) => localStorage.removeItem(k));
+export const switchViewAs = (role) => api.post("/preview-role", { role }).then(() => { forgetScreens(); window.location.replace("/"); }).catch((e) => toast.error(errMsg(e)));
 export const clearAppData = () => { Object.keys(localStorage).filter((k) => k.startsWith("ya_")).forEach((k) => localStorage.removeItem(k)); window.caches?.delete("ya-media").catch(() => {}); };
 
 export const errMsg = (e) => e?.response?.data?.detail || (e?.message === "Network Error" ? "You're offline — not saved to server yet" : e?.message) || "Something went wrong";
@@ -52,7 +56,7 @@ export const writeCache = (path, data) => { try { localStorage.setItem(cacheKey(
 export const unreadTotal = () => (readCache("/channels")?.data || []).filter((c) => !c.archived).reduce((a, c) => a + (c.unread || 0), 0);
 
 // Shows the last copy saved on this phone instantly (like WhatsApp), then refreshes quietly from the server.
-export function useFetch(path, deps = []) {
+export function useFetch(path, deps = [], { every } = {}) {
   const [data, setData] = useState(() => (path ? readCache(path)?.data ?? null : null));
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -92,6 +96,13 @@ export function useFetch(path, deps = []) {
     document.addEventListener("visibilitychange", onShow);
     return () => document.removeEventListener("visibilitychange", onShow);
   }, [load]);
+  useEffect(() => {
+    // shared screens (Dailies, portals, Accounts, horse history) keep up with other people's changes, and catch up the moment signal returns
+    if (!every || !path) return undefined;
+    const t = setInterval(() => { if (document.visibilityState === "visible" && navigator.onLine !== false) load(); }, every);
+    window.addEventListener("online", load);
+    return () => { clearInterval(t); window.removeEventListener("online", load); };
+  }, [load, every, path]);
   return { data, error, loading, reload: load, setData, syncedAt };
 }
 
