@@ -643,3 +643,11 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Tests: audit 95 passed / 0 skipped (audit/test_phase3.py has 29 new tests); Ask test passed on its own; older isolated suites 55 passed
 - Docs: audit/DEVELOPMENT_REPORT_2026-12-22.md, docs/INTELLIGENCE_INTEGRATION.md
 
+
+## 2026-12-22 Gap analysis of the full operational model (no code changed) — audit/GAP_ANALYSIS_2026-12-22.md
+- Existing and working: the Chats → portal → Dailies → horse → Accounts flow for Vet, Farrier, Clipping, Racing and medication, and the Accounts rules
+- Missing (P0): vet results on the tick with backend-enforced mandatory results; a read-only Treatments tab for the visiting vet
+- Missing (P1): Chiropractor and Physio portals using the shared JOBS pattern; chiropractor last-seen date and historical import; custom non-racing trips in the lorry portal
+- Missing (P2): Farrier/Clipping notes; instruction notes in portal rows; intelligence categories for chiro/physio
+- Decisions needed: mandatory vet results list; who uses the chiro/physio portals; physio last-seen/import; driver mileage vs racecourse distance; future of /travel; the chiropractor history file
+
