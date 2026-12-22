@@ -152,7 +152,7 @@ function OpRows({ rows, d, date, onOpen }) {
       <Sec>{name}</Sec>
       {list.map((r) => (
         <Item key={r.row_id || r.op_id} testid={`op-row-${r.row_id || r.op_id}`} onClick={() => onOpen(r.op_id)} title={r.horses.filter(Boolean).join(", ") + (r.partial ? " (+ others)" : "") || "—"}
-          line={r.title + (r.portal_done?.result ? ` — result: ${r.portal_done.result}` : "") + (r.portal_done?.notes ? ` — notes: ${r.portal_done.notes}` : "")} muted={["planned", "rescheduled", "instructed"].includes(st(r))} strike={st(r) === "cancelled"}
+          line={r.title + (r.portal_done?.result ? ` — result: ${r.portal_done.result}` : "") + (r.portal_done?.notes || r.portal_pending?.notes ? ` — notes: ${r.portal_done?.notes || r.portal_pending.notes}` : "")} muted={["planned", "rescheduled", "instructed"].includes(st(r))} strike={st(r) === "cancelled"}
           warn={r.course_note || (r.abnormal ? "Above the yard's temperature threshold" : r.needs_review ? "Messages disagree — check" : st(r) === "unconfirmed" ? STATE_LABEL.unconfirmed : null)}
           meta={`${when(r, date)}${d.past && r.state !== r.state_on_day ? ` · later: ${STATE_LABEL[r.state] || r.state}` : ""}`}
           tag={r.portal_done ? `done by ${r.portal_done.word}${r.portal_done.by ? ` · ${r.portal_done.by}` : ""}` : r.portal_pending ? "results pending" : r.verification === "verified" ? "verified" : ["reported_completed"].includes(st(r)) ? "reported, not verified" : null} />
