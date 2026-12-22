@@ -38,7 +38,7 @@ Evidence:
 | Email (managed) | Sending works. One controlled alert-delivery test email was accepted by the provider for `RELIABILITY_ALERT_EMAIL` (the guy… administrator address), id `01a29ed5…`. **Please confirm it arrived.** | §12 |
 | Push notifications | Code and keys are present. Preview has 0 device subscriptions, so delivery was not verifiable. Production `NOTIFICATIONS_OFF` has a live value whose meaning I can't see (C1). | secrets list |
 | Intelligence | Implemented and **disabled**: provider `none`, no Anthropic key configured, caps $0, `paid_ai_approved=false`. | `admin/intelligence` |
-| Scheduled jobs (`.emergent/crons.yml`) | Defined: backup 03:15, When I Work 05:30, HRI sync 05:15, declarations 11:00, results 21:30. **None have run in preview since 4 Dec**, and there is no record of HRI declaration or result jobs ever running. Whether they run in production is unknown (C1). | `cron_runs`, `hri_cron_runs` |
+| Scheduled jobs (`.emergent/crons.yml`) | **Production: firing.**<br>• HRI declarations last ran 22 Dec 11:04 UTC and HRI results 21 Dec 21:34 UTC, both on schedule.<br>• **Nightly backup ran but FAILED on 20, 21 and 22 Dec.**<br>• HRI morning sync has only a manual run on 12 Dec (off until enabled).<br>• When I Work's last run is not recorded.<br>Preview does not run scheduled jobs. | deployment agent (read-only); `cron_runs` |
 | Clerk sign-in | Managed. Development key (`pk_test_`) in preview. Whether production uses a live key is unknown (C1). | secrets list |
 
 Secrets: none of the private values appear in tracked files, git history, test reports, audit files or screenshots. All were scanned by value. `backend/.env` is git-ignored, and every private key is registered in the platform's secret store. **No credential needs replacing.**
@@ -134,7 +134,12 @@ Measured in a phone-size browser with the conditions above. **This is not a real
 ## 4. Defects and gaps by category
 
 **Critical (operations or security)**
-- C1. **Production configuration not verified.** The preview's Clerk publishable key is a development key, stored as a shared value. `PREVIEW_AUTO_LOGIN_EMAIL` also has a live value. The code only auto-signs-in when the key is `pk_test_`. **If production also runs on a `pk_test_` key with that email set, anyone opening the live address would be signed in as the owner.** I asked the platform's deployment agent (read-only) for the production key prefix, whether that email is set, the `NOTIFICATIONS_OFF` value and the cron history. That answer is still outstanding.
+- C0. **Production nightly backup has failed three nights running (20–22 Dec)** (`/api/cron/backup`, `backend/security.py`). The yard currently has no fresh verified backup.
+- C1. **Production sign-in: resolved, no exposure.** The deployment agent ran a read-only check (production run f3a5a1df).
+  - Production uses a **live** Clerk key (`pk_live_`), so owner auto sign-in is inactive even though `PREVIEW_AUTO_LOGIN_EMAIL` is set there.
+  - Optional hardening: clear `PREVIEW_AUTO_LOGIN_EMAIL` in production.
+  - Push notifications are enabled in production (`NOTIFICATIONS_OFF` is not an "off" value).
+  - The deployed commit is not visible.
 - C2. The offline queue can post one person's message under the next person's account on a shared phone (5.3).
 
 **Important before general staff rollout**
