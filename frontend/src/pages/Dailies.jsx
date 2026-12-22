@@ -15,8 +15,6 @@ export const GROUPS = [
 const ALWAYS = ["treatments", "veterinary", "monitoring", "exercise_feeding", "services", "racing_movements"];
 export const shift = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
 export const dayLabel = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-IE", { weekday: "long", day: "numeric", month: "long" });
-const e2 = (v) => `€${Number(v || 0).toFixed(2)}`;
-const bucketValue = (b) => !b.count ? "€0.00" : b.unknown_count >= b.count ? "amount unknown" : `${e2(b.known_value)}${b.unknown_count ? ` + ${b.unknown_count} unknown` : ""}`;
 
 // the racing-green bar used on every Dailies screen, the same as the Chats screen
 export function DailiesHeader({ title, date, setDate, back, backLabel = "Dailies", right }) {
@@ -58,26 +56,6 @@ export const useDay = () => {
   return [date, (d) => setSp(d === today ? {} : { date: d }, { replace: true })];
 };
 
-function AccountsCard({ a, date }) {
-  const n = a.combined.count;
-  const parts = [
-    `Today ${a.today.count} · ${bucketValue(a.today)}`, `Earlier ${a.previous.count} · ${bucketValue(a.previous)}`,
-    ...(a.later?.count ? [`Later dates ${a.later.count} · ${bucketValue(a.later)}`] : []),
-    ...(a.held.count ? [`Held ${a.held.count} · ${bucketValue(a.held)}`] : []),
-  ];
-  const allUnknown = n > 0 && a.combined.unknown_count === n;
-  return (
-    <Link to={`/dailies/accounts?date=${date}`} className="block rounded-[16px] bg-white border border-[#e7e8e1] px-4 pt-3.5 pb-3 mx-4 mt-3 active:bg-[#eef1ea] transition-colors" data-testid="dailies-accounts-card">
-      <div className="flex items-center justify-between"><b className="text-[13px] text-[#1f3a2e] font-bold tracking-wide">ACCOUNTS{a.basis === "current" ? " · CURRENT" : ""}</b><ChevronRight className="h-[18px] w-[18px] text-[#8a948c]" /></div>
-      {n === 0 ? <div className="text-[19px] font-bold mt-1 text-[#18261e]" data-testid="dailies-accounts-known">No outstanding charges</div>
-        : allUnknown ? <div className="text-[22px] font-extrabold tracking-[-0.02em] mt-1 text-[#B45309]" data-testid="dailies-accounts-known">{n} to review<small className="text-[14px] text-[#56625a] font-medium ml-1.5">amounts not known yet (all dates)</small></div>
-        : <div className="text-[26px] font-extrabold tracking-[-0.02em] mt-1 text-[#18261e]" data-testid="dailies-accounts-known">{e2(a.combined.known_value)}<small className="text-[14px] text-[#56625a] font-medium ml-1.5">known, outstanding (all dates)</small></div>}
-      {n > 0 && <p className="text-[13px] text-[#56625a] mt-0.5" data-testid="dailies-accounts-breakdown">{parts.join("  ·  ")}</p>}
-      {a.combined.unknown_count > 0 && !allUnknown && <p className="text-[13px] text-[#B45309] font-semibold mt-0.5" data-testid="dailies-accounts-unknown">+ {a.combined.unknown_count} without an amount yet — not in the total</p>}
-      {a.basis === "current" && <p className="text-[12px] text-[#8a948c] mt-0.5" data-testid="dailies-accounts-basis">{a.label}</p>}
-    </Link>
-  );
-}
 
 function Attention() {
   const { data } = useFetch("/attention");
@@ -136,7 +114,7 @@ export default function Dailies() {
       <DailiesHeader title="Dailies" date={date} setDate={setDate} right={<Menu date={date} />} />
       <ErrorNote error={error} />
       {loading && !d ? <Spinner /> : d && <>
-        {d.accounts && can(me, "accounts.view") && <AccountsCard a={d.accounts} date={date} />}
+        {/* the older Accounts & billing summary card is retired (history stays under You → Accounts & billing); Accounts is You → Accounts */}
         {date === today && <Attention />}
         <div className="mt-2">
           {groups.map(([k, label, Icon]) => (

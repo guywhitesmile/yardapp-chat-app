@@ -275,17 +275,10 @@ async def stand_in(who: str) -> dict:
 async def interpret(u: dict, msg: dict, media: dict):
     """Interpretation + document routing, then a check that nothing materially failed (a failed AI step must not pass silently)."""
     from ai import process_message
-    from invoices import route_chat_documents, process_invoice
     await process_message(u, msg)
     p = await db.proposals.find_one({"message_id": msg["id"]}, {"_id": 0, "status": 1, "error": 1})
     if p and p.get("status") in ("failed", "processing"):
         raise ReplayFailure(f"interpretation failed: {p.get('error') or p['status']}")
-    if media.get("documents", True):
-        await route_chat_documents(msg)
-        for inv in await find_all("invoices", {"provenance.message_id": msg["id"], "status": "extraction_failed"}, proj={"_id": 0, "id": 1}):
-            await process_invoice(inv["id"])  # retry of an earlier failed extraction (the file itself is deduplicated by hash)
-            if (await db.invoices.find_one({"id": inv["id"]}, {"_id": 0, "status": 1}) or {}).get("status") == "extraction_failed":
-                raise ReplayFailure("invoice/document extraction failed")
 
 
 async def replay_item(item: dict, run: dict):

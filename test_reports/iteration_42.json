@@ -1,0 +1,35 @@
+{
+  "summary": "Phase 2 audit: isolated audit suite 58/58 PASS (fresh DB, 5.6s). Reviewed test_phase2.py — assertions are genuine (status codes + data: accounts rows, qty/amount, journeys, owners by date, suggestion sets, record counts unchanged, dedup on replay). Added 8 adversarial checks (audit/test_t1_phase2_adversarial.py): 7 pass, 1 real minor bug (transport tick accepts racecourse not matching trip_id and writes it into the trip state). Read-only UI smoke on preview (admin auto-login, desktop + 390px): You tab shows only 'Accounts' under ACCOUNTS; /accounts/day shows exactly 4 sections (Treatments & Medication, Veterinary, Clipping, Racing / Transport) with the tubes/racing/farrier footnote; /accounts, /dailies/accounts, /invoices redirect to / (no legacy pages); Dailies and /dailies/attention load with no page errors and no 4xx/5xx API calls; no horizontal overflow at 390px. Nothing was posted/ticked on preview.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/portal/transport/tick", "issue": "When trip_id is given, body.racecourse is not checked against the trip. Tick {trip_id:'<day>|Wexford', racecourse:'Galway'} returns 200 and sets transport_trips.racecourse='Galway' (also used in the racing-weight measurement note/source). UI always sends matching values so API-only. Fix: 404/422 if body.racecourse != t['racecourse'], or write t['racecourse'] instead of body.racecourse."},
+      {"endpoint": "POST /api/portal/transport/journey", "issue": "Edge: state on the old lorry's transport_trips doc (e.g. went=False tick) is left behind after a move; harmless today but can resurface if the horse is moved back. Consider clearing horses.<id> from the source trip doc on move (only when not went/weight)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Attention page", "issues": ["When there are no attention items but there are reconciliation suggestions, 'Nothing needs you right now.' is shown directly above the 'From conversations — not yet recorded' list — contradictory copy. Show the empty text only when suggestions are also empty."]}
+    ]
+  },
+  "test_report_links": ["/app/audit/test_phase2.py", "/app/audit/test_t1_phase2_adversarial.py", "/tmp/audit_run.log", "/tmp/audit_run2.log"],
+  "action_items": [
+    "Validate racecourse against trip_id in /api/portal/transport/tick (minor)",
+    "Attention page: hide 'Nothing needs you right now.' when suggestions exist (minor copy)",
+    "Stale comment in frontend/src/pages/Dailies.jsx line ~117 still says history stays under 'You → Accounts & billing' (removed) — update comment"
+  ],
+  "critical_code_review_comments": [
+    "intelligence._visible uses {channel_ids: {$not: {$elemMatch: {$nin: mine}}}}: a suggestion with an empty channel_ids array would be visible to every meds.manage reviewer. reconcile() always derives channel_ids from source messages so currently non-empty; consider also requiring channel_ids non-empty ($ne: []) as defence in depth.",
+    "Visibility is by membership only; admins are not special-cased, which is consistent with the requirement.",
+    "meds ConfirmIn.tubes defaults to 1 and only accepts 1|2, so via the API a confirmed Peptizole/Antepsin always has tubes; amount=null/'Tubes not recorded' only for legacy rows without tubes (verified by inserting one directly).",
+    "Ask endpoint rate limit (429) is hit when running the full audit suite plus extra Ask calls back to back — expected, test skips on 429."
+  ],
+  "updated_files": ["/app/audit/test_t1_phase2_adversarial.py"],
+  "success_rate": {"backend": "65/66 (58/58 audit suite; 7/8 adversarial, 1 minor bug)", "frontend": "100% of read-only smoke checks"},
+  "seed_data_creation": "None on preview. Adversarial tests write only to isolated yardapp_audit DB (AUDIT_ prefixed suggestions/administrations cleaned in finally; rest torn down by audit_env.py setup/teardown). Audit server stopped.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app && export MONGO_URL=...; python audit/audit_env.py stop; setup; start; sleep 5; python audit/audit_env.py test [/app/audit/test_t1_phase2_adversarial.py]. test_t1_phase2_adversarial.py is not in audit_env.py's default file list (pass as extra arg); it is not idempotent on a reused DB (meds confirm 409 on rerun) — run after setup. test_tick_with_trip_id_and_mismatched_racecourse fails until the minor tick bug is fixed. Ask tests may hit 429 when run after the full suite."
+}

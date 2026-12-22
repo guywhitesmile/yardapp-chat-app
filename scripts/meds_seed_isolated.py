@@ -14,7 +14,7 @@ subprocess.run(["python", "/app/scripts/reliability_env.py", "setup"], check=Tru
 subprocess.run(["python", "/app/scripts/reliability_env.py", "start"], check=True)
 load_dotenv("/app/backend/.env")
 db = pymongo.MongoClient(os.environ["MONGO_URL"])["test_database_reliability"]
-db.users.update_one({"email": "guydebrom@gmail.com"}, {"$set": {"preview_role": "trainer"}})
+db.users.update_one({"email": "owner@redacted.invalid"}, {"$set": {"preview_role": "trainer"}})
 T = datetime.now(ZoneInfo("Europe/Dublin")).date()
 D = lambda n: (T + timedelta(days=n)).isoformat()
 work = db.channels.find_one({"name": "Work"})["id"]

@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from core import db, uid, now_iso, now_dt, log, require_perm, find_all, CURRENT_ENV
+from core import db, uid, now_iso, now_dt, log, require_perm, find_all, CURRENT_ENV, get_config, set_config
+from pydantic import BaseModel
 
 router = APIRouter(prefix="/api")
 LEASE_S = 240
@@ -45,6 +46,9 @@ async def horse_keys(text: str) -> list:
 async def enqueue(msg: dict, actor, force: bool = False, reason: str = "new_message", identity: str = "posting_snapshot") -> dict | None:
     """`actor` is the posting member snapshot (authority at posting time) or a bare user id (identity then recorded as a fallback)."""
     from ai import PROMPT_VERSION
+    ch = await db.channels.find_one({"id": msg.get("channel_id")}, {"_id": 0, "confidential": 1, "restricted": 1})
+    if not ch or ch.get("confidential") or ch.get("restricted"):  # confidential chats never enter the AI queue at all
+        return None
     snap = author_snapshot(actor) if isinstance(actor, dict) else None
     actor_id = actor["user_id"] if isinstance(actor, dict) else actor
     key = job_key(msg["id"], PROMPT_VERSION) + (f"|re{now_iso()}" if force else "")
@@ -74,6 +78,8 @@ async def blocked(job: dict) -> bool:
 
 
 async def claim(worker: str, scan: int = 25) -> dict | None:
+    if not (await get_config("ai_processing", {"enabled": False})).get("enabled", False):
+        return None  # AI reading switched off by an administrator: messages stay queued (nothing lost) and the app works as normal
     now = now_iso()
     cands = await find_all("processing_jobs", {"$or": [{"status": "queued", "run_at": {"$lte": now}}, {"status": "running", "lease_until": {"$lt": now}}]},
                            sort=[("msg_at", 1)], limit=scan, proj={"_id": 0, "id": 1, "msg_at": 1, "created_at": 1, "channel_id": 1, "status": 1, "token": 1, "attempts": 1,
@@ -118,8 +124,6 @@ async def run_job(job: dict):
         p = await db.proposals.find_one({"message_id": msg["id"]}, {"_id": 0, "status": 1, "error": 1})
         if p and p.get("status") == "failed":
             raise RuntimeError(p.get("error") or "analysis failed")
-        from invoices import route_chat_documents
-        await route_chat_documents(msg)
         await finish(job, "done", None, (now_dt() - t0).total_seconds())
     except Exception as e:
         reason = "timeout" if isinstance(e, asyncio.TimeoutError) else str(e)[:300]
@@ -226,7 +230,19 @@ async def processing_status(member: dict = Depends(require_perm("users.manage"))
     runs = await find_all("processing_recovery_runs", {}, sort=[("started_at", -1)], limit=10, proj={"_id": 0})
     fallback = await db.processing_jobs.count_documents({"identity": {"$regex": "^current_role_fallback"}})
     return {"counts": counts, "failed": failed, "recovery_runs": runs, "recovery_interval_s": RECOVERY_S,
-            "dependency_window_s": DEPENDENCY_WINDOW_S, "workers": WORKERS, "identity_fallback_jobs": fallback}
+            "dependency_window_s": DEPENDENCY_WINDOW_S, "workers": WORKERS, "identity_fallback_jobs": fallback,
+            "ai_enabled": (await get_config("ai_processing", {"enabled": False})).get("enabled", False)}
+
+
+class AiSwitchIn(BaseModel):
+    enabled: bool
+
+
+@router.post("/admin/processing/switch")
+async def ai_switch(body: AiSwitchIn, member: dict = Depends(require_perm("users.manage"))):
+    """Turns AI reading of normal messages on or off. Off: messages stay queued and are read when it is turned back on."""
+    await set_config("ai_processing", {"enabled": body.enabled, "by": member["user_id"], "by_name": member.get("name"), "at": now_iso()}, member["user_id"])
+    return {"ai_enabled": body.enabled}
 
 
 @router.post("/admin/processing/recover")

@@ -1,6 +1,6 @@
 """Central operations ledger: one record per real-world yard event, the single source of current operational status.
-Specialist collections (plans, service_requests, observations, measurements, treatment_instructions, administrations,
-charge_candidates, invoice_lines) stay as detail records and carry `op_id`. Every writer calls `sync` after its own write;
+Specialist collections (plans, service_requests, observations, measurements, treatment_instructions, administrations)
+stay as detail records and carry `op_id`. Every writer calls `sync` after its own write;
 a write journal plus `recover()` re-runs any follow-on update that was interrupted."""
 import re
 
@@ -17,8 +17,6 @@ GROUPS = {"vet": "veterinary", "treatments": "treatments", "monitoring": "monito
           "exercise": "exercise_feeding", "feed": "exercise_feeding", "clipping": "services", "farriery": "services",
           "chiropractor": "services", "movements": "racing_movements", "racing_travel": "racing_movements", "general": "other"}
 SERVICE_CAT = {"clipping": "clipping", "farrier": "farriery", "chiropractor": "chiropractor"}
-LOCKED = ("approved", "exported", "transfer_pending", "posted", "reconciled", "transfer_uncertain", "recorded_in_yardman_manual")
-CLOSED = ("rejected", "converted", "reversed")
 SPECIALIST = ("plans", "service_requests", "observations", "measurements", "treatment_instructions")
 TEMP_ALERT = 38.5
 
@@ -195,41 +193,6 @@ async def close_intents(collection: str, rid: str, before: str):
                                        {"$set": {"status": "done", "done_at": now_iso()}})
 
 
-async def attach_charge(actor_id: str, op_id: str | None, charge: dict) -> bool:
-    """A charge only becomes `ready` (approvable) once the operation exists, the link is confirmed written,
-    and the charge has everything a financial decision needs. Otherwise it stays not ready and integrity reports it."""
-    if not op_id:
-        return False
-    res = await db.operations.update_one({"id": op_id, "merged_into": None},
-                                         {"$addToSet": {"links": {"collection": "charge_candidates", "id": charge["id"], "role": "charge"}},
-                                          "$set": {"updated_at": now_iso()}})
-    await db.charge_candidates.update_one({"id": charge["id"]}, {"$set": {"op_id": op_id}})
-    return await check_charge_ready(charge["id"]) if res.matched_count == 1 else False
-
-
-async def check_charge_ready(cid: str) -> bool:
-    c = await db.charge_candidates.find_one({"id": cid}, {"_id": 0})
-    op = await db.operations.find_one({"id": (c or {}).get("op_id"), "merged_into": None}, {"_id": 0, "links": 1, "horse_ids": 1})
-    problems = []
-    if not op or not any(ln["collection"] == "charge_candidates" and ln["id"] == cid for ln in op.get("links") or []):
-        problems.append("not linked to its activity")
-    elif c.get("horse_id") not in (op.get("horse_ids") or []):
-        problems.append("horse differs from the activity")
-    for f, why in (("horse_id", "no horse"), ("account_id", "no owner allocation"), ("service_date", "no service date"), ("service_code", "no service")):
-        if c and not c.get(f):
-            problems.append(why)
-    if c and c.get("dup_status") == "duplicate_after_merge":
-        problems.append("duplicate after merge")
-    ok = bool(c) and not problems
-    if c:
-        await db.charge_candidates.update_one({"id": cid}, {"$set": {"ready": ok, "ready_problems": problems}})
-    return ok
-
-
-async def related_charges(op_id: str) -> list:
-    return await find_all("charge_candidates", {"op_id": op_id})
-
-
 async def _linked_records(op: dict) -> list:
     out = []
     for ln in op.get("links") or []:
@@ -287,23 +250,6 @@ async def correct(actor_id: str, op_id: str, changes: dict, source: dict, expect
             await db[coll].update_one({"id": r["id"]}, {"$set": ch, "$push": {"history": {"at": now_iso(), "by": actor_id, "action": "corrected_via_operation",
                                                                                            "before": {k: r.get(k) for k in ch}, "op_id": op_id}}})
             await close_intents(coll, r["id"], now_iso())
-    for c in await related_charges(op_id):
-        if c["status"] in LOCKED:
-            await db.charge_candidates.update_one({"id": c["id"]}, {"$set": {"status": "queried" if c["status"] == "approved" else c["status"],
-                                                                             "changed_after_approval": True, "query": f"Activity corrected after approval: {allowed}"},
-                                                                    "$push": {"history": {"at": now_iso(), "by": actor_id, "action": "operation_corrected", "note": str(allowed)}}})
-            continue
-        if c["status"] in CLOSED:
-            continue
-        ch = {"description": allowed["title"]} if "title" in allowed else {}
-        if allowed.get("occurred_date"):
-            ch["service_date"] = allowed["occurred_date"]
-        if new_h is not None and c.get("horse_id") not in new_h:
-            ch.update({"horse_id": swap.get(c["horse_id"]) or new_h[0], "account_id": None, "status": "needs_information",
-                       "note": "Horse corrected — owner allocation must be re-checked before approval"})
-        if ch:
-            await db.charge_candidates.update_one({"id": c["id"]}, {"$set": ch, "$push": {"history": {"at": now_iso(), "by": actor_id, "action": "operation_corrected", "note": str(allowed)}}})
-            await check_charge_ready(c["id"])
     await audit(actor_id, "operation.correct", "operations", op_id, allowed)
     return await db.operations.find_one({"id": op_id}, {"_id": 0})
 
@@ -355,21 +301,8 @@ async def merge(actor_id: str, keep_id: str, dup_id: str, reason: str) -> dict:
     await db.operations.update_one({"id": dup_id}, {"$set": {"merged_into": keep_id, "updated_at": now_iso()}})
     for ln in dup.get("links") or []:
         await db[ln["collection"]].update_one({"id": ln["id"]}, {"$set": {"op_id": keep_id}})
-    seen, held = {}, []
-    for c in sorted(await related_charges(keep_id), key=lambda c: (c["status"] not in LOCKED, c.get("created_at") or "")):
-        if c["status"] in CLOSED:
-            continue
-        k = (c.get("service_code"), c.get("horse_id"), c.get("account_id"), c.get("service_date"))
-        if k in seen:
-            await db.charge_candidates.update_one({"id": c["id"]}, {"$set": {"dup_status": "duplicate_after_merge", "dup_matches": [{"kind": "same_work_after_merge", "id": seen[k]}], "ready": False},
-                                                                    "$push": {"history": {"at": now_iso(), "by": actor_id, "action": "held_duplicate_after_merge"}}})
-            held.append(c["id"])
-        else:
-            seen[k] = c["id"]
-            if c["status"] not in LOCKED:
-                await check_charge_ready(c["id"])
-    await audit(actor_id, "operation.merge", "operations", keep_id, {"from": dup_id, "held_charges": held, "reason": reason, "conflicts": conflicts})
-    return {"kept": keep_id, "merged": dup_id, "held_duplicate_charges": held, "state": state, "conflicts": conflicts}
+    await audit(actor_id, "operation.merge", "operations", keep_id, {"from": dup_id, "reason": reason, "conflicts": conflicts})
+    return {"kept": keep_id, "merged": dup_id, "state": state, "conflicts": conflicts}
 
 
 def state_as_of(o: dict, day: str) -> str | None:
@@ -415,7 +348,6 @@ async def redact(member: dict, ops: list) -> list:
         extra = {h for o in ops for h in o.get("horse_ids") or []} - set(allowed)
         hidden_names = [n for h in await find_all("horses", {"id": {"$in": list(extra)}}, proj={"_id": 0, "name": 1, "aliases": 1, "stable_name": 1})
                         for n in [h.get("name"), h.get("stable_name"), *(h.get("aliases") or [])] if n]
-    money = has_perm(member, "accounts.view")
     for o in ops:
         if allowed is not None and set(o.get("horse_ids") or []) - set(allowed):
             o["horse_ids"] = [h for h in o["horse_ids"] if h in allowed]
@@ -437,8 +369,7 @@ async def redact(member: dict, ops: list) -> list:
         o["history"] = [{k: v for k, v in h.items() if k not in ("by", "message_id", "horse_states")} | {"hidden": True}
                         if h.get("message_id") in hidden_msgs else ({**h, "horse_states": {x: s for x, s in (h.get("horse_states") or {}).items() if allowed is None or x in allowed}})
                         for h in o.get("history") or []]
-        if not money:
-            o["links"] = [ln for ln in o.get("links") or [] if ln["collection"] not in ("charge_candidates", "invoice_lines")]
+        o["links"] = [ln for ln in o.get("links") or [] if ln["collection"] not in ("charge_candidates", "invoice_lines")]  # retired billing links
         for n in hidden_names:
             o["title"] = re.sub(re.escape(n), "another horse", o.get("title") or "", flags=re.I)
         o.pop("channel_ids", None)
@@ -460,8 +391,8 @@ async def get_visible(member: dict, op_id: str) -> dict:
 
 
 async def recover() -> dict:
-    """Finds and re-runs interrupted follow-on writes: open journal entries, specialist records with no operation, and charges not ready."""
-    fixed = {"journal": 0, "intents": 0, "unlinked": 0, "charges": 0}
+    """Finds and re-runs interrupted follow-on writes: open journal entries and specialist records with no operation."""
+    fixed = {"journal": 0, "intents": 0, "unlinked": 0}
     from datetime import timedelta
     from core import now_dt
     stale = (now_dt() - timedelta(seconds=60)).isoformat()
@@ -486,9 +417,6 @@ async def recover() -> dict:
         async for r in db[coll].find({"$or": [{"op_id": None}, {"op_id": {"$exists": False}}]}, {"_id": 0}):
             await sync("system:recover", coll, r, r.get("source"))
             fixed["unlinked"] += 1
-    async for c in db.charge_candidates.find({"ready": {"$ne": True}, "op_id": {"$ne": None}, "status": {"$nin": list(LOCKED + CLOSED)}}, {"_id": 0, "id": 1, "op_id": 1}):
-        await db.operations.update_one({"id": c["op_id"], "merged_into": None}, {"$addToSet": {"links": {"collection": "charge_candidates", "id": c["id"], "role": "charge"}}})
-        fixed["charges"] += int(await check_charge_ready(c["id"]))
     if any(fixed.values()):
         log.warning("ledger recover: %s", fixed)
     return fixed
@@ -502,7 +430,7 @@ def _minute_ago() -> str:
 
 async def integrity() -> dict:
     """Reports (never hides or auto-fixes) disagreements between operations and their specialist records."""
-    out = {"state_mismatch": [], "charges_not_ready": [], "missing_record": [], "open_journal": [], "conflicts": []}
+    out = {"state_mismatch": [], "missing_record": [], "open_journal": [], "conflicts": []}
     async for o in db.operations.find({"merged_into": None}, {"_id": 0, "id": 1, "state": 1, "links": 1, "horse_outcomes": 1, "conflicts": 1}):
         if o.get("conflicts"):
             out["conflicts"].append(o["id"])
@@ -516,8 +444,6 @@ async def integrity() -> dict:
                 if d and not o.get("conflicts") and any((o.get("horse_outcomes") or {}).get(h) != d for h in _horses(r)) and ln.get("role") != "superseded" \
                         and not any(x["collection"] != ln["collection"] or x["id"] != ln["id"] for x in o["links"] if x["collection"] in SPECIALIST):
                     out["state_mismatch"].append({"op": o["id"], "record": ln, "record_state": d, "op_outcomes": o.get("horse_outcomes")})
-    async for c in db.charge_candidates.find({"ready": {"$ne": True}, "status": {"$in": ["potential", "pending", "needs_information"]}}, {"_id": 0, "id": 1, "ready_problems": 1}):
-        out["charges_not_ready"].append({"id": c["id"], "problems": c.get("ready_problems")})
     out["open_journal"] = [j["id"] async for j in db.write_journal.find({"status": {"$in": ["started", "intent"]}, "at": {"$lt": _minute_ago()}}, {"id": 1})]
     out["ok"] = not any(out[k] for k in ("state_mismatch", "missing_record", "open_journal"))
     return out
@@ -555,8 +481,6 @@ async def get_op(op_id: str, member: dict = Depends(active_member)):
     for h in o["history"]:
         h["who"] = us.get(h.get("by"), {}).get("name") if h.get("by") and not str(h.get("by")).startswith("system") else None
     o["verified_by_name"] = us.get(o.get("verified_by"), {}).get("name")
-    if has_perm(member, "accounts.view"):
-        o["charges"] = [{k: c.get(k) for k in ("id", "description", "amount", "status", "horse_id", "ready")} for c in await related_charges(op_id)]
     return o
 
 
@@ -605,21 +529,6 @@ def _summary(rows: list) -> tuple[str, list]:
         f"{', '.join(n for n in r['horses'] if n)}: {r['title']}" + (" — high" if r.get("abnormal") else " — not confirmed") for r in exc]
 
 
-async def accounts_summary(member: dict, date: str, with_rows: bool = False) -> dict:
-    """Henry's view of the shared financial summary (finance.summary): the same records, classes and totals as the Accounts view."""
-    import finance
-    s = await finance.summary(member, date, keep_ids=with_rows)
-    sp = s["outstanding_split"]
-    res = {"today": sp["on_date"], "previous": sp["before_date"], "later": sp["after_date"], "held": sp["held"],
-           "combined": s["classes"]["outstanding"], "classes": s["classes"], "definitions": s["definitions"],
-           "basis": "Outstanding covers all dates: every outstanding charge you may see. 'Today' means the service date equals the selected date.",
-           "reviewed_today": (await finance.totals_for(member, {"service_date": date, "status": {"$nin": finance.OUTSTANDING}}))["count"],
-           "yardman": s["yardman"]}
-    if with_rows:
-        res["ids"] = {"today": s["ids"]["on_date"], "previous": s["ids"]["before_date"], "later": s["ids"]["after_date"], "held": s["ids"]["held"]}
-    return res
-
-
 def horse_rows(o: dict, v: dict, past: bool) -> list:
     """One Dailies row per distinct horse outcome: horses in one instruction with different outcomes are shown separately,
     each with its own status and dates. Returns [(horse_ids, current_state, state_on_day, timing)]."""
@@ -642,6 +551,8 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     """Ledger-based Dailies. For past days each row carries the status known at the end of that day (`state_on_day`)
     as well as today's current status (`state`), so later outcomes never rewrite history."""
     from core import horses_by_id, today_local
+    from portals import _day
+    date = _day(date)
     ops = await query(member, {"$or": [{"occurred_date": date}, {"day_keys": date}, {"history.at": {"$regex": f"^{date}"}}]}, limit=1000, sort=[("occurred_date", 1)])
     # medication courses are shown as the Treatments & Medication checklist (meds.py), not again as rows here
     ins_ids = {l["id"] for o in ops for l in o.get("links") or [] if l.get("collection") == "treatment_instructions"}
@@ -688,9 +599,6 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     out = {"date": date, "past": past, "groups": groups, "counts": {g: len(v) for g, v in groups.items()}, "summaries": {}, "exceptions": {}}
     for g, rows in groups.items():
         out["summaries"][g], out["exceptions"][g] = _summary([{**r, "state": r["state_on_day"] if past else r["state"]} for r in rows])
-    if has_perm(member, "accounts.view"):
-        out["accounts"] = {**await accounts_summary(member, date), "basis": "current" if past else "today",
-                           "label": "Current outstanding charges (as of now, not as of that day)" if past else "Outstanding charges"}
     # the medication checklist travels in the same answer, so every Dailies screen shows the same numbers at the same moment
     import meds
     out["meds"] = await meds.meds_day(date, member)
@@ -724,24 +632,6 @@ async def leavers_day(date: str, member: dict) -> list:
              "temperature_c": r["values"].get("temperature_c"), "high": (r["values"].get("temperature_c") or 0) >= th, "note": r["values"].get("note"),
              "reported_at": r["reported_at"], "by": r.get("sender_name"), "message_id": r["message_id"], "channel_id": r.get("channel_id")}
             for r in rows if local_date(r["reported_at"]) == date and (allowed is None or r["horse_id"] in allowed)]
-
-
-@router.get("/accounts/daily")
-async def accounts_daily(date: str, member: dict = Depends(require_perm("accounts.view"))):
-    """Henry's simple view: the same charge records and the same bucket rules as the Dailies summary, so totals always agree."""
-    from accounts import decorate
-    import finance
-    from datetime import timedelta
-    s = await accounts_summary(member, date, with_rows=True)
-    ids = s.pop("ids")
-    from datetime import date as _d
-    start = (_d.fromisoformat(date) - timedelta(days=6)).isoformat()
-    rq = {"$and": [await finance.scope(member), {"status": {"$nin": finance.OUTSTANDING}, "service_date": {"$gte": start, "$lte": date}}]}
-    reviewed = await find_all("charge_candidates", rq, sort=[("updated_at", -1)], limit=50)
-    want = [i for v in ids.values() for i in v]
-    rows = await decorate(member, await find_all("charge_candidates", {"id": {"$in": want}}, limit=len(want) or 1))
-    by = {r["id"]: r for r in rows}
-    return {"summary": s, **{k: [by[i] for i in v if i in by] for k, v in ids.items()}, "reviewed": await decorate(member, reviewed)}
 
 
 @router.get("/admin/integrity")

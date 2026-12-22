@@ -67,6 +67,8 @@ function Processing() {
   const last = data.recovery_runs[0];
   return (<Section title="Message processing" right={<Btn variant="ghost" onClick={reload}>Refresh</Btn>}><Card className="text-sm space-y-1" data-testid="processing-card">
     <p>{Object.entries(data.counts).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")} · {data.workers} workers</p>
+    <p className="flex items-center gap-2" data-testid="ai-switch-row">AI reading of normal messages: <b data-testid="ai-switch-state">{data.ai_enabled ? "On" : "Off (messages stay queued)"}</b>
+      <button type="button" className="underline" data-testid="ai-switch-btn" onClick={async () => { await api.post("/admin/processing/switch", { enabled: !data.ai_enabled }); reload(); }}>{data.ai_enabled ? "Turn off" : "Turn on"}</button></p>
     <p data-testid="processing-recovery">Missing-job scan every {Math.round(data.recovery_interval_s / 60)} min, any age. Last: {last ? `${fmtDT(last.finished_at)} — ${last.created} created, ${last.remaining} remaining` : "not yet"}</p>
     {data.identity_fallback_jobs > 0 && <p className="text-[#B45309]">{data.identity_fallback_jobs} job(s) processed with the author's current role (original not recorded)</p>}
     {data.failed.map((j) => <p key={j.id} className="text-xs text-[#991b1b]" data-testid={`failed-job-${j.id}`}>{fmtDT(j.finished_at)} · {j.error} <button className="underline" onClick={async () => { await api.post(`/admin/processing/${j.id}/retry`); reload(); }}>retry</button></p>)}

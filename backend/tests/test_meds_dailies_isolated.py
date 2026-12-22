@@ -142,7 +142,7 @@ class TestJourney:
         r2 = confirm(s["staff_a"], ins, D(0), cid=cid)
         assert r2.status_code == 200 and r2.json()["repeat"] is True
         with cf.ThreadPoolExecutor(6) as ex:
-            rs = list(ex.map(lambda i: confirm(s["barn_a" if i % 2 else "racing"], ins, D(0)), range(6)))
+            rs = list(ex.map(lambda i: confirm(s["barn_a" if i % 2 else "staff_a"], ins, D(0)), range(6)))  # racing office no longer confirms medication (2026-12-21)
         assert all(r.status_code == 409 for r in rs), [r.status_code for r in rs]
         assert db.administrations.count_documents({"instruction_id": ins, "med_key": {"$type": "string"}}) == 1
         h2 = ctx["h"][2]

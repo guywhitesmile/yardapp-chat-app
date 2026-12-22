@@ -14,10 +14,10 @@ from pymongo import MongoClient
 
 ISO = "http://localhost:8002"  # isolated reliability backend (scripts/reliability_env.py)
 TEST_DB = "test_database_reliability"
-CID = "35038024-22bc-4a3d-9a3f-eb86d135f66e"  # 'Work' group in the test DB
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 db = MongoClient(os.environ["MONGO_URL"])[TEST_DB]
 assert db.name.endswith("_reliability")
+CID = db.channels.find_one({"name": "Work"})["id"]  # 'Work' group in the test DB (ids change on every setup; was hard-coded)
 
 
 def ago(s):

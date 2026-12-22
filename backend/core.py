@@ -265,7 +265,7 @@ PERMS = {
     "treat.authorise": {"trainer", "vet"},
     "treat.record": {"trainer", "barn_manager", "yard_staff", "vet"},
     "meds.manage": {"admin", "trainer", "vet", "barn_manager"},  # issue, change or cancel a Peptizole/Antepsin course in Dailies
-    "meds.confirm": ACTIVE,  # tick a horse as given
+    "meds.confirm": {"admin", "trainer", "vet", "barn_manager", "yard_staff"},  # tick a horse as given: the people who administer medication
     "vet.edit": {"trainer", "vet"},
     "monitor.record": {"trainer", "barn_manager", "yard_staff", "vet"},
     "services.manage": {"trainer", "barn_manager", "racing_office"},

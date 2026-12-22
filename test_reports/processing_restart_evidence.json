@@ -1,1 +1,0 @@
-{"demo":"restart during processing","message_id":"25b1f4b5-007a-4ece-9e65-234e06005b4a","env":"autotest","job":{"status":"done","attempts":2,"history":[{"error":"interrupted by server restart"},{"attempt":2,"status":"done"}]},"result":"proposal created once; no duplicate"}

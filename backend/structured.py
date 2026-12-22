@@ -154,20 +154,42 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
         if v["status"] in ("Instructed", "Started", "Given") and v.get("last"):  # a dated course becomes a tick list in Dailies (one tick per dose)
             import meds
             await meds.attach(member, ins["id"], "other")
+        elif v["status"] in ("Stopped", "On hold", "Finished"):  # stops the horse's running course of the same product (future days only)
+            import meds
+            await meds.stop_from_chat(member, hid, v["product"], v["status"], v.get("start") or local_date(at), src)
         return {"collection": "treatment_instructions", "id": ins["id"]}
     # everything else is kept as the structured entry itself, shown in its horse record section (no tasks, no charges)
-    if await _already("events", src, type=f"structured.{t}"):
-        return {"collection": "structured_entries"}
-    await record_event(member["user_id"], f"structured.{t}", [hid], when, line, ref={"collection": "structured_entries", "type": t}, source=src,
-                       status={"instruction": "planned", "reported_completed": "completed"}.get(v["kind"], "observed"))
+    # (each record is checked on its own, so a retry after an interruption writes whatever is still missing)
+    if not await _already("events", src, type=f"structured.{t}"):
+        await record_event(member["user_id"], f"structured.{t}", [hid], when, line, ref={"collection": "structured_entries", "type": t}, source=src,
+                           status={"instruction": "planned", "reported_completed": "completed"}.get(v["kind"], "observed"))
     cat = "vet" if FORMS[t].get("section") == "veterinary" else {"farrier": "farriery", "clipping": "clipping"}.get(t)
-    if cat and v["kind"] in ("instruction", "reported_completed") and not await _already("plans", src):  # shows in Dailies and the Vet / Farrier / Clipper portal for its day
-        import ledger
+    if not cat or await _already("plans", src) or await db.plans.find_one({"history.source.message_id": src["message_id"], "history.source.item_idx": src["item_idx"]}, {"_id": 1}):
+        return {"collection": "structured_entries"}
+    import ledger
+    done = v["kind"] == "reported_completed" or (t == "stomach_scope" and v.get("mode") == "Record result")
+    stop = v.get("status") in ("Cancelled", "Postponed")
+    if done or stop:  # a completion, result, cancellation or postponement belongs to the open request for this horse, not a new activity
+        open_ = await db.plans.find_one({"horse_id": hid, "category": cat, "form": {"$in": [t, None]}, "status": "planned", "withdrawn": {"$ne": True},
+                                         "planned_date": {"$lte": day} if done else {"$gte": (date.fromisoformat(day) - __import__("datetime").timedelta(days=30)).isoformat()}},
+                                        {"_id": 0}, sort=[("planned_date", -1)])
+        if open_:
+            new = "reported_completed" if done else "cancelled"
+            res = summary(t, v) if t == "stomach_scope" else None
+            h = {"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "from": "planned", "to": new, "status_text": v.get("status") or v.get("mode"),
+                 "result": res, "source": {k: src.get(k) for k in ("message_id", "channel_id", "item_idx")}, "note": entry.get("note")}
+            upd = {"status": new, "updated_at": now_iso(), **({"result": res} if res else {}), **({"completed_date": day} if done else {"cancel_reason": v.get("status")})}
+            await db.plans.update_one({"id": open_["id"]}, {"$set": upd, "$push": {"history": h}, "$inc": {"version": 1}})
+            await ledger.sync(member["user_id"], "plans", {**open_, **upd}, src)
+            return {"collection": "plans", "id": open_["id"], "linked": True}
+        if stop or (t == "stomach_scope" and not v["kind"] == "reported_completed" and v.get("mode") == "Record result"):
+            return {"collection": "structured_entries"}  # nothing open to cancel / a finding with no request: kept as the entry itself
+    if v["kind"] in ("instruction", "reported_completed"):  # shows in Dailies and the Vet / Farrier / Clipper portal for its day
         done = v["kind"] == "reported_completed"
         what = " · ".join(str(x) for k, x in v.items() if k not in ("date", "status", "kind", "note", "mode") and isinstance(x, (str, int, float)) and str(x).strip() and x != "Not specified")
         if t == "clipping":
             what = " · ".join([f"{v['clip']} clip" if v.get("clip") else "Clipping"] + ([f"Sedation: {v['sedation'].lower()}"] if v.get("sedation") not in (None, "", "Not specified") else []))
-        doc = {"id": uid(), "kind": "plans", "subtype": "instruction", "category": cat, "horse_ids": [hid], "horse_id": hid, "text": what or FORMS[t]["label"], "notes": entry.get("note"),
+        doc = {"id": uid(), "kind": "plans", "subtype": "instruction", "category": cat, "form": t, "horse_ids": [hid], "horse_id": hid, "text": what or FORMS[t]["label"], "notes": entry.get("note"),
                "status": "reported_completed" if done else "planned", "planned_for": day, "planned_date": day, "occurred_date": day, "occurred_precision": "date",
                "occurred_at": when, "created_at": now_iso(), "updated_at": now_iso(), "created_by": member["user_id"], "version": 1, "source": src, "history": []}
         await db.plans.insert_one(doc)
@@ -337,7 +359,6 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
         return await _observe(member, entry, src, txt + (f" — {entry['note']}" if entry.get("note") else ""), entry.get("note") or "Reported in chat (Leavers)")
     # medication: a reported instruction/treatment period (draft), never an administration
     from treatments import create_instruction
-    from accounts import potential_charges
     import meds
     if t == "antibiotics":
         label = entry["product"]
@@ -345,20 +366,13 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
     ins = await _already("treatment_instructions", src) or await create_instruction(member, {"horse_id": entry["horse_id"], "product": label, "start_date": entry["start_date"], "end_date": entry["last_date"],
                                             "reason": "Reported treatment period (structured chat message); not a record of administration"
                                                       + (f". Note: {entry['note']}" if entry.get("note") else ""), "notes": entry.get("note")}, src)
-    desc = f"{label} course {_dm(entry['start_date'])}–{_dm(entry['last_date'])} (reported in chat, not confirmed as given)"
-    ch = await potential_charges(member["user_id"], [entry["horse_id"]], "MED", desc, entry["start_date"],
-                                 {**{k: source[k] for k in ("message_id", "channel_id")}, "op_id": ins.get("op_id"), "structured": True}, f"structured|{source['message_id']}|{i}")
     await meds.attach(member, ins["id"], t)  # from a trainer, vet or barn manager it becomes a daily checklist in Dailies
-    ids = [c["id"] for c in ch]
     if entry.get("antepsin_start"):  # the corresponding Antepsin course: its own instruction (and Dailies course), same message, same horse
         src2 = {**source, "item_idx": 1000 + i}
         a = await _already("treatment_instructions", src2) or await create_instruction(member, {"horse_id": entry["horse_id"], "product": "Antepsin", "start_date": entry["antepsin_start"],
                                                 "end_date": entry["antepsin_last"], "reason": "Reported treatment period (structured chat message, with Peptizole); not a record of administration"}, src2)
-        ch2 = await potential_charges(member["user_id"], [entry["horse_id"]], "MED", f"Antepsin course {_dm(entry['antepsin_start'])}–{_dm(entry['antepsin_last'])} (reported in chat, not confirmed as given)",
-                                      entry["antepsin_start"], {**{k: source[k] for k in ("message_id", "channel_id")}, "op_id": a.get("op_id"), "structured": True}, f"structured|{source['message_id']}|{1000 + i}")
         await meds.attach(member, a["id"], "antepsin")
-        ids += [c["id"] for c in ch2]
-    return {"collection": "treatment_instructions", "id": ins["id"], "potential_charge_ids": ids}
+    return {"collection": "treatment_instructions", "id": ins["id"]}
 
 
 @router.get("/structured/types")
@@ -396,10 +410,11 @@ async def complete_structured(member, msg: dict) -> dict:
     from datetime import timedelta
     from core import now_dt
     stale = (now_dt() - timedelta(seconds=60)).isoformat()
-    got = await db.messages.update_one({"id": msg["id"], "structured_pending": {"$exists": True}, "$or": [{"st_claim": {"$exists": False}}, {"st_claim": {"$lt": stale}}]},
+    got = await db.messages.update_one({"id": msg["id"], "structured_pending": {"$exists": True}, "deleted": {"$ne": True},
+                                        "$or": [{"st_claim": {"$exists": False}}, {"st_claim": {"$lt": stale}}]},
                                        {"$set": {"st_claim": now_iso()}})
     if not got.modified_count:
-        return msg  # already finished, or being finished right now by another request
+        return msg  # already finished, being finished right now by another request, or deleted before it was finished (never recreated)
     p = msg["structured_pending"]
     label = TYPES[p["type"]]["label"]
     # horse records carry the time it was entered on the phone, even if it reached the server later

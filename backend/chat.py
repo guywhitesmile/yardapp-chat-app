@@ -12,7 +12,7 @@ from storage import put_bytes, get_bytes
 from pydantic import BaseModel
 from pymongo.errors import DuplicateKeyError
 
-from core import (db, uid, now_iso, find_all, active_member, has_perm, base_doc, audit, users_by_id, clean, sha256, log)
+from core import (db, uid, now_iso, find_all, active_member, has_perm, base_doc, audit, users_by_id, clean, sha256, log, get_config)
 
 router = APIRouter(prefix="/api")
 ALLOWED = {"image/jpeg", "image/png", "image/webp", "image/heic", "application/pdf", "audio/webm", "audio/mp4", "audio/mpeg", "audio/ogg",
@@ -227,7 +227,7 @@ async def messages(cid: str, before: str = "", limit: int = 60, member: dict = D
         r["member_count"] = len(ms) - 1
         r["proposal"] = props.get(r["id"])
         if r.get("reply_to"):
-            p = await db.messages.find_one({"id": r["reply_to"]}, {"_id": 0, "text": 1, "author_id": 1, "author_name": 1, "deleted": 1, "kind": 1})
+            p = await db.messages.find_one({"id": r["reply_to"], "channel_id": cid}, {"_id": 0, "text": 1, "author_id": 1, "author_name": 1, "deleted": 1, "kind": 1})  # only a message in this chat
             if p:
                 r["reply_preview"] = {"id": r["reply_to"], "text": "This message was deleted" if p.get("deleted") else (p.get("text") or f"[{p.get('kind')}]")[:120],
                                       "author": p.get("author_name") or (await users_by_id([p["author_id"]])).get(p["author_id"], {}).get("name")}
@@ -248,7 +248,7 @@ async def post_message(member, cid, body: MsgIn, transcript: str | None = None, 
     msg = {"id": uid(), "channel_id": cid, "author_id": member["user_id"], "author_name": member.get("name"), "text": body.text, "kind": body.kind, "client_id": body.client_id,
            "reply_to": body.reply_to, "attachment_ids": body.attachment_ids, "mentions": mentions, "reactions": {}, "acks": [],
            "transcript": transcript, "transcript_edited": False, "created_at": now_iso(), "server_received_at": now_iso(), "yard_id": "knockeen",
-           "push_pending": True, **(extra or {})}
+           "push_pending": True, **({"analyse": False} if not body.analyse else {}), **(extra or {})}  # not-for-AI is set before the message exists, so recovery never queues it
     msg["entered_at"] = entered_at(body.client_created_at, msg["created_at"])
     # reporting authority at posting time, kept apart from the message so it is never sent to readers
     await db.message_identity.update_one({"message_id": msg["id"]}, {"$setOnInsert": {"message_id": msg["id"], "at": msg["created_at"],
@@ -335,6 +335,14 @@ _bg_tasks: set = set()
 
 async def _transcribe_voice(mid: str, att_id: str):
     transcript, status = None, "failed"
+    m0 = await db.messages.find_one({"id": mid}, {"_id": 0, "channel_id": 1})
+    ch = await db.channels.find_one({"id": (m0 or {}).get("channel_id")}, {"_id": 0, "confidential": 1, "restricted": 1})
+    if not ch or ch.get("confidential") or ch.get("restricted"):  # confidential chats never go to any AI provider, transcription included
+        await db.messages.update_one({"id": mid}, {"$set": {"transcript_status": "not_sent_confidential"}})
+        return
+    if not (await get_config("ai_processing", {"enabled": False})).get("enabled"):  # paid AI stays off until approved
+        await db.messages.update_one({"id": mid}, {"$set": {"transcript_status": "ai_off"}})
+        return
     try:
         from emergentintegrations.llm.openai import OpenAISpeechToText
         stt = OpenAISpeechToText(api_key=__import__("ai").llm_key("openai"))
@@ -373,11 +381,12 @@ async def voice(cid: str, file: UploadFile = File(...), client_id: str = Form(..
 async def transcribe_bytes(raw: bytes, name: str, meta: dict | None = None) -> str:
     """Speech-to-text (whisper-1, billed per audio minute). The provider-reported duration is logged with a calculated cost;
     during a historical replay the approved budget is checked BEFORE the request (conservative reservation)."""
+    if not (await get_config("ai_processing", {"enabled": False})).get("enabled"):
+        raise HTTPException(503, "Voice transcription is switched off")
     import io
     import time as _t
     from emergentintegrations.llm.openai import OpenAISpeechToText
     from ai import reserve, settle
-    from core import get_config
     rate = float((await get_config("ai_prices", {}) or {}).get("whisper-1-per-minute", 0.006))
     est_min = max(1.0, len(raw) / 4000 / 60)  # conservative: ~32 kbit/s audio, at least one minute
     held = round(est_min * rate * 1.2, 6)

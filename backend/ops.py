@@ -7,7 +7,6 @@ from core import (db, uid, now_iso, find_all, active_member, require_perm, has_p
                   update_versioned, local_date, horses_by_id, users_by_id, clean, today_local, parse_dt, tasks_enabled)
 from tasks import create_task
 from notify import notify
-from accounts import generate_candidates
 
 router = APIRouter(prefix="/api")
 SERVICE_CODES = {"clipping": "CLIP", "farrier": "FARR", "chiropractor": "CHIRO"}
@@ -69,14 +68,12 @@ async def complete_service_request(member, rid: str, outcome: str = "", complete
     if not r:
         return await db.service_requests.find_one({"id": rid}, {"_id": 0})
     import ledger
-    op_id = await ledger.sync(member["user_id"], "service_requests", r, {**(source or {}), "author_id": (source or {}).get("author_id") or member["user_id"]},
-                              role="completion")
-    ev = await record_event(member["user_id"], f"service.{r['service']}.completed", [r["horse_id"]], at,
-                            f"{r['service'].title()} completed" + (f": {outcome}" if outcome else ""), ref={"collection": "service_requests", "id": rid},
-                            source=source, status="reported_completed")
-    # sedation is never inferred: it is a separate authorised medication workflow
-    await generate_candidates(member["user_id"], SERVICE_CODES[r["service"]], r["horse_id"], occurred_date or local_date(at), 1, ev["id"],
-                              {"service_request_id": rid, "op_id": op_id}, description=f"{r['service'].title()}")
+    await ledger.sync(member["user_id"], "service_requests", r, {**(source or {}), "author_id": (source or {}).get("author_id") or member["user_id"]},
+                      role="completion")
+    await record_event(member["user_id"], f"service.{r['service']}.completed", [r["horse_id"]], at,
+                       f"{r['service'].title()} completed" + (f": {outcome}" if outcome else ""), ref={"collection": "service_requests", "id": rid},
+                       source=source, status="reported_completed")
+    # sedation is never inferred: it is a separate authorised medication workflow; owner charges come only from day-by-day Accounts
     return r
 
 

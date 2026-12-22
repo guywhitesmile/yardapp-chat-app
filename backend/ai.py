@@ -324,7 +324,7 @@ def heic_to_jpeg(raw: bytes) -> bytes:
 async def process_message(member: dict, msg: dict, force: bool = False, job_id: str | None = None):
     # confidentiality first: nothing from a confidential group is read, matched, or sent to any AI provider
     ch = await db.channels.find_one({"id": msg["channel_id"]}, {"_id": 0})
-    if not ch or ch.get("confidential"):
+    if not ch or ch.get("confidential") or ch.get("restricted"):  # restricted groups (e.g. Knockeen Accidents) are confidential too
         return
     text = (msg.get("transcript") or msg.get("text") or "").strip()
     images = []
@@ -460,7 +460,7 @@ def tier(member, it: dict) -> tuple[str, str]:
     p = PERM_FOR.get(it["type"])
     if p and not has_perm(member, p):
         return "needs_verification", "Needs someone authorised to record this"
-    return "auto", ""
+    return "needs_verification", "Suggested from conversation — an authorised person confirms it before it becomes a record"  # AI never records on its own
 
 
 async def auto_handle(member, pid: str, msg: dict):
@@ -484,11 +484,6 @@ async def auto_handle(member, pid: str, msg: dict):
                 it["occurred_precision"] = "part_of_day" if it["type"] == "measurement" and it.get("part_of_day") else "reported"
             try:
                 ref = await commit_item(member, it, src)
-                if it["type"] == "service_completed" and ref.get("ids"):
-                    await db.charge_candidates.update_many({"source.service_request_id": {"$in": ref["ids"]}},
-                                                           {"$set": {"from_chat": True, "source.message_id": p["message_id"], "source.channel_id": p["channel_id"]}})
-                if it.get("billable") and it["type"] in COMPLETED_BILLABLE and not ref.get("confirmation"):
-                    ref["charges"] = len(await flag_charges(member, it, pid, p, ref))
                 await db.proposals.update_one({"id": pid, "items.idx": it["idx"]}, {"$set": {"items.$.status": "auto_captured", "items.$.ref": ref}})
                 continue
             except HTTPException as e:
@@ -737,40 +732,6 @@ PERM_FOR = {"treatment_instruction": "treat.record", "administration": "treat.re
             "observation": "monitor.record", "service_completed": "treat.record"}
 
 
-async def flag_charges(member, it: dict, pid: str, p: dict, ref: dict) -> list:
-    from accounts import potential_charges
-    from ops import SERVICE_CODES
-    code = SERVICE_CODES.get(it.get("service") or "") or {"treatment_instruction": "MED", "equipment_request": "EQUIP", "movement": "TRANS"}.get(it["type"], "MISC")
-    if code == "MISC":
-        txt = f"{it.get('charge_hint') or ''} {it.get('title') or ''}".lower()
-        code = next((c for k, c in (("vet", "VET"), ("scan", "VET"), ("x-ray", "VET"), ("scope", "VET"), ("physio", "PHYSIO"), ("dentist", "DENT"),
-                                    ("teeth", "DENT"), ("box", "TRANS"), ("transport", "TRANS"), ("shoe", "FARR"), ("farrier", "FARR"), ("clip", "CLIP"),
-                                    ("chiro", "CHIRO")) if k in txt), "MISC")
-    hids = [h["horse_id"] for h in it.get("horses") or [] if h.get("horse_id")]
-    txt = f"{it.get('charge_hint') or ''} {it.get('title') or ''}".lower()
-    if it.get("racing_stage") or (it.get("category") == "racing_travel" and re.search(r"\bentr|declar", txt)):
-        from accounts import get_billing_rules
-        if not (await get_billing_rules(member)).get("race_entry_fees"):
-            return []  # race entries stay operational records; no entry-fee charge until Accounts enables the rule
-        code = "RACE"
-    when = (it.get("due_local") or it.get("occurred_local") or it.get("start_date") or "")[:10] or today_local()
-    desc = it.get("charge_hint") or it.get("title") or code
-    req_ids = {}
-    if ref.get("collection") == "service_requests":
-        req_ids = {r["horse_id"]: r["id"] for r in await find_all("service_requests", {"id": {"$in": ref.get("ids") or []}}, proj={"_id": 0, "id": 1, "horse_id": 1})}
-    coll = ref.get("collection")
-    rid = ref.get("id") or (ref.get("ids") or [None])[0]
-    op_id = ((await db[coll].find_one({"id": rid}, {"_id": 0, "op_id": 1})) or {}).get("op_id") if coll and rid and coll != "events" else None
-    if op_id:  # the same operation already carries this horse's charge for this service: repeated evidence, not a second charge
-        have = {c["horse_id"] for c in await find_all("charge_candidates", {"op_id": op_id, "service_code": code, "status": {"$nin": ["rejected", "reversed"]}},
-                                                     proj={"_id": 0, "horse_id": 1})}
-        hids = [h for h in hids if h not in have]
-        if not hids:
-            return []
-    return await potential_charges(member["user_id"], hids, code, desc, when,
-                                   {"message_id": p["message_id"], "proposal_id": pid, "channel_id": p["channel_id"], "op_id": op_id}, f"{pid}|{it['idx']}", req_ids)
-
-
 async def commit_item(member, it: dict, source: dict) -> dict:
     from tasks import create_task, reschedule, transition
     from treatments import create_instruction, add_measurement
@@ -972,11 +933,6 @@ async def confirm(pid: str, body: ConfirmIn, member: dict = Depends(active_membe
                                                      "prompt_version": p.get("prompt_version"), "model": p.get("model")})
             await db.proposals.update_one({"id": pid, "items.idx": ci.idx}, {"$set": {"items.$.status": "committed", "items.$.ref": ref,
                                                                                        "items.$.confirmed_by": member["user_id"], "items.$.edits": ci.edits}})
-            if merged.get("billable") and merged["type"] in COMPLETED_BILLABLE and not ref.get("confirmation"):
-                try:
-                    ref["charges"] = len(await flag_charges(member, merged, pid, p, ref))
-                except Exception as e:
-                    log.error("charge flag failed: %s", e)
             await audit(member["user_id"], "proposal.confirm", "proposal", pid, {"idx": ci.idx, "ref": ref, "edited": list(ci.edits)})
             results.append({"idx": ci.idx, "ok": True, "ref": ref})
         except HTTPException as e:

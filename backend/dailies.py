@@ -2,7 +2,6 @@ from fastapi import APIRouter, Depends
 
 from core import (db, uid, now_iso, find_all, active_member, has_perm, day_bounds, horses_by_id, users_by_id, allowed_horse_ids,
                   today_local, local_fmt, tasks_enabled)
-from accounts import decorate as dec_charges, totals, OUTSTANDING
 from activities import view as act_view
 
 router = APIRouter(prefix="/api")
@@ -103,16 +102,6 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
     for t in trips:
         cats["racing_travel"].append(row("trip", t["name"], t["status"], None, t.get("depart_at"), {"trip_id": t["id"]}, planned=t["status"] == "planned",
                                          updated_at=t["updated_at"], detail=f"{len(t.get('horse_ids', []))} horses"))
-    acc = None
-    if has_perm(member, "accounts.view"):
-        day_rows = await dec_charges(member, await find_all("charge_candidates", {"service_date": day}, sort=[("created_at", 1)]))
-        pend = [r for r in day_rows if r["status"] in OUTSTANDING]
-        out_all = await db.charge_candidates.count_documents({"status": {"$in": OUTSTANDING}})
-        chats = await dec_charges(member, await find_all("charge_candidates", {"from_chat": True, "status": {"$in": OUTSTANDING}}, sort=[("created_at", -1)]))
-        chat_ids = {r["id"] for r in chats}
-        day_rows = [r for r in day_rows if r["id"] not in chat_ids]
-        pend = [r for r in day_rows if r["status"] in OUTSTANDING]
-        acc = {"rows": day_rows, "pending": totals(pend), "to_check": totals(chats), "all_outstanding_count": out_all, "from_chats": chats}
     cats.pop("accounts")
     if not tasks_enabled():
         cats.pop("instructions")
@@ -121,16 +110,13 @@ async def dailies(date: str = "", barn: str = "", member: dict = Depends(active_
     for rows_ in cats.values():
         for r in rows_:
             r["changed_since_review"] = bool(last and r.get("updated_at") and r["updated_at"] > last)
-    if acc:
-        for r in acc["rows"]:
-            r["changed_since_review"] = bool(last and r.get("updated_at", "") > last)
     prefs = await db.diary_prefs.find_one({"user_id": member["user_id"]}, {"_id": 0}) or {}
     order = [k for k in (prefs.get("order") or []) if k in CATEGORIES]
     order += [k for k in CATEGORIES if k not in order]
     hidden = set(prefs.get("hidden") or []) | ({"general"} if not cats.get("general") else set())
     snaps = await find_all("diary_reviews", {"date": day}, sort=[("reviewed_at", -1)], limit=20, proj={"_id": 0, "items": 0})
     return {"date": day, "categories": [{"key": k, "label": LABELS[k], "rows": cats[k]} for k in order if k in cats and k not in hidden],
-            "accounts": acc if "accounts" not in hidden else None, "last_review": last, "reviews": snaps, "labels": LABELS, "prefs": prefs,
+            "last_review": last, "reviews": snaps, "labels": LABELS, "prefs": prefs,
             "personal": (await find_all("tasks", {"personal": True, "requester_id": member["user_id"], "due_at": {"$gte": s, "$lt": e}})) if tasks_enabled() else []}
 
 

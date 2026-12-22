@@ -55,7 +55,7 @@ class TestPreview:
         r = requests.get(f"{BASE_URL}/api/me", timeout=30)
         assert r.status_code == 200, r.text
         d = r.json()
-        assert d["email"] == "guydebrom@gmail.com" and d["preview_auto"] is True
+        assert d["email"] == "owner@redacted.invalid" and d["preview_auto"] is True
         assert d["role"] == "trainer" and d["real_role"] == "admin"
         assert {x["role"] for x in d["view_as_roles"]} >= {"trainer", "accounts", "yard_staff", "admin"}
 

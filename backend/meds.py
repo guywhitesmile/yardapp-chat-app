@@ -25,14 +25,23 @@ BY_LABEL = {"Peptizole": "peptizole", "Antepsin": "antepsin"}  # older chat card
 PHASES = [("starters", "Starters"), ("continuing", "Continuers"), ("finishers", "Finishers")]
 
 
-def doses_per_day(freq: str | None) -> int:
+ONCE = ("once daily", "once a day", "once per day", "daily", "sid", "od", "every 24 hours", "24 hourly", "q24h", "1x", "x1", "once")
+UNCLEAR = ("alternate", "every other", "eod", "every 2 days", "every second", "48", "weekly", "as needed", "as required", "prn", "if needed", "or")
+
+
+def doses_per_day(freq: str | None) -> int | None:
+    """Doses a day from an explicit frequency, or None when the wording is missing or not clear (never guessed)."""
     f = " ".join((freq or "").casefold().split())
-    for n, words in ((4, ("four times", "4 times", "4x", "x4", "qid", "qds", "every 6 hours", "6 hourly", "q6h")),
-                     (3, ("three times", "3 times", "3x", "x3", "tid", "tds", "every 8 hours", "8 hourly", "q8h")),
-                     (2, ("twice", "two times", "2 times", "2x", "x2", "bid", "bd", "morning and evening", "am and pm", "am/pm", "am & pm", "every 12 hours", "12 hourly", "q12h"))):
-        if any(re.search(rf"(^|[^a-z0-9]){re.escape(w)}($|[^a-z0-9])", f) for w in words):
-            return n
-    return 1
+    has = lambda w: re.search(rf"(^|[^a-z0-9]){re.escape(w)}($|[^a-z0-9])", f)
+    if not f or any(has(w) for w in UNCLEAR):
+        return None
+    found = [n for n, words in ((4, ("four times", "4 times", "4x", "x4", "qid", "qds", "every 6 hours", "6 hourly", "q6h")),
+                                (3, ("three times", "3 times", "3x", "x3", "tid", "tds", "every 8 hours", "8 hourly", "q8h")),
+                                (2, ("twice", "two times", "2 times", "2x", "x2", "bid", "bd", "morning and evening", "am and pm", "am/pm", "am & pm", "every 12 hours", "12 hourly", "q12h")))
+             if any(has(w) for w in words)]
+    if found:
+        return found[0] if len(found) == 1 else None
+    return 1 if any(has(w) for w in ONCE) else None
 
 
 def label_of(ins: dict) -> str:
@@ -89,7 +98,11 @@ async def attach(member: dict, ins_id: str, ctype: str):
               "history": [{"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "action": "issued", "status": st,
                            "start_date": ins["start_date"], "last_date": ins["end_date"]}]}
     if ctype == "other":
-        course["doses"] = doses_per_day(ins.get("frequency"))
+        n = doses_per_day(ins.get("frequency"))
+        course["doses"] = n or 1
+        if n is None and st == "scheduled":  # never guess a regimen: an unclear frequency is recorded but not turned into daily ticks
+            course["status"] = course["history"][0]["status"] = "frequency_unclear"
+            course["unscheduled_reason"] = "Frequency not clear enough to schedule (e.g. once daily, twice daily, every 8 hours) — send it again with a clear frequency"
     await db.treatment_instructions.update_one({"id": ins_id, "course": {"$exists": False}}, {"$set": {"course": course}})
 
 
@@ -172,8 +185,9 @@ async def horse_courses(treatments: list) -> None:
 
 @router.get("/meds/day")
 async def meds_day(date: str = "", member: dict = Depends(active_member)):
+    from portals import _day
+    day = _day(date)
     await backfill()
-    day = date or today_local()
     _d(day)
     allowed = await allowed_horse_ids(member)
     q = {"course.status": {"$in": ["scheduled", "cancelled"]}, "start_date": {"$lte": day}, "end_date": {"$gte": day}}
@@ -199,7 +213,7 @@ async def meds_day(date: str = "", member: dict = Depends(active_member)):
                 phase = "continuing"
             log_ = adms.get(c["id"], {})
             prev = [x for k, x in sorted(log_.items()) if k < day and x["status"] == "given" and x.get("tubes")]
-            rows.append({"instruction_id": c["id"], "row_key": _dk(c["id"], dose), "dose": dose, "doses": n, "type": c["course"]["type"], "phase": phase,
+            rows.append({"instruction_id": c["id"], "row_key": _dk(c["id"], dose), "dose": dose, "doses": n, "type": c["course"]["type"], "phase": phase, "single_day": c["start_date"] == c["end_date"],
                          "horse": {"id": c["horse_id"], "name": hs.get(c["horse_id"], {}).get("name", "?")}, "product": label_of(c), "dose_text": c.get("dose"),
                          "frequency": c.get("frequency"), "start_date": c["start_date"], "last_date": c["end_date"], "day_no": (_d(day) - _d(c["start_date"])).days + 1,
                          "total": _days(c["start_date"], c["end_date"]) * n, "days": _days(c["start_date"], c["end_date"]), "given": sum(1 for x in log_.values() if x["status"] == "given"), "state": day_state(day, a), "adm": _adm_view(a),
@@ -276,10 +290,14 @@ def _clock(v: str | None) -> str:
 
 @router.post("/meds/confirm")
 async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.confirm"))):
+    from portals import _day
+    _day(body.date)
     old = await db.administrations.find_one({"client_id": body.client_id}, {"_id": 0})
     if old:
         return {"ok": True, "repeat": True, "administration": _adm_view(old)}  # the same tick sent again (retry after no signal): one record only
     ins = await _course(member, body.instruction_id)
+    if ins.get("withdrawn"):  # its chat message was deleted: a tick queued on a phone before that is refused, never recorded
+        raise HTTPException(409, "This instruction was withdrawn — the course no longer exists")
     _d(body.date)
     if ins["course"]["status"] != "scheduled" or not (ins["start_date"] <= body.date <= last_scheduled(ins)):
         raise HTTPException(409, "This horse is no longer scheduled for that day — the course was changed or cancelled")
@@ -406,18 +424,35 @@ async def amend(ins_id: str, body: AmendIn, member: dict = Depends(require_perm(
 async def cancel(ins_id: str, body: ReasonIn, member: dict = Depends(require_perm("meds.manage"))):
     """Stops future days; every day already confirmed stays in the record."""
     ins = await _course(member, ins_id)
+    return await _cancel(member, ins, body.reason)
+
+
+async def _cancel(member: dict, ins: dict, reason: str):
+    ins_id = ins["id"]
     if ins["course"]["status"] != "scheduled":
         raise HTTPException(409, "This course is not scheduled")
     t = now_iso()
-    h = {"at": t, "by": member["user_id"], "by_name": member.get("name"), "action": "cancelled", "reason": body.reason}
+    h = {"at": t, "by": member["user_id"], "by_name": member.get("name"), "action": "cancelled", "reason": reason}
     r = await db.treatment_instructions.update_one({"id": ins_id, "course.status": "scheduled"},
                                                    {"$set": {"course.status": "cancelled", "course.cancelled_at": t, "status": "cancelled", "updated_at": t},
                                                     "$inc": {"version": 1}, "$push": {"course.history": h}})
     if not r.modified_count:
         raise HTTPException(409, "Already cancelled")
     await record_event(member["user_id"], "treatment.cancelled", [ins["horse_id"]], t,
-                       f"{label_of(ins)} course cancelled by {member.get('name')}: {body.reason}",
+                       f"{label_of(ins)} course cancelled by {member.get('name')}: {reason}",
                        ref={"collection": "treatment_instructions", "id": ins_id}, source=ins.get("source"), status="observed")
     await audit(member["user_id"], "medication.cancel", "treatment_instruction", ins_id, h)
     await _resync(member, ins_id)
     return {"ok": True}
+
+
+async def stop_from_chat(member: dict, horse_id: str, product: str, status: str, day: str, src: dict):
+    """Other Medication sent as Stopped / On hold / Finished by someone allowed to change courses: the horse's running course of the
+    same product stops from that day (days already confirmed stay). From anyone else it is only recorded, the course is unchanged."""
+    if not has_perm(member, "meds.manage"):
+        return
+    ins = await db.treatment_instructions.find_one({"horse_id": horse_id, "course.type": "other", "course.status": "scheduled", "withdrawn": {"$ne": True},
+                                                   "product": {"$regex": f"^{re.escape(product.strip())}$", "$options": "i"}, "start_date": {"$lte": day}},
+                                                  {"_id": 0}, sort=[("start_date", -1)])
+    if ins:
+        await _cancel(member, ins, f"{status} in chat (message {src.get('message_id')})")

@@ -1,0 +1,43 @@
+{
+  "summary": "Independent re-run of the hardening work. The audit suite (audit/audit_env.py test) passed 40/40 on a clean run. On 7 fresh runs, 4 passed outright. The other 3 failed: run 1 with 1 failure, run 3 with 21 and run 4 with 13. The large failures were OSError Errno 99 'Cannot assign requested address'. The cause is the test client running out of local ports: the container allows only 1024 ports (32768-33791), about 965 were stuck in TIME_WAIT, and every requests.request call opens a new connection. One earlier failure was a Mongo AutoReconnect 'connection closed' 500 caused by the same port pressure. None of the failures point to a product bug. I reviewed the assertions in test_audit_findings.py and test_journeys.py: they really test the audit findings and have not been weakened (two small gaps are listed below). The five older isolated suites on :8002 all passed: reliability 13, portals_accounts 11, hri_declarations 12, antibiotics_leavers_tubes 7, meds_dailies 12 (55 in total). The test edits since HEAD~8 follow the agreed product rules and do not hide defects. I wrote 9 extra adversarial tests (audit/test_t1_adversarial.py) and all pass: a farrier tick leaves Accounts total and sections unchanged; Peptizole costs 18 per tube (2 tubes = 36) while antibiotics have amount, unit_price and qty all null; tubes of 0, -3 or 50 are rejected with 422; a deleted vet_board message is not recreated by two reliability checks; the reliability check is admin-only (403); reposting with the same client_id gives one message (plain and structured); a cancelled course rejects a stale tick with 409; portal users and staff get 403 on accounts/day; a racing weight alone adds no trip. Ad-hoc probes found 3 endpoints that answer 500 to a badly formed date. Read-only UI smoke on preview at 1920 and 390 px: Chats loads, Dailies shows 6 groups, /accounts/day shows the 4 sections in the right order with no Farrier and the correct footnote, and there is no horizontal overflow at 390 px. However, the 'Accounts & billing (retired — history only)' item does NOT show on the You tab for the auto-login admin. The only mutating calls were the app's own automatic POST /api/reliability/report device heartbeat; I posted nothing and ticked nothing.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/meds/confirm", "issue": "date '2026-13-45' returns 500 (ValueError: month must be in 1..12 from meds._d / date.fromisoformat). Should be 422."},
+      {"endpoint": "GET /api/meds/day?date=bad", "issue": "Returns 500 instead of 422."},
+      {"endpoint": "GET /api/dailies2?date=bad", "issue": "Returns 500 instead of 422. (accounts/day, portal and structured endpoints already return 422 correctly.)"},
+      {"endpoint": "POST /api/channels/{restricted}/messages (analyse=true)", "issue": "A message posted in the restricted Knockeen Accidents chat is still written to processing_jobs with status queued. ai.process_message (L327) and chat.py L340 then stop it, so nothing reaches AI, but confidential text sits in the AI job queue. Better to skip enqueue() for confidential/restricted channels."},
+      {"endpoint": "POST /api/meds/confirm", "issue": "Observation: yard_staff has horses.read_all, so demo_staff_c (barn C) can tick a barn A horse (200). The code comment says this is intended, but it means the 'outside your area' check in meds._course never applies to staff. Confirm this is the agreed rule."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "You.jsx Accounts group", "issue": "'Accounts & billing (retired — history only)' needs the accounts.manage permission, which only the 'accounts' role has (core.py L280). The auto-login admin, and the trainer, see only 'Accounts' and 'Invoice inbox', so the retired label the review request expects on the You tab is not shown to admin. Checked in the UI at 1920 and 390 px. I did not use View-as because it writes preview-role. Either add admin/trainer to accounts.manage for read-only history, or confirm that only the accounts role should see it.", "selector": "[data-testid='you-page']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "AccountsDay", "issues": ["Staff-only trips (racing_transport.staff_only) come back from the API but are never shown in the UI. That is fine if they are evidence only, but the people checking accounts cannot see them."]}
+    ]
+  },
+  "test_report_links": ["/app/audit/test_audit_findings.py", "/app/audit/test_journeys.py", "/app/audit/test_t1_adversarial.py", "/app/test_reports/pytest/audit_40.xml", "/app/test_reports/pytest/t1_adversarial.xml"],
+  "action_items": [
+    "Return 422 rather than 500 for badly formed dates in /api/meds/confirm, /api/meds/day and /api/dailies2 (wrap date.fromisoformat).",
+    "Decide whether admin/trainer should see 'Accounts & billing (retired — history only)' on the You tab; today only the accounts role sees it.",
+    "Optional: skip jobs.enqueue for restricted/confidential channels so their text never enters processing_jobs.",
+    "Test harness: use a requests.Session (keep-alive) in audit/test_journeys.call/today. Back-to-back runs run out of the 1024-port local range (Errno 99) and fail 13-21 tests spuriously."
+  ],
+  "critical_code_review_comments": [
+    "test_restricted_chat_never_reaches_ai only checks that no proposal was written. If the provider call raised and process_message caught it (L360), the test would still pass. Spy or monkeypatch ai.llm_json to prove it is never called.",
+    "test_weight_alone_is_not_departure_and_staff_only_is_not_chargeable wraps its staff-only/Accounts assertions in 'if staff:'. If /api/portal/staff ever returns empty, they are silently skipped. Assert that staff is non-empty.",
+    "test_simultaneous_medication_ticks_make_one_administration does not check the status codes it collects. Asserting exactly one 200 and the rest 409 would be stronger.",
+    "portals.accounts_day: qty is None when tubes is missing, but the amount still uses n=1. That is consistent for Peptizole/Antepsin but hides the quantity on older records.",
+    "test_portals_accounts_isolated.declare() hard-codes the DB name test_database_reliability. That is acceptable for an isolated suite, but reading it from env would be cleaner."
+  ],
+  "updated_files": ["/app/audit/test_t1_adversarial.py (new)"],
+  "success_rate": {"backend": "100% (40/40 audit + 55/55 older isolated + 9/9 adversarial). Audit suite flaky: 3 of 7 fresh runs failed (1, 21 and 13 failures), all from local port exhaustion, not product bugs", "frontend": "90% (all smoke checks pass except the retired Accounts & billing label not visible to admin)"},
+  "flaky_tests": ["audit suite: 3 of 7 fresh runs had failures (1/40, 21/40, 13/40), all OSError Errno 99 / Mongo AutoReconnect from local port exhaustion (port range 32768-33791, about 965 TIME_WAIT)"],
+  "seed_data_creation": "Only in the isolated databases yardapp_audit and test_database_reliability. Both were removed by audit_env.py teardown and reliability_env.py teardown. Nothing was written to preview data apart from the app's own automatic /api/reliability/report heartbeat.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Audit: export MONGO_URL; python audit/audit_env.py stop/setup/start; sleep 3; python audit/audit_env.py test. To run a single file: cd audit && DB_NAME=yardapp_audit python -m pytest -p no:xdist -p no:cacheprovider -c pytest.ini -q <file>. Wait about 30-60 s between repeated runs or you will hit Errno 99. Antibiotics must be chosen from the list (e.g. Doxivet) and vet_board procedures too (e.g. X-ray, Bloods), otherwise you get 422. meds_seed_isolated.py starts the reliability server itself."
+}

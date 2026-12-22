@@ -1,6 +1,7 @@
 # Accounts-by-day, Vet portal, Transport portal, Going Racing chat, portal role guard.
 # Runs ONLY against the isolated backend (:8002, db test_database_reliability) using preview auto-login + POST /api/preview-role.
 #   cd /app/backend && python -m pytest tests/test_portals_accounts_isolated.py -q -p no:xdist
+import os
 import uuid
 from datetime import date, datetime, timedelta
 
@@ -45,6 +46,13 @@ def ctx():
     return {"cid": next(c["id"] for c in chans if c["name"] == "Work"), "free": free, "staff": staff}
 
 
+def declare(h, day, course):  # Going Racing needs an HRI declaration (rule added after this test was written)
+    from pymongo import MongoClient
+    db = MongoClient(os.environ["MONGO_URL"])["test_database_reliability"]
+    db.hri_declarations.update_one({"key": f"{day}|{course}|{h['name'].casefold()}"}, {"$set": {"date": day, "racecourse": course, "race": "1", "off_time": "1:00PM",
+                                   "race_name": "TEST race", "horse_name": h["name"], "horse_id": h["id"], "active": True, "fixture": "TEST"}}, upsert=True)
+
+
 def post(cid, typ, entries):
     return S.post(f"{ISO}/channels/{cid}/structured", json={"client_id": f"TEST_{uuid.uuid4()}", "type": typ, "entries": entries})
 
@@ -70,7 +78,7 @@ class TestAccountsTreatments:
         assert byh[hp["id"]][0]["unit_price"] == 18 and byh[hp["id"]][0]["amount"] == 36 and byh[hp["id"]][0]["qty"] == 2
         assert byh[ha["id"]][0]["unit_price"] == 6.25 and byh[ha["id"]][0]["amount"] == 12.5
         assert tr["total"] >= 48.5 and a["total"] == round(sum(s["total"] for s in a["sections"]), 2)
-        assert [s["key"] for s in a["sections"]] == ["treatments", "veterinary", "racing", "transport"]
+        assert [s["key"] for s in a["sections"]] == ["treatments", "veterinary", "clipping", "racing_transport"]  # farrier is never an owner charge (2026-12-21)
 
     def test_accounts_role_guard(self):
         for r in ("barn_manager", "yard_staff", "driver", "visiting_vet"):
@@ -111,6 +119,8 @@ class TestGoingRacingTransport:
     def test_going_racing_and_ticks(self, ctx):
         h = ctx["free"][2:4]
         st = ctx["staff"][:2]
+        for x in h:
+            declare(x, D(0), "Fairyhouse")
         r = post(ctx["cid"], "going_racing", [{"horse_id": x["id"], "race_date": D(0), "racecourse": "Fairyhouse", "staff_ids": [s["user_id"] for s in st]} for x in h])
         assert r.status_code == 200, r.text
         m = r.json()
@@ -127,24 +137,25 @@ class TestGoingRacingTransport:
         r = tk(kind="horse", id=h[0]["id"], weight_kg=505.4)
         assert r.status_code == 200, r.text
         hh = next(x for x in r.json()["horses"] if x["id"] == h[0]["id"])
-        assert hh["went"] is True and hh["weight_kg"] == 505.4
+        assert hh.get("went") is None and hh["weight_kg"] == 505.4  # a weight alone no longer counts as proof of travel (audit 2026-12-21)
+        assert tk(kind="horse", id=h[0]["id"], went=True).status_code == 200
         assert tk(kind="horse", id=h[1]["id"], went=True).status_code == 200
         assert tk(kind="staff", id=st[0]["user_id"], went=True).status_code == 200
         future = post  # noqa
         assert S.get(f"{ISO}/portal/vet").status_code == 403
         role("trainer")
         d2 = S.get(f"{ISO}/dailies2", params={"date": D(0)}).json()
-        assert any(w["horse"]["id"] == h[0]["id"] and w["weight_kg"] == 505.4 for w in d2["racing_weights"])
+        assert any(w["horse"]["id"] == h[0]["id"] and float(w["value"]) == 505.4 and w["racing"] for w in d2["cards"]["weights"])  # racing weights now sit in the Weights card
         a = S.get(f"{ISO}/accounts/day", params={"date": D(0)}).json()
-        tr = next(x for x in section(a, "transport")["trips"] if x["racecourse"] == "Fairyhouse")
-        assert tr["miles_return"] == 80 and h[0]["name"] in tr["horses"] and st[0]["name"] in tr["staff"] and st[1]["name"] not in tr["staff"]
-        rc = next(x for x in section(a, "racing")["trips"] if x["racecourse"] == "Fairyhouse")
-        assert {x["name"] for x in rc["horses"]} == {h[0]["name"], h[1]["name"]}
+        tr = next(x for x in section(a, "racing_transport")["trips"] if x["racecourse"] == "Fairyhouse")  # racing + transport merged into one section
+        assert tr["miles_return"] == 80 and st[0]["name"] in tr["staff"] and st[1]["name"] not in tr["staff"] and tr["amount"] is None
+        assert {x["name"] for x in tr["horses"]} == {h[0]["name"], h[1]["name"]}
         hp = S.get(f"{ISO}/horses/{h[0]['id']}").json()
         assert "505.4" in str(hp), "racing weight not in horse profile"
 
     def test_future_tick_422(self, ctx):
         h = ctx["free"][4]
+        declare(h, D(2), "Navan")
         assert post(ctx["cid"], "going_racing", [{"horse_id": h["id"], "race_date": D(2), "racecourse": "Navan"}]).status_code == 200
         r = S.post(f"{ISO}/portal/transport/tick", json={"date": D(2), "racecourse": "Navan", "kind": "horse", "id": h["id"], "went": True})
         assert r.status_code == 422
@@ -172,7 +183,7 @@ class TestVetPortal:
         assert any(h["name"] in j["horses"] and j["amount"] is None for j in section(a, "veterinary")["jobs"])
         d2 = S.get(f"{ISO}/dailies2", params={"date": D(0)}).json()
         vr = next(x for x in d2["groups"]["veterinary"] if x["row_id"] == row["row_id"])
-        assert vr.get("vet_done")
+        assert vr.get("portal_done")  # renamed from vet_done when the farrier and clipping portals were added
         # untick (soft)
         role("visiting_vet")
         assert S.post(f"{ISO}/portal/vet/done", json={"date": D(0), "row_id": row["row_id"], "done": False}).status_code == 200

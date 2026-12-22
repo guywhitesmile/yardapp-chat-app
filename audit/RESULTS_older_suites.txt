@@ -1,0 +1,5 @@
+== test_reliability_isolated: 13 passed in 25.28s
+== test_portals_accounts_isolated: 11 passed in 0.74s
+== test_hri_declarations_isolated: 12 passed in 0.24s
+== test_antibiotics_leavers_tubes_isolated: 7 passed in 2.43s
+== test_meds_dailies_isolated: 12 passed in 3.82s
