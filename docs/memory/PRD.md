@@ -625,3 +625,21 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
     - Bad dates return 422 (meds/day, meds/confirm, dailies2).
   - Open decisions are in the report, under "Not done yet": retired Accounts visibility, showing staff-only trips, more than one trip per course per day, chargeability rules, single-day Finishers, staff ticking across barns, intelligence activation and AI spend.
   - Running the older suites needs a 3s wait after setup and the test Clerk keys from backend/.env. Do not override CLERK_* in the shell.
+
+## 2026-12-22 Hardening phase 2 (saved to GitHub branch dev/hardening-2026-12-21, SHA c5555529f3f90a5670d91dd07f0c7da792db3160; NOT deployed)
+- Legacy Accounts & Billing retired: routes, screens, candidate generation and navigation removed. Accounts-by-day is the only Accounts workflow. 16 disposable test charge_candidates were backed up and then removed from the test DB; the 2 invoices were kept. Script: scripts/migrate_retire_legacy_billing.py (dry run by default; not run on production)
+- Accounts: Peptizole/Antepsin are charged only per confirmed tube. Farrier work, weights and temperatures are never charged. Racing needs at least one horse to have travelled; staff-only and weight-only entries never count. Separate lorries to the same course and day are supported. Ownership is allocated by the date of the activity (ownership.py)
+- Medication: only authorised staff can confirm; racing office cannot. Duplicate, stale and cancelled-course confirmations are blocked. A one-day course shows start and finish with a single dose
+- Intelligence (intelligence.py): one suggestion-only reconciliation engine shown on the Attention page. It is off by default and makes no paid AI calls. It has daily/monthly caps and checkpoints, and confidential chats such as Knockeen Accidents are excluded from every AI route
+- Tests (isolated fictional Mongo): audit 65 passed / 1 skipped (rate limit). Older suites: reliability 13, portals 11, HRI 12, antibiotics 7, meds 12, all passing. Testing agent: iteration_42 (3 findings fixed)
+- Docs: audit/DEVELOPMENT_REPORT_2026-12-21.md, docs/ACCOUNTS_BUSINESS_RULES.md, docs/INTELLIGENCE_INTEGRATION.md, YARDAPP_FULL_APPLICATION_GUIDE.md (update header)
+- Pending Henry decisions: transport charging formula; vet, clipping, other medication and supply prices; historic ownership/Yardman rules; AI provider and spend cap; correction/reversal policy
+
+
+## 2026-12-22 Targeted corrections after independent review (new commit on dev/hardening-2026-12-21; NOT deployed, paid AI off)
+- Integrity: idempotent follow-on writes with a pending marker saved in the same write as each tick or confirmation (Vet/Farrier/Clipping, lorry, medication). They are repaired by the repeat request and by ledger.recover (start-up, every 3 minutes, /api/admin/recover). events.idem_key is unique. New horse-history events: transport.travelled / not_travelled
+- Medication: an atomic dose claim on the course record (course.claims) orders a cancellation and a confirmation strictly; stale claims are released by recovery
+- Intelligence: intelligence.py (review, comparison, reconciliation), intelligence_context.py (packet with photos/PDF/docx/voice, confidentiality exclusion plus final guard, validation, Anthropic sender), intelligence_budget.py (atomic reserve/settle ledger). Per-message extraction pauses while the review is on
+- Tests: audit 95 passed / 0 skipped (audit/test_phase3.py has 29 new tests); Ask test passed on its own; older isolated suites 55 passed
+- Docs: audit/DEVELOPMENT_REPORT_2026-12-22.md, docs/INTELLIGENCE_INTEGRATION.md
+

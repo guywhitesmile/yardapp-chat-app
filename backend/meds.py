@@ -294,6 +294,8 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
     _day(body.date)
     old = await db.administrations.find_one({"client_id": body.client_id}, {"_id": 0})
     if old:
+        if old.get("effects"):  # saved, but its horse history / operation link was interrupted: finish it now
+            await _adm_effects(old)
         return {"ok": True, "repeat": True, "administration": _adm_view(old)}  # the same tick sent again (retry after no signal): one record only
     ins = await _course(member, body.instruction_id)
     if ins.get("withdrawn"):  # its chat message was deleted: a tick queued on a phone before that is refused, never recorded
@@ -318,13 +320,29 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
         raise HTTPException(422, "Administration time is not valid")
     label = label_of(ins)
     tubes = body.tubes if body.status == "given" and not COURSES[ins["course"]["type"]].get("no_tubes") else None  # antibiotics and other medication aren't given in tubes
+    med_key = _dk(f"{ins['id']}:{body.date}", body.dose)
+    # The claim is taken on the course itself, atomically and only while it is still scheduled. A cancellation is a write on the same
+    # record, so the two are strictly ordered: a dose claimed first is genuine history; one arriving after the cancellation is refused.
+    claimed = await db.treatment_instructions.find_one_and_update(
+        {"id": ins["id"], "course.status": "scheduled", "withdrawn": {"$ne": True},
+         "$or": [{f"course.claims.{med_key}": {"$exists": False}}, {f"course.claims.{med_key}.c": body.client_id}]},
+        {"$set": {f"course.claims.{med_key}": {"c": body.client_id, "at": now_iso()}}}, projection={"_id": 0, "id": 1})
+    if not claimed:
+        ex = await db.administrations.find_one({"med_key": med_key}, {"_id": 0})
+        if ex:
+            raise HTTPException(409, f"Already recorded by {ex.get('confirmed_by_name') or 'someone else'} at {_clock(ex.get('administered_at'))}")
+        cur = await db.treatment_instructions.find_one({"id": ins["id"]}, {"_id": 0, "course.status": 1, "withdrawn": 1})
+        if cur and cur.get("course", {}).get("status") == "scheduled" and not cur.get("withdrawn"):
+            raise HTTPException(409, "Someone else is recording this dose right now")
+        raise HTTPException(409, "This horse is no longer scheduled for that day — the course was changed or cancelled")
     src = {**{k: (ins.get("source") or {}).get(k) for k in ("channel_id", "message_id", "item_idx")}, "instruction_id": ins["id"]}
     doc = base_doc(member["user_id"], instruction_id=ins["id"], horse_id=ins["horse_id"], product=label, medication=ins["course"]["type"],
                    planned_dose=str(tubes) if tubes else "", unit=(" tube" if tubes == 1 else " tubes") if tubes else "", route="",
                    tubes=tubes, due_at=f"{body.date}T12:00:00+00:00", local_date=body.date, scheduled_date=body.date,
                    status="given" if body.status == "given" else "omitted", administered_at=at, administered_by=member["user_id"],
                    confirmed_by_name=member.get("name"), recorded_at=now_iso(), reason=body.reason, client_id=body.client_id,
-                   occurrence_key=f"med:{ins['id']}:{body.date}:{uid()}", med_key=_dk(f"{ins['id']}:{body.date}", body.dose), dose=body.dose, source=src)
+                   occurrence_key=f"med:{ins['id']}:{body.date}:{uid()}", med_key=med_key, dose=body.dose, source=src,
+                   effects="pending", doses_per_day=doses, day_no=(_d(body.date) - _d(ins['start_date'])).days + 1, course_days=_days(ins['start_date'], ins['end_date']))
     try:
         await db.administrations.insert_one(doc)
     except DuplicateKeyError:
@@ -332,16 +350,42 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
         if ex and ex.get("client_id") == body.client_id:
             return {"ok": True, "repeat": True, "administration": _adm_view(ex)}
         raise HTTPException(409, f"Already recorded by {(ex or {}).get('confirmed_by_name') or 'someone else'} at {_clock((ex or {}).get('administered_at'))}")
-    what = (f"given ({tubes_txt(tubes)})" if tubes else "given") if body.status == "given" else "not given"
-    await record_event(member["user_id"], f"administration.{doc['status']}", [ins["horse_id"]], at,
-                       f"{label} {what}{f' (dose {body.dose} of {doses})' if doses > 1 else ''} — confirmed by {member.get('name')} (day {(_d(body.date) - _d(ins['start_date'])).days + 1} of {_days(ins['start_date'], ins['end_date'])})",
-                       ref={"collection": "administrations", "id": doc["id"]}, source=src, status="confirmed" if body.status == "given" else "observed")
-    if ins.get("op_id"):
-        await db.operations.update_one({"id": ins["op_id"]}, {"$addToSet": {"links": {"collection": "administrations", "id": doc["id"], "role": "administration"}},
-                                                              "$push": {"history": {"at": at, "processed_at": now_iso(), "by": member["user_id"],
-                                                                                    "administration": {"id": doc["id"], "status": doc["status"], "date": body.date}}}})
-    await audit(member["user_id"], "medication.confirm", "administration", doc["id"], {"instruction_id": ins["id"], "date": body.date, "status": doc["status"]})
+    await _adm_effects(doc)
     return {"ok": True, "administration": _adm_view(doc)}
+
+
+async def _adm_effects(doc: dict):
+    """Idempotent follow-on of a confirmed dose: horse history, operation link and audit. Repeated safely after an interruption."""
+    ins = await db.treatment_instructions.find_one({"id": doc["instruction_id"]}, {"_id": 0}) or {}
+    tubes, doses, by = doc.get("tubes"), doc.get("doses_per_day") or 1, doc.get("confirmed_by_name")
+    what = (f"given ({tubes_txt(tubes)})" if tubes else "given") if doc["status"] == "given" else "not given"
+    part = f" (dose {doc['dose']} of {doses})" if doses > 1 else ""
+    await record_event(doc["administered_by"], f"administration.{doc['status']}", [doc["horse_id"]], doc["administered_at"],
+                       f"{doc['product']} {what}{part} — confirmed by {by} (day {doc.get('day_no')} of {doc.get('course_days')})",
+                       ref={"collection": "administrations", "id": doc["id"]}, source=doc.get("source"), status="confirmed" if doc["status"] == "given" else "observed",
+                       idem_key=f"adm|{doc['id']}")
+    if ins.get("op_id"):
+        await db.operations.update_one({"id": ins["op_id"], "history.administration.id": {"$ne": doc["id"]}},
+                                       {"$addToSet": {"links": {"collection": "administrations", "id": doc["id"], "role": "administration"}},
+                                        "$push": {"history": {"at": doc["administered_at"], "processed_at": now_iso(), "by": doc["administered_by"],
+                                                              "administration": {"id": doc["id"], "status": doc["status"], "date": doc["scheduled_date"]}}}})
+    if not await db.audit.find_one({"action": "medication.confirm", "entity_id": doc["id"]}, {"_id": 1}):
+        await audit(doc["administered_by"], "medication.confirm", "administration", doc["id"], {"instruction_id": doc["instruction_id"], "date": doc["scheduled_date"], "status": doc["status"]})
+    await db.administrations.update_one({"id": doc["id"]}, {"$unset": {"effects": ""}})
+
+
+async def recover_effects(stale_s: int = 60) -> int:
+    """Doses saved whose follow-on writes never finished, and claims whose dose was never saved (released so the dose can be ticked)."""
+    cut, n = (now_dt() - timedelta(seconds=stale_s)).isoformat(), 0
+    for a in await find_all("administrations", {"effects": "pending", "recorded_at": {"$lt": cut}}, limit=500):
+        await _adm_effects(a)
+        n += 1
+    for ins in await find_all("treatment_instructions", {"course.claims": {"$exists": True, "$ne": {}}}, proj={"_id": 0, "id": 1, "course.claims": 1}, limit=2000):
+        for k, c in (ins["course"].get("claims") or {}).items():
+            if c.get("at", "") < cut and not await db.administrations.find_one({"client_id": c.get("c")}, {"_id": 1}):
+                await db.treatment_instructions.update_one({"id": ins["id"], f"course.claims.{k}.c": c.get("c")}, {"$unset": {f"course.claims.{k}": ""}})
+                n += 1
+    return n
 
 
 class ReasonIn(BaseModel):
@@ -370,9 +414,11 @@ async def correct(adm_id: str, body: ReasonIn, member: dict = Depends(active_mem
                                                                                                 "med_key_void": a["med_key"]}, "$unset": {"med_key": ""}})
     if not r.modified_count:
         raise HTTPException(409, "Already corrected")
+    # the corrected day can be ticked again: its claim on the course is released (only if still held by this confirmation)
+    await db.treatment_instructions.update_one({"id": a["instruction_id"], f"course.claims.{a['med_key']}.c": a.get("client_id")}, {"$unset": {f"course.claims.{a['med_key']}": ""}})
     await record_event(member["user_id"], "administration.corrected", [a["horse_id"]], now_iso(),
                        f"{a['product']} confirmation for {a['scheduled_date']} withdrawn by {member.get('name')}: {body.reason}",
-                       ref={"collection": "administrations", "id": adm_id}, source=a.get("source"), status="observed")
+                       ref={"collection": "administrations", "id": adm_id}, source=a.get("source"), status="observed", idem_key=f"adm|{adm_id}|corrected")
     await audit(member["user_id"], "medication.correct", "administration", adm_id, fix)
     return {"ok": True}
 

@@ -417,6 +417,10 @@ async def recover() -> dict:
         async for r in db[coll].find({"$or": [{"op_id": None}, {"op_id": {"$exists": False}}]}, {"_id": 0}):
             await sync("system:recover", coll, r, r.get("source"))
             fixed["unlinked"] += 1
+    import portals
+    import meds
+    fixed["portal_ticks"] = await portals.recover_effects()  # ticks / confirmations saved but whose follow-on writes were interrupted
+    fixed["administrations"] = await meds.recover_effects()
     if any(fixed.values()):
         log.warning("ledger recover: %s", fixed)
     return fixed
@@ -642,3 +646,16 @@ async def api_integrity(member: dict = Depends(require_perm("users.manage"))):
 @router.post("/admin/recover")
 async def api_recover(member: dict = Depends(require_perm("users.manage"))):
     return await recover()
+
+
+async def recover_loop(stop):
+    """Every few minutes, so an interrupted confirmation is repaired even if nobody repeats it."""
+    import asyncio
+    while not stop.is_set():
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=180)
+        except asyncio.TimeoutError:
+            try:
+                await recover()
+            except Exception as e:
+                log.error("recover loop: %s", e)

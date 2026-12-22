@@ -1,0 +1,5 @@
+.                                                                        [100%]
+==================================== PASSES ====================================
+=========================== short test summary info ============================
+PASSED test_t1_phase2_adversarial.py::test_ask_refusals_for_portal_and_staff_roles
+1 passed, 94 deselected in 0.13s

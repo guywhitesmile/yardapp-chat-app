@@ -14,7 +14,7 @@ PORT = int(os.environ.get("AUDIT_PORT", "8030"))
 FILES = os.environ.get("AUDIT_FILES_DIR", "/tmp/yardapp_audit_files")
 BLANK = ["EMERGENT_LLM_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CLERK_SECRET_KEY", "EMERGENT_EMAIL_KEY", "RESEND_API_KEY",
          "VAPID_PRIVATE_KEY", "VAPID_PUBLIC_KEY", "VAPID_CLAIM_EMAIL", "HRI_ACCOUNT_NUMBER", "HRI_PIN", "HRI_PASSWORD", "HRI_FERNET_KEY",
-         "WIW_EMAIL", "WIW_PASSWORD", "WIW_W_KEY", "WEBHOOK_CRON_SECRET", "PREVIEW_AUTO_LOGIN_EMAIL", "ADMIN_EMAIL", "INTEGRATION_PROXY_URL"]
+         "WIW_EMAIL", "WIW_PASSWORD", "WIW_W_KEY", "WEBHOOK_CRON_SECRET", "PREVIEW_AUTO_LOGIN_EMAIL", "ADMIN_EMAIL", "INTEGRATION_PROXY_URL", "INTELLIGENCE_PAID_AI_APPROVED"]
 
 
 def env() -> dict:
@@ -26,6 +26,8 @@ def env() -> dict:
         raise SystemExit("REFUSED: the audit environment only runs against a local MongoDB")
     if not AUDIT_DB.endswith("_audit"):
         raise SystemExit("REFUSED: the audit database name must end in _audit")
+    if "retryWrites" not in url:  # the local test MongoDB is a standalone server: retryable writes are not available on it
+        url += ("&" if "?" in url else "?") + "retryWrites=false"
     return {**{k: "" for k in BLANK}, "MONGO_URL": url, "DB_NAME": AUDIT_DB, "CLERK_PUBLISHABLE_KEY": "pk_test_audit_placeholder",
             "PROCESSING_WORKERS": "0", "NOTIFICATIONS_OFF": "1", "SEED_DEMO": "off", "FICTIONAL_DEV_MODE": "0", "LOCAL_STORAGE_DIR": FILES,
             "FEATURE_TASK_MANAGEMENT": "off", "INTELLIGENCE_SIMULATED": "1", "RELIABILITY_ALERT_EMAIL": "", "FILE_SIGNING_SECRET": os.environ.get("FILE_SIGNING_SECRET") or "audit-only-not-a-secret",

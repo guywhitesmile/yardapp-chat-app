@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core import db, now_iso, find_all, require_perm, get_config, set_config, horses_by_id, today_local, PORTAL_ROLES, record_event, base_doc
+from core import db, now_iso, uid, find_all, require_perm, get_config, set_config, horses_by_id, today_local, PORTAL_ROLES, record_event, base_doc
 
 router = APIRouter(prefix="/api")
 
@@ -112,7 +112,8 @@ async def _mark_source(op_id: str, to: str, frm: str, member: dict, note: str):
             r = await db[l["collection"]].update_one({"id": l["id"], "status": frm, "withdrawn": {"$ne": True}},
                                                      {"$set": {"status": to, "updated_at": now_iso()}, "$inc": {"version": 1},
                                                       "$push": {"history": {"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "from": frm, "to": to, "note": note}}})
-            if r.modified_count:
+            # re-sync when already moved too: an interrupted earlier attempt may have changed the source without its operation
+            if r.modified_count or await db[l["collection"]].find_one({"id": l["id"], "status": to}, {"_id": 1}):
                 await ledger.sync(member["user_id"], l["collection"], await db[l["collection"]].find_one({"id": l["id"]}, {"_id": 0}))
 
 
@@ -143,30 +144,57 @@ class VetDoneIn(BaseModel):
     done: bool = True
 
 
+def _pending(member: dict) -> dict:
+    """Written in the same update as the tick: the follow-on writes still owed. Cleared only after they all succeed."""
+    return {"effects": uid(), "effects_at": now_iso(), "effects_by": member["user_id"], "effects_by_name": member.get("name")}
+
+
+async def _tick_effects(kind: str, j: dict):
+    """Idempotent follow-on of a tick (horse history event + source activity + its operation). Safe to repeat after an interruption."""
+    coll, _, _, word = JOBS[kind]
+    actor = {"user_id": j["effects_by"], "name": j.get("effects_by_name")}
+    ref = {"collection": coll, "id": j["row_id"]}
+    if j["done"]:
+        await record_event(actor["user_id"], f"{kind}.done", j.get("horse_ids") or [], j["done_at"], f"{word} work done: {j['title']} — {j.get('done_by_name')}",
+                           ref=ref, idem_key=f"{coll}|{j['date']}|{j['row_id']}|{j['effects']}")
+        await _mark_source(j["op_id"], "reported_completed", "planned", actor, f"Ticked done in the {word} portal")
+    else:
+        await record_event(actor["user_id"], f"{kind}.undone", j.get("horse_ids") or [], j["undone_at"], f"{word} work un-ticked (not done): {j['title']} — {j.get('undone_by_name')}",
+                           ref=ref, status="observed", idem_key=f"{coll}|{j['date']}|{j['row_id']}|{j['effects']}")
+        await _mark_source(j["op_id"], "planned", "reported_completed", actor, f"{word} tick removed")
+    await db[coll].update_one({"date": j["date"], "row_id": j["row_id"], "effects": j["effects"]}, {"$unset": {"effects": "", "effects_at": ""}})
+
+
 async def _tick(kind: str, body: VetDoneIn, member: dict):
     coll, _, _, word = JOBS[kind]
     day = _day(body.date)
     if day > today_local():
         raise HTTPException(422, "Work can only be ticked on or after its day")
     if not body.done:  # untick: kept as a record, just no longer done; the horse record says so too
-        j = await db[coll].find_one_and_update({"date": day, "row_id": body.row_id, "done": True}, {"$set": {"done": False, "undone_by": member["user_id"], "undone_by_name": member.get("name"), "undone_at": now_iso()}})
+        from pymongo import ReturnDocument
+        j = await db[coll].find_one_and_update({"date": day, "row_id": body.row_id, "done": True},
+                                               {"$set": {"done": False, "undone_by": member["user_id"], "undone_by_name": member.get("name"), "undone_at": now_iso(), **_pending(member)}},
+                                               projection={"_id": 0}, return_document=ReturnDocument.AFTER)
         if not j:
-            if await db[coll].find_one({"date": day, "row_id": body.row_id}, {"_id": 1}):
-                return {"ok": True, "repeat": True}
-            raise HTTPException(404, "That job was not ticked")
-        await record_event(member["user_id"], f"{kind}.undone", j.get("horse_ids") or [], now_iso(), f"{word} work un-ticked (not done): {j['title']} — {member.get('name')}",
-                           ref={"collection": coll, "id": body.row_id}, status="observed")
-        await _mark_source(j["op_id"], "planned", "reported_completed", member, f"{word} tick removed")
+            j = await db[coll].find_one({"date": day, "row_id": body.row_id}, {"_id": 0})
+            if not j:
+                raise HTTPException(404, "That job was not ticked")
+            if j.get("effects"):  # a repeat after an interrupted untick finishes it
+                await _tick_effects(kind, j)
+            return {"ok": True, "repeat": True}
+        await _tick_effects(kind, j)
         return {"ok": True}
     row = next((r for r in await job_rows(kind, day, member) if r["row_id"] == body.row_id), None)
     if not row:
         raise HTTPException(404, "That job is not on this day's list")
     if row["done"]:
+        if row["done"].get("effects"):  # the earlier tick was saved but its follow-on was interrupted: repair, don't just say yes
+            await _tick_effects(kind, row["done"])
         return {"ok": True, "repeat": True}
     if row["state"] == "cancelled":
         raise HTTPException(409, "This request was cancelled")
     doc = {"date": day, "row_id": body.row_id, "op_id": row["op_id"], "title": row["title"], "horses": row["horses"], "horse_ids": row["horse_ids"],
-           "done": True, "done_by": member["user_id"], "done_by_name": member.get("name"), "done_at": now_iso()}
+           "done": True, "done_by": member["user_id"], "done_by_name": member.get("name"), "done_at": now_iso(), **_pending(member)}
     from pymongo.errors import DuplicateKeyError
     try:  # only one tick wins when two phones tick at the same moment (unique date + row)
         r = await db[coll].update_one({"date": day, "row_id": body.row_id, "done": {"$ne": True}}, {"$set": doc}, upsert=True)
@@ -174,10 +202,24 @@ async def _tick(kind: str, body: VetDoneIn, member: dict):
         return {"ok": True, "repeat": True}
     if not (r.modified_count or r.upserted_id):
         return {"ok": True, "repeat": True}
-    await record_event(member["user_id"], f"{kind}.done", row["horse_ids"], doc["done_at"], f"{word} work done: {row['title']} — {member.get('name')}",
-                       ref={"collection": coll, "id": body.row_id})
-    await _mark_source(row["op_id"], "reported_completed", "planned", member, f"Ticked done in the {word} portal")
+    await _tick_effects(kind, doc)
     return {"ok": True}
+
+
+async def recover_effects(stale_s: int = 60) -> int:
+    """Finishes any tick whose follow-on writes were interrupted (process stopped, connection lost) and never repeated."""
+    from datetime import timedelta
+    from core import now_dt
+    cut, n = (now_dt() - timedelta(seconds=stale_s)).isoformat(), 0
+    for kind, (coll, *_r) in JOBS.items():
+        for j in await find_all(coll, {"effects": {"$exists": True}, "effects_at": {"$lt": cut}}, limit=500):
+            await _tick_effects(kind, j)
+            n += 1
+    for t in await find_all("transport_trips", {"pending.0": {"$exists": True}, "pending.at": {"$lt": cut}}, limit=500):
+        for p in t["pending"]:
+            await _travel_effects(t["id"], p)
+            n += 1
+    return n
 
 
 @router.post("/portal/vet/done")
@@ -291,20 +333,42 @@ async def transport_tick(body: TickIn, member: dict = Depends(require_perm("port
         upd[f"{key}.went"] = body.went
     if body.weight_kg is not None:
         upd[f"{key}.weight_kg"] = round(body.weight_kg, 1)  # a weight alone is not taken as proof the horse travelled (Went is ticked separately)
-    await db.transport_trips.update_one({"id": t["id"]}, {"$set": upd, "$setOnInsert": {"miles_one_way": t["miles_one_way"]}}, upsert=True)
-    if body.weight_kg is not None:  # the racing weight also goes in the horse's weights (one reading per trip, corrected in place; shown in Dailies only on the Racing Weights card)
-        cid, kg = f"trip|{t['id']}|{body.id}", round(body.weight_kg, 1)
-        if await db.measurements.find_one({"client_id": cid}):
-            await db.measurements.update_one({"client_id": cid}, {"$set": {"value": str(kg), "updated_at": now_iso()}, "$push": {"history": {"value": str(kg), "by": member["user_id"], "at": now_iso()}}})
-        else:
-            at = now_iso()
-            doc = base_doc(member["user_id"], horse_id=body.id, type="weight", value=str(kg), unit="kg", occurred_at=at, occurred_precision="time",
-                           occurred_date=day, local_date=day, client_id=cid, recorder_id=member["user_id"], notes=f"Racing weight before the lorry — {body.racecourse}",
-                           source={"transport_trip": t["id"], "racecourse": body.racecourse})
-            await db.measurements.insert_one(doc)
-            await record_event(member["user_id"], "measurement.weight", [body.id], at, f"Racing weight {kg}kg — {body.racecourse}",
-                               ref={"collection": "measurements", "id": doc["id"]})
+    op = {"$set": upd, "$setOnInsert": {"miles_one_way": t["miles_one_way"]}}
+    p = None
+    if body.kind == "horse" and (body.went is not None or body.weight_kg is not None):  # owed to the horse's record, cleared only once written
+        p = {"token": uid(), "at": now_iso(), "horse_id": body.id, "went": body.went, "weight_kg": round(body.weight_kg, 1) if body.weight_kg is not None else None,
+             "by": member["user_id"], "by_name": member.get("name"), "date": day, "racecourse": body.racecourse}
+        op["$push"] = {"pending": p}
+    await db.transport_trips.update_one({"id": t["id"]}, op, upsert=True)
+    if p:
+        await _travel_effects(t["id"], p)
     return next(x for x in await trips(day) if x["id"] == t["id"])
+
+
+async def _travel_effects(trip_id: str, p: dict):
+    """Idempotent: the horse's travel and racing weight reach its record exactly once per tick, even after an interruption."""
+    from pymongo.errors import DuplicateKeyError
+    hid, day, course = p["horse_id"], p["date"], p["racecourse"]
+    if p.get("went") is not None:
+        await record_event(p["by"], "transport.travelled" if p["went"] else "transport.not_travelled", [hid], p["at"],
+                           f"{'Travelled' if p['went'] else 'Did not travel'} to {course} — confirmed by {p.get('by_name')} (lorry portal)",
+                           ref={"collection": "transport_trips", "id": trip_id}, status="confirmed" if p["went"] else "observed", idem_key=f"trip|{p['token']}")
+    if p.get("weight_kg") is not None:  # the racing weight also goes in the horse's weights (one reading per trip, corrected in place)
+        cid, kg = f"trip|{trip_id}|{hid}", p["weight_kg"]
+        doc = base_doc(p["by"], horse_id=hid, type="weight", value=str(kg), unit="kg", occurred_at=p["at"], occurred_precision="time",
+                       occurred_date=day, local_date=day, client_id=cid, recorder_id=p["by"], notes=f"Racing weight before the lorry — {course}",
+                       source={"transport_trip": trip_id, "racecourse": course})
+        try:
+            r = await db.measurements.update_one({"client_id": cid}, {"$setOnInsert": doc}, upsert=True)
+        except DuplicateKeyError:
+            r = None
+        m = await db.measurements.find_one({"client_id": cid}, {"_id": 0, "id": 1, "value": 1})
+        if not (r and r.upserted_id) and m["value"] != str(kg):
+            await db.measurements.update_one({"client_id": cid, "history.token": {"$ne": p["token"]}},
+                                             {"$set": {"value": str(kg), "updated_at": now_iso()}, "$push": {"history": {"value": str(kg), "by": p["by"], "at": p["at"], "token": p["token"]}}})
+        await record_event(p["by"], "measurement.weight", [hid], p["at"], f"Racing weight {kg}kg — {course}",
+                           ref={"collection": "measurements", "id": m["id"]}, idem_key=f"weight|{cid}")
+    await db.transport_trips.update_one({"id": trip_id}, {"$pull": {"pending": {"token": p["token"]}}})
 
 
 # ---------------- Accounts by day ----------------

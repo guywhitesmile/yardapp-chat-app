@@ -1,4 +1,12 @@
 > **Update 2026-12-21/22 (branch `dev/hardening-2026-12-21`). This supersedes the sections below wherever they differ.**
+> - **Corrections 2026-12-22:**
+>   - Interrupted portal and medication confirmations are now repaired automatically (repeat request, start-up and 3-minute recovery).
+>   - Doses are claimed on the course record, so a cancellation and a confirmation sent at the same moment are strictly ordered.
+>   - The intelligence engine is complete (one engine; photos, PDFs, Word and voice) and compares the specific product or procedure, status and date.
+>   - Confidential material is removed before any request is built.
+>   - The spending ledger is atomic (reserve, then settle).
+>   - See `audit/DEVELOPMENT_REPORT_2026-12-22.md` and `docs/INTELLIGENCE_INTEGRATION.md`.
+
 > - **Accounts:** the legacy Accounts & Billing system has been removed.
 >   - Gone: `/accounts`, `/dailies/accounts`, `/dailies/charges/:id`, `/invoices`, `charge_candidates` generation, the invoice inbox and mock Yardman.
 >   - You → Accounts (`/accounts/day`) is the only Accounts system. Its rules are in `docs/ACCOUNTS_BUSINESS_RULES.md`.
