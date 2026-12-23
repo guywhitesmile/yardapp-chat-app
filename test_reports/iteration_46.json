@@ -1,0 +1,33 @@
+{
+  "summary": "Retest of iteration 45 action items. All requested fixes verified. Backend: 29/30 pass (new test_iter46_retest.py + test_iter45_personnel_security.py, autotest DB). The only failure is a new minor bug: PUT /api/admin/role-matrix with a non-list grid value returns 500. UI (390px and 1920px, preview auto-admin): 1) Horse record no longer lists jobs twice. A vet_board X-ray and a farrier job were created through the Chats structured route and completed in the vet and farrier portals for demo horse Adamas (autotest DB, X-Yard-Env added by page.route). The overview cards show Veterinary 'X-ray · done 23 Dec' with count 1 and Horse Services 'Front shoes · done 23 Dec' with count 1. ?s=veterinary and ?s=care each show the work card once and no 'From the chats' row. 2) Role matrix: all six portal-only roles show only their own portal.* cell ticked, and all 34 of their cells are disabled. Trainer has 32/34 cells editable. A PUT that adds the portal roles to chat.use and incidents.report and removes their portal perm leaves the matrix unchanged, the farrier portal still answers 200 and /api/channels still answers 403. The matrix was restored afterwards. 3) HRI tab shows 'Daily automatic sync at 05:15 (Dublin) · Always on'. The only toggle left is hri_authorised. POST {auto_sync_enabled:false} leaves it true (main env; the call does nothing). 4) Bulk with a missing or DM add_channels id returns 400 and the user stays pending. A bad channel id on /members returns 404. barn_ids sent as 'A', [1,2], {} or null returns 422. 5) Course log at 390px: the date column stays on one line ('22 Dec'), the timed dose shows '07:30', the untimed one shows '(time not recorded)', and the pill reads 'Course in progress' (2/4 confirmed). 6) Regression: the Chats, Dailies, Horses and You tabs load. All six portals load through preview-role (vet, farrier, clipper, driver, chiropractor, physio). A queued ya_outbox item owned by another user was not POSTed after reload and an 'online' event, and it stays in the outbox for its owner.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/admin/role-matrix", "issue": "Returns 500 (TypeError: 'int' object is not iterable in save_role_matrix) when a grid value is not a list, e.g. {\"grid\":{\"chat.use\":5}}. Validate the body with Pydantic (grid: dict[str, list[str]]) so it returns 422. A string value is also accepted and split into characters."},
+      {"endpoint": "POST /api/admin/hri/settings", "issue": "The response includes current_version, which GET /api/admin/hri removes. Cosmetic inconsistency."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Course log (SectionViews.jsx fmtClock)", "issues": ["fmtClock formats in the device time zone, not Europe/Dublin. The times are correct in December (UTC = Dublin) but will be off for anyone whose phone is set to another time zone. Consider timeZone: 'Europe/Dublin'."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter46_retest.py", "/app/backend/tests/test_iter45_personnel_security.py", "/app/backend/tests/iter46_ui_seed.py", "/app/backend/tests/iter46_course_seed.py", "/app/test_reports/pytest/iter46.xml"],
+  "action_items": [
+    "Validate the PUT /api/admin/role-matrix body (grid: dict[str, list[str]]) so that bad input returns 422 instead of 500.",
+    "Optional: remove current_version from the POST /api/admin/hri/settings response; use Europe/Dublin in fmtClock."
+  ],
+  "critical_code_review_comments": [
+    "admin.py save_role_matrix takes a raw dict body. Any non-iterable grid value crashes it, and a string is turned into a set of characters (these are then filtered by the roles intersection, so nothing is escalated).",
+    "admin.py channel_members does not check that body.add and body.remove are lists of existing user ids (an admin-only route, low risk).",
+    "The iter45 test test_vet_farrier_trip_once asserts exactly one vet job done today on Ardmore Flyer, so another test in the same session that creates a vet job on that horse breaks it. iter46 uses Portlaw Breeze to avoid this."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter46_retest.py", "/app/backend/tests/iter46_ui_seed.py", "/app/backend/tests/iter46_course_seed.py"],
+  "success_rate": {"backend": "97% (29/30)", "frontend": "100%"},
+  "seed_data_creation": "Created only in the isolated <DB_NAME>_autotest database, which the conftest wipes at the start of the next session: a vet_board X-ray, a farrier job (both done in the portals) and an antepsin course with 2 doses for the demo horse Adamas. Nothing was written to the main DB. preview_role is back to trainer, the main-DB role_matrix config is untouched (no doc), demo users are still pending, and the test ya_outbox item was removed from the browser.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter46_retest.py tests/test_iter45_personnel_security.py -n 0. For UI checks on autotest data, add X-Yard-Env: autotest with page.route on /api/*. Seed with python tests/iter46_ui_seed.py and then tests/iter46_course_seed.py (the horse id is written to /tmp/iter46_horse). HRI only works in the main env (409 in autotest). The Admin HRI tab needs preview-role admin (POST /api/preview-role {role:'admin'}); set it back to trainer afterwards."
+}

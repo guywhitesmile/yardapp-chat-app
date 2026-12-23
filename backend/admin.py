@@ -127,11 +127,15 @@ async def role_matrix(admin: dict = Depends(require_perm("users.manage"))):
             "editable": has_perm(admin, "system.admin") or admin["role"] == "trainer"}
 
 
+class MatrixIn(BaseModel):
+    grid: dict[str, list[str]] = {}
+
+
 @router.put("/admin/role-matrix")
-async def save_role_matrix(body: dict, admin: dict = Depends(require_perm("users.manage"))):
+async def save_role_matrix(body: MatrixIn, admin: dict = Depends(require_perm("users.manage"))):
     if not (has_perm(admin, "system.admin") or admin["role"] == "trainer"):
         raise HTTPException(403, "Only the trainer or a system administrator can change role permissions")
-    grid = body.get("grid") or {}
+    grid = body.grid
     roles = set(ROLES) - {"pending"}
     value = {p: sorted((set(grid.get(p, PERMS[p])) & (roles - set(PORTAL_ROLES))) | (set(DEFAULT_PERMS[p]) & set(PORTAL_ROLES))) for p in PERMS}
     for p in ("system.admin",):  # nobody but admins ever gets system administration from the matrix

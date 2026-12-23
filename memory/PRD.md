@@ -670,3 +670,12 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - New tooling: audit/audit_ui.py + audit_ui_server.py (multi-user browser env on the fictional DB).
 
 
+
+## 2026-12-23 Phase 5 consolidated completion (preview only, NOT deployed; paid AI off)
+- Fixed: Python backup/restore (no mongodump); outbox and upload owner check; cache purge on revoke; back-dated dose keeps its day plus recorded_at; vet result kept on withdrawal; intelligence cap continues instead of skipping; HRI 05:15 sync always on
+- Horse record uses Dailies terms; professional work and trips come from the shared records, each shown once
+- Personnel: status filters, bulk approve and roles, multiple roles, chat groups, revoke, role matrix (portal roles locked). Server-enforced.
+- Tests: audit 120 passed; iter45/46 backend 30 passed; testing agent iteration_45/46 resolved
+- Report: audit/DEVELOPMENT_REPORT_PHASE5_2026-12-23.md
+- Next: deploy, then check the live 03:15 backup; link When I Work staff once they register; agree prices and ownership with Henry
+

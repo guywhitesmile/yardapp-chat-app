@@ -8,7 +8,7 @@ import { kindOf, stateOf, chatLink, opChat, medGroups, series } from "@/componen
 import { typeDef, formSummary } from "@/components/StructuredInput";
 
 const dm = (d) => (d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "—");
-const fmtClock = (iso) => new Date(iso).toLocaleTimeString("en-IE", { hour: "2-digit", minute: "2-digit" });
+const fmtClock = (iso) => new Date(iso).toLocaleTimeString("en-IE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Dublin" });
 const live = (xs) => (xs || []).filter((x) => !x.withdrawn);
 export const Sub = ({ children }) => <p className="text-[12px] font-bold text-[#6B7280] uppercase tracking-wide mt-5 mb-1.5">{children}</p>;
 export const HasExtra = createContext(false);
