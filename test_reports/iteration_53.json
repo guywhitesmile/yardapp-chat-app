@@ -1,0 +1,24 @@
+{
+  "summary": "Retest of the iteration_52 findings on the live preview at 390x844. All 4 fixes and the regression checks pass. (1) GET /api/intelligence/suggestions returns horse_name ('Adamas') for findings with a horse_id. The Dailies row reads '1 question · 6 to check · Copper Tide, Adamas' today and '1 to check · Adamas' for 2026-12-22, with no trailing separator. Every attention card header shows ' · ADAMAS' (intel-horse-name-<fp>). (2) /dailies/attention?date=2026-12-22 shows only TEST_fp_old: 0 attention-position, 0 Clarify and 0 Activity cards. ?date=2026-12-23 still shows the Copper Tide 'Was this vet work done?' question plus the 6 findings for that day. (3) Quick tap after a reload, with the saved screen showing: I clicked 'Not needed' on the #ya-snap overlay before the live button existed. 5 of 5 valid trials worked (q4, q5, q3, q2, q1). Each sent exactly one POST for the right fp, and the card disappeared. My first 3 attempts are not counted: they clicked off-screen coordinates for cards below the fold, so the tap never landed. (4) Admin > ai: the toggle opens a confirm ('Turn the AI review off? ...'). Cancelling sent no request, and the toggle stayed On after a reload. The recent-runs line reads 'Wed, 23 Dec, 18:04 · done · 0 messages read'. I did not press Run review now or Save. Preview role is switched back to trainer. Regression: Chats, Dailies and the horse page (Adamas) load with no console errors and no horizontal overflow (scrollWidth 390).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "/dailies/attention?date=<past day>", "issues": ["The page does not say which date it is showing (only 'Dailies' back link + findings). Optional: show the date heading, e.g. 'Tue, 22 Dec'."]},
+      {"screen": "Admin > ai", "issues": ["Optional: 'Run review now' (a paid action) has no confirmation, unlike the toggle."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/iter53_intel_seed.py"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "snapshot.js reveal(): a tap is replayed only when the saved copy's path matches and the tap is under 3 s old. This is fine. A tap on a card that is in the saved copy but not on the live screen (e.g. already closed on another phone) is silently ignored, which is acceptable.",
+    "index.html captures taps only on button[data-testid] and a[data-testid] elements, so a button without a data-testid on a saved screen still does nothing on a cold-start tap."
+  ],
+  "updated_files": ["/app/backend/tests/iter53_intel_seed.py (new test helper)"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "PREVIEW DB: TEST_intel_msg_1 message and intelligence_suggestions TEST_fp_1, TEST_fp_old and TEST_fp_q1..q5 (horse Adamas). All deleted afterwards (1 message and 7 suggestions removed, 0 TEST_ left). No AI run was triggered and no settings were changed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use backend/tests/iter53_intel_seed.py seed|clean|show (it seeds 7 findings, 5 of them q1..q5 for quick-tap tests). For cold-start tap tests, click the '#ya-snap [data-testid=intel-dismiss-<fp>]' copy by its coordinates using page.mouse and only for cards that are visible on screen. The overlay does not scroll. Dailies snapshots are reused only when the query string and the day match."
+}

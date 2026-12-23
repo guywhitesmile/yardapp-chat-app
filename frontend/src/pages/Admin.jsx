@@ -149,7 +149,7 @@ function AiReview() {
     delete body.times;
     try { const r = await api.put("/admin/intelligence", body); setF({ ...r.data, times: r.data.review_times.join(", ") }); toast.success("Saved"); reload(); } catch (e) { toast.error(errMsg(e)); }
   };
-  const run = async () => { try { const r = await api.post("/admin/intelligence/run"); toast.success(`Review: ${r.data.status}`); reload(); } catch (e) { toast.error(errMsg(e)); } };
+  const run = async () => { if (!window.confirm("Run a paid AI review of the latest chats now?")) return; try { const r = await api.post("/admin/intelligence/run"); toast.success(`Review: ${r.data.status}`); reload(); } catch (e) { toast.error(errMsg(e)); } };
   const sp = data.spend || {};
   const field = (k, label, extra = {}) => <label className="block text-[13px] text-[#56625a]">{label}<input className={inputCls} value={f[k] ?? ""} onChange={(e) => setF({ ...f, [k]: e.target.value })} data-testid={`ai-${k}`} {...extra} /></label>;
   return (

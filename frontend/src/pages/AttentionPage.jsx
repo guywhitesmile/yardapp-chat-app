@@ -94,6 +94,7 @@ export default function AttentionPage() {
   return (
     <Page testid="attention-page">
       <Back to="/dailies" label="Dailies" />
+      {!live && <p className="text-[15px] font-semibold text-[#18261e] mt-3" data-testid="attention-date">{new Date(`${day}T12:00:00Z`).toLocaleDateString("en-IE", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</p>}
       {live && loading && !data ? <Spinner /> : !items.length ? (sug?.length ? null : <p className="text-[17px] font-semibold mt-8" data-testid="attention-empty">Nothing needs you right now.</p>) : <>
         <div className="flex items-center justify-between mt-3.5">
           <p className="text-[14px] text-[#6B7280]" data-testid="attention-position">{horse} · {Math.min(i, items.length - 1) + 1} of {items.length}</p>
