@@ -13,3 +13,5 @@ async def main():
     print('Focused browser recheck:',sum(r['pass'] for r in RESULT),'/',len(RESULT),'passed')
     return 0 if all(r['pass'] for r in RESULT) else 1
 if __name__=='__main__':raise SystemExit(asyncio.run(main()))
+
+# Re-run after awaiting the controlled role checkbox's backend response.
