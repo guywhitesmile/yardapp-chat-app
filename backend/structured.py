@@ -171,6 +171,14 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
         return {"collection": "structured_entries"}
     import ledger
     done, stop = _closes(t, v)
+    if t == "stomach_scope" and v.get("mode") == "Record result" and v.get("result") == "Result pending":
+        # performed, result to follow: the SAME open request shows Results pending everywhere (portal, Dailies, horse); nothing completes or is charged
+        found = await _open_matches(t, hid, v, day, False)
+        if len(found) == 1:
+            import portals
+            await portals.pending_from_chat("vet", found[0]["id"], member, entry.get("note"), src)
+            return {"collection": "plans", "id": found[0]["id"], "linked": True, "pending": True}
+        return {"collection": "structured_entries"}
     if done or stop:  # a completion, result, cancellation or postponement belongs to the open request for this same work, not a new activity
         found = await _open_matches(t, hid, v, day, done)
         open_ = found[0] if len(found) == 1 else None
@@ -485,6 +493,8 @@ async def complete_structured(member, msg: dict) -> dict:
     rows = await _save(member, p["type"], p["entries"], source, {"message_id": msg["id"], "channel_id": msg["channel_id"]})
     st = {"type": p["type"], "label": label, "entries": [{k: r[k] for k in ("id", "horse_id", "horse_name", "values", "status")} for r in rows]}
     await db.messages.update_one({"id": msg["id"]}, {"$set": {"structured": st}, "$unset": {"structured_pending": "", "st_claim": ""}})
+    import notify_ops
+    await notify_ops.work_requested(msg["id"], member)
     return {**{k: v for k, v in msg.items() if k not in ("structured_pending", "st_claim")}, "structured": st}
 
 

@@ -168,7 +168,8 @@ def test_reconciliation_is_off_by_default_and_only_suggests():
     assert again["kept"] == 0 and again["consolidated"] >= 2, again
     assert call("demo_staff_a", "GET", "/api/intelligence/suggestions").status_code == 403
     fp = mine["Front shoe replaced"]["fp"]
-    assert call("demo_trainer", "POST", f"/api/intelligence/suggestions/{fp}/review", json={"action": "not_material"}).status_code == 200
+    assert call("demo_trainer", "POST", f"/api/intelligence/suggestions/{fp}/review", json={"action": "not_material"}).status_code == 422  # a reason is required
+    assert call("demo_trainer", "POST", f"/api/intelligence/suggestions/{fp}/review", json={"action": "not_material", "note": "AUDIT already known"}).status_code == 200
     call(ADMIN, "PUT", "/api/admin/intelligence", json={"enabled": False, "provider": "none"})
 
 

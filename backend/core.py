@@ -235,6 +235,9 @@ async def record_event(actor_id: str, etype: str, horse_ids: list, occurred_at: 
     else:
         await db.events.insert_one(ev)
     await outbox("event.recorded", {"event_id": ev["id"], "type": etype})
+    if horse_ids:  # a newly saved record closes any open AI finding it answers, with no second confirmation
+        import intelligence
+        intelligence.recheck_soon(horse_ids)
     return clean(ev)
 
 
@@ -263,7 +266,7 @@ ROLE_LABELS = {"admin": "System administrator", "trainer": "Trainer", "accounts"
                "yard_staff": "Yard staff", "medication_staff": "Medication staff", "visiting_vet": "Vet (portal)", "farrier": "Farrier (portal)", "clipper": "Clipper (portal)", "driver": "Lorry driver", "chiropractor": "Chiropractor (portal)", "physio": "Physio (portal)", "pending": "Awaiting approval"}
 # vets and lorry drivers only ever see their own portal: every other part of the API is closed to them
 PORTAL_ROLES = {"visiting_vet": "vet", "farrier": "farrier", "clipper": "clipping", "driver": "transport", "chiropractor": "chiropractor", "physio": "physio"}
-PORTAL_PATHS = ("/api/portal/", "/api/push/", "/api/reliability/")
+PORTAL_PATHS = ("/api/portal/", "/api/push/", "/api/reliability/", "/api/notifications")
 PORTAL_EXACT = {"/api/me", "/api/presence"}
 ACTIVE = set(ROLES) - {"pending"}
 PERMS = {

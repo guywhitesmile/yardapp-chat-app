@@ -51,7 +51,11 @@ const CONCERN = { completed_unconfirmed: "Done, not confirmed", missing_result: 
   possible_duplicate: "Possible duplicate", unrecorded_visit: "Visit not recorded", transport_discrepancy: "Transport difference", other: "To check" };
 
 export function Suggestions({ data, reload }) {
-  const act = async (fp, action) => { try { await api.post(`/intelligence/suggestions/${fp}/review`, { action }); reload(); } catch (e) { toast.error(errMsg(e)); } };
+  const act = async (fp, action) => {
+    const note = action === "not_material" ? window.prompt("Why is this not needed?") : "";
+    if (note === null || (action === "not_material" && note.trim().length < 3)) { if (note !== null) toast.error("Give a short reason"); return; }
+    try { await api.post(`/intelligence/suggestions/${fp}/review`, { action, note }); reload(); } catch (e) { toast.error(errMsg(e)); }
+  };
   if (!data?.length) return null;
   return (
     <section className="mt-6" data-testid="intel-suggestions">

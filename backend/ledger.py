@@ -27,7 +27,7 @@ def derive(collection: str, r: dict) -> str | None:
         if s == "reported_completed" and r.get("verification") == "verified":
             return "verified_completed"
         return {"planned": "planned", "rescheduled": "rescheduled", "cancelled": "cancelled", "reported_completed": "reported_completed",
-                "verified_completed": "verified_completed", "open": "observed"}.get(s, "planned")
+                "verified_completed": "verified_completed", "open": "observed", "not_done": "confirmed_not_done"}.get(s, "planned")
     if collection == "service_requests":
         return {"requested": "planned", "scheduled": "planned", "rescheduled": "rescheduled", "completed": "verified_completed" if r.get("verified_by") else "reported_completed",
                 "cancelled": "cancelled", "not_done": "confirmed_not_done"}.get(s, "planned")
@@ -587,17 +587,21 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     note_of = lambda o: next((course_note[l["id"]] for l in o.get("links") or [] if l.get("collection") == "treatment_instructions" and l["id"] in course_note), None)
     hs = await horses_by_id({h for o in ops for h in o.get("horse_ids") or []})
     past = date < today_local()
+    import outcomes as oc
     groups = {}
     for o in ops:
         on_day = view_as_of(o, date) if past else None
         if past and on_day is None and (o.get("occurred_date") or "") != date:
             continue
         v = on_day or {}
+        mv = oc.moved_info(o, date)
         for hids, row_state, day_state, det in horse_rows(o, v, past):
             st = row_state
             if st in ("planned", "rescheduled") and (det.get("occurred_date") or "9999") < today_local():
                 st = "unconfirmed"
+            row_mv = {k: x for k, x in mv.items() if k != "moved_to" or (det.get("occurred_date") or date) != date}
             groups.setdefault(GROUPS.get(o.get("category")) or o.get("group") or "other", []).append({
+                **row_mv, "version": o.get("version"),
                 "op_id": o["id"], "row_id": f"{o['id']}:{','.join(hids)}" if len(hids) < len(o.get("horse_ids") or []) else o["id"], "category": o.get("category"),
                 "horses": [hs.get(h, {}).get("name") for h in hids], "horse_ids": list(hids), "partial": o.get("partial", False),
                 "title": v.get("title") or o.get("title"), "state": st, "state_on_day": (day_state or "not_yet_reported") if past else st, "course_note": note_of(o),
@@ -626,6 +630,9 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
                 r["portal_done"] = {"by": j.get("done_by_name"), "at": j["done_at"], "word": word.lower(), "result": j.get("result"), "notes": j.get("notes")}
             elif j:
                 r["portal_pending"] = {"by": j.get("pending_by_name"), "at": j.get("pending_at"), "word": word.lower(), "notes": j.get("notes")}
+    for rows in out["groups"].values():
+        for r in rows:
+            r["options"] = oc.options_for(r, member, date)
     return out
 
 

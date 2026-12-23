@@ -39,6 +39,22 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: staff-reminders
+    description: "16:00 Dublin: one reminder per person for the work their roles still have open today"
+    cron: "0 16 * * *"
+    timezone: "Europe/Dublin"
+    endpoint: "{{BASE_URL}}/api/cron/reminders"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
+  - name: henry-summary
+    description: "17:30 Dublin: Henry's summary of today's unresolved exceptions, only when there are any"
+    cron: "30 17 * * *"
+    timezone: "Europe/Dublin"
+    endpoint: "{{BASE_URL}}/api/cron/henry-summary"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
   - name: ai-review-afternoon
     description: "Supervised AI review of ordinary chats against the yard records at 16:30 Dublin time, before the evening reminders"
     cron: "30 16 * * *"

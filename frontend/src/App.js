@@ -240,6 +240,8 @@ function Signed() {
 function Gate() {
   const { isLoaded, isSignedIn } = useAuth();
   if (!isLoaded) return localStorage.getItem("ya_me") ? <Signed /> : <Spinner label="Opening YardApp" />;
+  // reopened with no signal: sign-in can't be checked, so the same person keeps their saved copy and their queue (sent once signal returns, under their own identity)
+  if (!isSignedIn && navigator.onLine === false && localStorage.getItem("ya_me")) return <Signed />;
   return isSignedIn ? <Signed /> : <Navigate to="/phone" replace />;
 }
 

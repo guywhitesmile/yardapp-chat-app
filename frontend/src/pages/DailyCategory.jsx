@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useFetch, todayDublin, fmtTime } from "@/lib/api";
 import { Spinner, ErrorNote } from "@/components/Shell";
@@ -10,6 +10,7 @@ import { HriResult } from "@/pages/Portal";
 import { Link } from "react-router-dom";
 import { chatLink } from "@/components/horse/records";
 import { scoops } from "@/components/StructuredInput";
+import { OutcomeMenu, OutcomeNote } from "@/components/OutcomeMenu";
 
 const dm = (d) => (d ? new Date(d + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "");
 const meta = (r) => [fmtTime(r.at), r.by, r.note].filter(Boolean).join(" · ");
@@ -82,22 +83,26 @@ function MonitoringCards({ c, leavers }) {
 }
 
 // Horse Services: Farrier and Clipping each as a card; ticked off in the farrier's / clipper's own Dailies
-function JobCard({ title, color, rows, d, onOpen, testid }) {
+function JobCard({ title, color, rows, d, onOpen, testid, reload, date }) {
   return (
     <DropCard title={title} color={color} n={rows.length} testid={testid}>
       {rows.map((r) => {
         const done = r.portal_done;
         const st = done ? "reported_completed" : d?.past ? r.state_on_day : r.state;
         return (
-          <button key={r.row_id} type="button" onClick={() => onOpen(r.op_id)} className="w-full flex items-center gap-3 px-4 py-2.5 border-t border-[#eef0ea] text-left active:bg-[#f4f6f1]" data-testid={`${testid}-row-${r.row_id}`}>
-            <span className="flex-1 min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{r.horses.filter(Boolean).join(", ") || "—"}</b>
+          <div key={r.row_id} className="flex items-center border-t border-[#eef0ea] pr-1">
+          <button type="button" onClick={() => onOpen(r.op_id)} className="flex-1 min-w-0 flex items-center gap-3 px-4 py-2.5 text-left active:bg-[#f4f6f1]" data-testid={`${testid}-row-${r.row_id}`}>
+            <span className="flex-1 min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] break-words">{r.horses.filter(Boolean).join(", ") || "—"}</b>
               <span className="block text-[14px] text-[#374151]">{r.title}</span>
-              <small className={`block text-[12.5px] font-semibold ${done ? "text-[#15803D]" : "text-[#8a948c]"}`} data-testid={`${testid}-status-${r.row_id}`}>
-                {done ? `Done by ${done.word}${done.by ? ` · ${done.by}` : ""} ${fmtTime(done.at)}` : r.portal_pending ? `Results pending · ${r.portal_pending.word}${r.portal_pending.by ? ` · ${r.portal_pending.by}` : ""}` : STATE_LABEL[st] || st}</small>
+              <OutcomeNote r={r} testid={`${testid}-outcome-${r.row_id}`} />
+              {!r.moved_to && <small className={`block text-[12.5px] font-semibold ${done ? "text-[#15803D]" : "text-[#8a948c]"}`} data-testid={`${testid}-status-${r.row_id}`}>
+                {done ? `Done by ${done.word}${done.by ? ` · ${done.by}` : ""} ${fmtTime(done.at)}` : r.portal_pending ? `Results pending · ${r.portal_pending.word}${r.portal_pending.by ? ` · ${r.portal_pending.by}` : ""}` : STATE_LABEL[st] || st}</small>}
               {done?.result && <small className="block text-[12.5px] text-[#18261e]" data-testid={`${testid}-result-${r.row_id}`}>Result: {done.result}</small>}
               {(done?.notes || r.portal_pending?.notes) && <small className="block text-[12.5px] text-[#56625a]">Notes: {done?.notes || r.portal_pending.notes}</small>}</span>
             <ChevronRight className="h-4 w-4 text-[#C4C8CD] shrink-0" />
           </button>
+          <OutcomeMenu r={r} date={date} onDone={reload} testid={`${testid}-${r.row_id}`} />
+          </div>
         );
       })}
     </DropCard>
@@ -131,7 +136,8 @@ function TripCard({ t }) {
 }
 
 const SECTIONS = [
-  ["Needs checking", (s, r) => r.abnormal || r.needs_review || s === "unconfirmed"], ["Done", (s) => s === "reported_completed" || s === "verified_completed"],
+  ["Needs checking", (s, r) => !r.moved_to && (r.abnormal || r.needs_review || s === "unconfirmed")], ["Done", (s) => s === "reported_completed" || s === "verified_completed"],
+  ["Rescheduled", (s, r) => !!r.moved_to],
   ["Planned", (s) => ["planned", "rescheduled", "instructed", "mixed"].includes(s)], ["Noted", (s) => s === "observed"],
   ["Cancelled or not done", (s) => s === "cancelled" || s === "confirmed_not_done"], ["Not reported yet", (s) => s === "not_yet_reported"],
 ];
@@ -141,7 +147,7 @@ function when(r, date) {
   return r.date && r.date !== date ? shortDate(r.date) : r.date === date || r.precision === "reported" ? "Time not stated" : "Date not stated";
 }
 
-function OpRows({ rows, d, date, onOpen }) {
+function OpRows({ rows, d, date, onOpen, reload }) {
   const st = (r) => (r.portal_done ? "reported_completed" : d?.past ? r.state_on_day : r.state);  // ticked off by the vet in their portal counts as done
   const used = new Set();
   return SECTIONS.map(([name, test]) => {
@@ -151,11 +157,16 @@ function OpRows({ rows, d, date, onOpen }) {
     return (<div key={name} data-testid={`category-section-${name.split(" ")[0].toLowerCase()}`}>
       <Sec>{name}</Sec>
       {list.map((r) => (
-        <Item key={r.row_id || r.op_id} testid={`op-row-${r.row_id || r.op_id}`} onClick={() => onOpen(r.op_id)} title={r.horses.filter(Boolean).join(", ") + (r.partial ? " (+ others)" : "") || "—"}
+        <div key={r.row_id || r.op_id} className="flex items-center">
+        <div className="flex-1 min-w-0">
+        <Item testid={`op-row-${r.row_id || r.op_id}`} onClick={() => onOpen(r.op_id)} title={r.horses.filter(Boolean).join(", ") + (r.partial ? " (+ others)" : "") || "—"}
           line={r.title + (r.portal_done?.result ? ` — result: ${r.portal_done.result}` : "") + (r.portal_done?.notes || r.portal_pending?.notes ? ` — notes: ${r.portal_done?.notes || r.portal_pending.notes}` : "")} muted={["planned", "rescheduled", "instructed"].includes(st(r))} strike={st(r) === "cancelled"}
-          warn={r.course_note || (r.abnormal ? "Above the yard's temperature threshold" : r.needs_review ? "Messages disagree — check" : st(r) === "unconfirmed" ? STATE_LABEL.unconfirmed : null)}
-          meta={`${when(r, date)}${d.past && r.state !== r.state_on_day ? ` · later: ${STATE_LABEL[r.state] || r.state}` : ""}`}
+          warn={r.course_note || (r.moved_to ? `Rescheduled to ${shortDate(r.moved_to.to_date)} · ${r.moved_to.reason}${r.moved_to.by_name ? ` · ${r.moved_to.by_name}` : ""}` : r.abnormal ? "Above the yard's temperature threshold" : r.needs_review ? "Messages disagree — check" : st(r) === "unconfirmed" ? STATE_LABEL.unconfirmed : null)}
+          meta={`${when(r, date)}${r.moved_from ? ` · moved from ${shortDate(r.moved_from.from_date)}` : ""}${r.last_outcome && ["cancel", "not_done"].includes(r.last_outcome.action) ? ` · ${r.last_outcome.reason}` : ""}${d.past && r.state !== r.state_on_day ? ` · later: ${STATE_LABEL[r.state] || r.state}` : ""}`}
           tag={r.portal_done ? `done by ${r.portal_done.word}${r.portal_done.by ? ` · ${r.portal_done.by}` : ""}` : r.portal_pending ? "results pending" : r.verification === "verified" ? "verified" : ["reported_completed"].includes(st(r)) ? "reported, not verified" : null} />
+        </div>
+        <OutcomeMenu r={r} date={date} onDone={reload} testid={`op-${r.row_id || r.op_id}`} />
+        </div>
       ))}
     </div>);
   });
@@ -164,9 +175,10 @@ function OpRows({ rows, d, date, onOpen }) {
 export default function DailyCategory() {
   const { group, sub } = useParams();
   const [date, setDate] = useDay();
-  const [open, setOpen] = useState(null);
+  const [qp] = useSearchParams();
+  const [open, setOpen] = useState(qp.get("op"));  // opened from Requires Attention: straight to that exact piece of work
   const meds = group === "treatments";
-  const { data: d, error, loading } = useFetch(meds ? null : `/dailies2?date=${date}`, [date], { every: 10000 });
+  const { data: d, error, loading, reload } = useFetch(meds ? null : `/dailies2?date=${date}`, [date], { every: 10000 });
   const label = (GROUPS.find(([k]) => k === group) || [])[1] || "Other";
   const all = d?.groups?.[group] || [];
   const svc = group === "services";
@@ -185,12 +197,12 @@ export default function DailyCategory() {
         <ErrorNote error={error} />
         {meds ? <MedChecklist date={date} only={sub} /> : loading && !d ? <Spinner /> : d && <>
           {cards && <MonitoringCards c={cards} leavers={d.leavers || []} />}
-          {svc && <JobCard title="Farrier" color="#5b4a3a" rows={farrier} d={d} onOpen={setOpen} testid="farrier-card" />}
-          {svc && <JobCard title="Clipping" color="#3d4a5c" rows={clipping} d={d} onOpen={setOpen} testid="clipping-card" />}
-          {svc && <JobCard title="Chiropractor" color="#4a3d5c" rows={chiro} d={d} onOpen={setOpen} testid="chiropractor-card" />}
-          {svc && <JobCard title="Physio" color="#3d5c55" rows={physio} d={d} onOpen={setOpen} testid="physio-card" />}
+          {svc && <JobCard title="Farrier" color="#5b4a3a" rows={farrier} d={d} onOpen={setOpen} testid="farrier-card" reload={reload} date={date} />}
+          {svc && <JobCard title="Clipping" color="#3d4a5c" rows={clipping} d={d} onOpen={setOpen} testid="clipping-card" reload={reload} date={date} />}
+          {svc && <JobCard title="Chiropractor" color="#4a3d5c" rows={chiro} d={d} onOpen={setOpen} testid="chiropractor-card" reload={reload} date={date} />}
+          {svc && <JobCard title="Physio" color="#3d5c55" rows={physio} d={d} onOpen={setOpen} testid="physio-card" reload={reload} date={date} />}
           {trips.map((t) => <TripCard key={t.id || t.racecourse} t={t} />)}
-          <OpRows rows={rows} d={d} date={date} onOpen={setOpen} />
+          <OpRows rows={rows} d={d} date={date} onOpen={setOpen} reload={reload} />
           {rows.length > 0 && <p className="text-[12px] text-[#8a948c] mt-5 text-center">Tap any item for the messages, charges and history</p>}
           {!rows.length && !cards && !svc && !trips.length && <p className="text-[15px] text-[#56625a] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>}
         </>}

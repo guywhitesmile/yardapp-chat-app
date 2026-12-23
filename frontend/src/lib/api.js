@@ -69,6 +69,24 @@ export const writeCache = (path, data) => { try { localStorage.setItem(cacheKey(
 export const unreadTotal = () => (readCache("/channels")?.data || []).filter((c) => !c.archived).reduce((a, c) => a + (c.unread || 0), 0);
 
 // Shows the last copy saved on this phone instantly (like WhatsApp), then refreshes quietly from the server.
+// one tiny shared "has anything changed?" check for every open shared screen (not one poll per screen)
+const watchers = new Set();
+let lastV = null, watchT = null;
+function onChange(fn) {
+  watchers.add(fn);
+  if (!watchT) {
+    watchT = setInterval(async () => {
+      if (document.visibilityState !== "visible" || navigator.onLine === false || !watchers.size) return;
+      try {
+        const { data } = await api.get("/portal/changes");
+        if (lastV !== null && data.v !== lastV) watchers.forEach((w) => w());
+        lastV = data.v;
+      } catch { /* the regular refresh still runs */ }
+    }, 2000);
+  }
+  return () => { watchers.delete(fn); if (!watchers.size) { clearInterval(watchT); watchT = null; lastV = null; } };
+}
+
 export function useFetch(path, deps = [], { every } = {}) {
   const [data, setData] = useState(() => (path ? readCache(path)?.data ?? null : null));
   const [error, setError] = useState(null);
@@ -116,8 +134,9 @@ export function useFetch(path, deps = [], { every } = {}) {
     // shared screens (Dailies, portals, Accounts, horse history) keep up with other people's changes, and catch up the moment signal returns
     if (!every || !path) return undefined;
     const t = setInterval(() => { if (document.visibilityState === "visible" && navigator.onLine !== false) load(); }, every);
+    const off = onChange(load);  // reloads within ~2 s of anyone saving anything, instead of waiting for the timer
     window.addEventListener("online", load);
-    return () => { clearInterval(t); window.removeEventListener("online", load); };
+    return () => { clearInterval(t); off(); window.removeEventListener("online", load); };
   }, [load, every, path]);
   return { data, error, loading, reload: load, setData, syncedAt };
 }

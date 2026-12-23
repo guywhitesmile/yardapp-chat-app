@@ -77,16 +77,52 @@ def test_finding_card_carries_the_words_it_rests_on():
 
 
 def test_a_failed_review_raises_the_health_alert_and_recovers():
+    import intelligence
     import reliability
-    assert _set(enabled=True, provider="simulated", daily_cap_usd=5, monthly_cap_usd=50).status_code == 200
-    DB.intelligence_runs.insert_one({"id": "aud-run-ok", "at": "2026-12-23T16:30:00+00:00", "status": "done"})
-    DB.intelligence_runs.insert_one({"id": "aud-run-bad", "at": "2099-01-01T00:00:00+00:00", "status": "provider_failed", "detail": "AUDIT"})
+    assert _set(enabled=True, provider="simulated", daily_cap_usd=5, monthly_cap_usd=50, review_times=["00:00", "12:00"]).status_code == 200
+    slot = intelligence.expected_slots(LOOP.run_until_complete(intelligence.settings()))[-1]
+    DB.intelligence_runs.insert_one({"id": "aud-run-old", "at": "2026-01-01T00:00:00+00:00", "slot": "2000-01-01 00:00", "status": "done"})
+    DB.intelligence_runs.insert_one({"id": "aud-run-bad", "at": "2099-01-01T00:00:00+00:00", "slot": slot, "status": "provider_failed", "detail": "AUDIT"})
     try:
         ok, detail = LOOP.run_until_complete(reliability.scheduled_checks())["ai_review"]
-        assert not ok and "provider_failed" in detail
-        DB.intelligence_runs.delete_one({"id": "aud-run-bad"})
-        DB.intelligence_runs.insert_one({"id": "aud-run-new", "at": "2099-01-01T00:00:00+00:00", "status": "done"})
+        assert not ok and slot in detail and "provider_failed" in detail
+        # a later slot succeeding does not hide this one
+        DB.intelligence_runs.insert_one({"id": "aud-run-other", "at": "2099-01-01T00:01:00+00:00", "slot": "2099-01-01 00:00", "status": "done"})
+        assert not LOOP.run_until_complete(reliability.scheduled_checks())["ai_review"][0]
+        DB.intelligence_runs.delete_many({"slot": {"$in": intelligence.expected_slots(LOOP.run_until_complete(intelligence.settings()))}, "id": {"$regex": "^aud-run-"}})
+        DB.intelligence_runs.insert_many([{"id": f"aud-run-ok-{x}", "at": "2099-01-01T00:02:00+00:00", "slot": x, "status": "done"}
+                                          for x in intelligence.expected_slots(LOOP.run_until_complete(intelligence.settings()))])
         assert LOOP.run_until_complete(reliability.scheduled_checks())["ai_review"][0]
     finally:
         DB.intelligence_runs.delete_many({"id": {"$regex": "^aud-run-"}})
-        _set(enabled=False, provider="none", daily_cap_usd=0, monthly_cap_usd=0)
+        _set(enabled=False, provider="none", daily_cap_usd=0, monthly_cap_usd=0, review_times=["16:30", "21:30"])
+
+
+def test_busy_day_is_drained_in_batches_and_a_budget_stop_keeps_the_backlog():
+    import intelligence
+    import intelligence_context as c
+    from core import now_dt
+    from datetime import timedelta
+    ch = DB.channels.find_one({"name": "Work"})["id"]
+    base = now_dt() - timedelta(hours=3)
+    DB.messages.insert_many([{"id": f"aud-busy-{i:03d}", "channel_id": ch, "kind": "text", "text": f"AUDIT busy {i}", "author_id": "demo_trainer", "client_id": f"aud-busy-{i:03d}",
+                              "created_at": (base + timedelta(seconds=i // 3)).isoformat()} for i in range(130)])
+    DB.intelligence_state.update_one({"_id": "checkpoint"}, {"$set": {"through": (base - timedelta(seconds=1)).isoformat()}}, upsert=True)
+    seen = []
+    real = intelligence.PROVIDERS.get("simulated")
+
+    async def fake(req):
+        seen.extend(m for m in __import__("re").findall(r"aud-busy-\d{3}", str(req)))
+        return {"items": []}, {"input_tokens": 10, "output_tokens": 5}
+    intelligence.PROVIDERS["simulated"] = fake
+    try:
+        assert _set(enabled=True, provider="simulated", daily_cap_usd=5, monthly_cap_usd=50, max_messages=50).status_code == 200
+        r = LOOP.run_until_complete(intelligence.run_once("audit"))
+        assert r["status"] == "done" and r["batches"] >= 3 and not r["backlog"], r
+        assert len(set(seen)) == 130
+    finally:
+        if real:
+            intelligence.PROVIDERS["simulated"] = real
+        DB.messages.delete_many({"id": {"$regex": "^aud-busy-"}})
+        _set(enabled=False, provider="none", daily_cap_usd=0, monthly_cap_usd=0, max_messages=400)
+    assert c  # imported for the cursor helpers used by run_once

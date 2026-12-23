@@ -117,11 +117,16 @@ async def scheduled_checks() -> dict:
                                            + ("" if ok else f" — overdue{'; last error: ' + str(v.get('error'))[:120] if v.get('error') else ''}"))
     import intelligence
     if (await intelligence.settings()).get("enabled"):
-        lr = await db.intelligence_runs.find_one({}, {"_id": 0, "status": 1, "at": 1, "detail": 1}, sort=[("at", -1)])
-        good = await db.intelligence_runs.find_one({"status": "done"}, {"_id": 0, "at": 1}, sort=[("at", -1)])
-        ok = bool(good) and not _stale(good["at"], 30) and (lr or {}).get("status") == "done"
-        out["ai_review"] = (ok, f"Last completed review {str((good or {}).get('at') or 'never')[:16].replace('T', ' ')} UTC"
-                            + ("" if ok else f"; last run {(lr or {}).get('status', 'none')}: {str((lr or {}).get('detail') or '')[:160]}"))
+        s = await intelligence.settings()
+        slots = intelligence.expected_slots(s)
+        first = await db.intelligence_runs.find_one({"slot": {"$ne": None}}, {"_id": 0, "slot": 1}, sort=[("slot", 1)])
+        slots = [x for x in slots if x >= (first["slot"] if first else intelligence.STARTED_SLOT)]  # slots from before per-slot tracking began are not judged
+        ok_slots = {r["slot"] for r in await db.intelligence_runs.find({"slot": {"$in": slots}, "status": "done"}, {"_id": 0, "slot": 1}).to_list(50)}
+        missed = [x for x in slots if x not in ok_slots]
+        lr = await db.intelligence_runs.find_one({}, {"_id": 0, "status": 1, "detail": 1}, sort=[("at", -1)])
+        ok = not missed
+        out["ai_review"] = (ok, ("Every review slot in the last 24 h completed" if ok else f"Review not completed for {', '.join(missed)} (Dublin)")
+                            + ("" if ok or not lr else f"; last run {lr.get('status')}: {str(lr.get('detail') or '')[:160]}"))
     last = await db.cron_runs.find_one({"kind": "backup", "status": {"$in": ["done", "failed"]}}, {"_id": 0}, sort=[("at", -1)])
     good = await db.cron_runs.find_one({"kind": "backup", "status": "done"}, {"_id": 0, "at": 1}, sort=[("at", -1)])
     ok = bool(good) and not _stale(good["at"], 30) and (last or {}).get("status") != "failed"

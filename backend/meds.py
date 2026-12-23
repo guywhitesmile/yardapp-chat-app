@@ -311,6 +311,8 @@ def _clock(v: str | None) -> str:
 async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.confirm"))):
     from portals import _day
     _day(body.date)
+    if body.status == "not_given" and len((body.reason or "").strip()) < 3:
+        raise HTTPException(422, "Say why it was not given")
     old = await db.administrations.find_one({"client_id": body.client_id}, {"_id": 0})
     if old:
         if old.get("effects"):  # saved, but its horse history / operation link was interrupted: finish it now

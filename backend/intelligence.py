@@ -23,6 +23,7 @@ DEFAULTS = {"enabled": False, "provider": "none", "frequency_hours": 24, "settle
             "model": "claude-sonnet-5-6", "max_output_tokens": ctxm.MAX_OUTPUT_TOKENS, "price_in_per_mtok": 2.0, "price_out_per_mtok": 10.0,
             "daily_cap_usd": 0.0, "monthly_cap_usd": 0.0, "review_times": ["16:30", "21:30"]}
 PROVIDERS = {"anthropic": ctxm.send_anthropic}
+STARTED_SLOT = __import__("datetime").datetime.now(__import__("zoneinfo").ZoneInfo("Europe/Dublin")).strftime("%Y-%m-%d %H:%M")
 if os.environ.get("INTELLIGENCE_SIMULATED") == "1":  # isolated test environments only: same request path, captured instead of sent
     PROVIDERS["simulated"] = ctxm.send_simulated
 
@@ -32,7 +33,7 @@ PROCEDURES = {
     "scan": ["ultrasound", "scanned", "scan"], "bloods": ["blood test", "blood sample", "bloods"], "vaccination": ["vaccination", "vaccinated", "vaccine", "flu jab", "jab"],
     "nerve_block": ["nerve block", "nerve blocked"], "tracheal_wash": ["tracheal wash"], "sedation": ["sedation", "sedated", "sedate"],
     "injection": ["injection", "injected", "inject"], "exam": ["examination", "examined", "exam", "vet check", "looked at", "checked"],
-    "lost_shoe": ["lost a shoe", "lost shoe", "pulled a shoe", "pulled shoe", "spread a shoe"], "shoeing": ["re-shod", "reshod", "shod", "shoeing", "shoes", "shoe", "plates"],
+    "lost_shoe": ["lost a shoe", "lost shoe", "pulled a shoe", "pulled shoe", "spread a shoe"], "shoeing": ["re-shod", "reshod", "shod", "shoeing", "full set", "front shoes", "hind shoes", "replace shoe", "remove shoes", "shoes", "shoe", "plates"],
     "trim": ["trimmed", "trim"], "clip": ["full clip", "hunter clip", "trace clip", "clipped", "clipping", "clip"],
     "bandage": ["poultice", "bandage", "dressing"], "trot_up": ["trotted up", "trot up", "trot-up", "trotted", "jog"]}
 STOP = {"the", "a", "an", "of", "for", "his", "her", "on", "in", "to", "and", "with", "near", "off", "fore", "hind", "front", "back", "left", "right", "both"}
@@ -53,6 +54,26 @@ def tokens(text: str) -> set:
     return {w for w in _norm(text).split() if w not in STOP and len(w) > 2}
 
 
+# what distinguishes one clip / x-ray / scan / block / injection from another of the same kind
+QUALIFIED = {"xray", "scan", "clip", "nerve_block", "injection"}
+QUAL = {"clip_type": {"full": "full", "hunter": "hunter", "trace": "trace", "blanket": "blanket", "belly": "belly", "bib": "bib", "chaser": "chaser", "irish": "irish"},
+        "side": {"left": "left", "near": "left", "right": "right", "off": "right", "lf": "left", "rf": "right", "lh": "left", "rh": "right"},
+        "limb": {"fore": "fore", "front": "fore", "foreleg": "fore", "hind": "hind", "hindleg": "hind", "lf": "fore", "rf": "fore", "lh": "hind", "rh": "hind"},
+        "site": {w: w for w in ("back", "neck", "stifle", "hock", "fetlock", "knee", "foot", "hoof", "pastern", "pelvis", "hip", "shoulder", "sacroiliac",
+                                "tendon", "suspensory", "chest", "head", "sinus", "teeth", "withers", "spine", "coffin", "navicular", "elbow")} | {"feet": "foot", "sinuses": "sinus"}}
+
+
+def qualifiers(text: str) -> dict:
+    words = _norm(text).split()
+    return {dim: {m[w] for w in words if w in m} for dim, m in QUAL.items() if any(w in m for w in words)}
+
+
+def same_detail(f_subj: str, r_subj: str) -> bool:
+    """Trace clip is not full clip; x-ray left fore is not x-ray back. Detail the finding names but the record lacks is ambiguous: kept for review."""
+    fq, rq = qualifiers(f_subj), qualifiers(r_subj)
+    return all(dim in rq and vals & rq[dim] for dim, vals in fq.items())
+
+
 def same_subject(f: dict, rec: dict) -> bool:
     """Different medications or different procedures never match; only the same product / procedure does."""
     if f["category"] == "medication" or rec.get("category") == "medication":
@@ -60,7 +81,7 @@ def same_subject(f: dict, rec: dict) -> bool:
         return bool(a and b) and (a <= b or b <= a or len(a & b) / len(a | b) >= 0.6)
     fk, rk = subject_keys(f["subject"]), rec.get("keys") if rec.get("keys") is not None else subject_keys(rec["subject"])
     if fk and rk:
-        return bool(fk & rk) and (len(fk) == 1 or fk <= rk)
+        return bool(fk & rk) and (len(fk) == 1 or fk <= rk) and (not (fk & rk & QUALIFIED) or same_detail(f["subject"], rec["subject"]))
     a, b = tokens(f["subject"]), tokens(rec["subject"])
     return bool(a and b) and len(a & b) / len(a | b) >= 0.6
 
@@ -120,7 +141,7 @@ async def records_for(horse_ids: list, scope: dict) -> list:
         v = e.get("values") or {}
         d = v.get("date") if isinstance(v.get("date"), str) and len(v.get("date")) == 10 else local_date(e.get("reported_at"))
         st = {"instruction": "planned"}.get(v.get("kind"), "cancelled" if v.get("status") in ("Cancelled", "Postponed", "Stopped") else "completed")
-        subj = " ".join(str(v[k]) for k in ("activity", "procedure", "clip", "mode", "type") if isinstance(v.get(k), str)) or e["type"]
+        subj = " ".join(str(v[k]) for k in ("activity", "procedure", "xray_of", "clip", "mode", "type", "location", "leg", "site") if isinstance(v.get(k), str)) or e["type"]
         out.append({"horse_id": e["horse_id"], "category": forms[e["type"]], "subject": f"{e['type'].replace('_', ' ')} {subj}", "status": st, "from": d, "to": d, "ref": ("structured_entries", e["id"])})
     return out
 
@@ -130,7 +151,8 @@ def covering(f: dict, recs: list) -> Optional[dict]:
     status (a plan never covers its completion or cancellation), and an overlapping date."""
     if not f["horse_id"]:
         return None
-    lo, hi = _shift(f["day"], -1), _shift(f["day"], 1)
+    # a medication dose belongs to its exact day: yesterday's dose never stands for today's; other work allows a day either side (reported next morning)
+    lo, hi = (f["day"], f["day"]) if f["category"] == "medication" else (_shift(f["day"], -1), _shift(f["day"], 1))
     for r in recs:
         if (r["horse_id"] == f["horse_id"] and r["category"] == f["category"] and r["status"] in COMPAT[f["status"]]
                 and r["from"] <= hi and r["to"] >= lo and (f["category"] in ("temperature", "weight", "feeding", "movement", "chiropractor", "physio") or same_subject(f, r))):
@@ -195,12 +217,18 @@ async def reconcile(findings: list, ctx: dict, run_id: str) -> dict:
                 out["consolidated"] += 1  # already reviewed or closed: a repeat report never reopens it as a new suggestion
                 await db.intelligence_suggestions.update_one({"fp": fp}, {"$addToSet": {"message_ids": {"$each": f["sources"]}, "channel_ids": {"$each": channels}}})
                 continue
+            # an amendment (new dates, quantity or detail) counts even when the status is unchanged; the earlier version stays in history
+            new_dates = {**(cur.get("dates") or {}), **{k: v for k, v in (f["dates"] or {}).items() if v}}
+            amended = {k: v for k, v in (("dates", new_dates), ("quantities_or_doses", f.get("quantities_or_doses") or cur.get("quantities_or_doses")),
+                                         ("subject", f["subject"] if prior and f["subject"] and f["subject"] != cur.get("subject") else cur.get("subject"))) if v != cur.get(k)}
             changed = cur.get("finding_status") != f["status"]
+            note = "; ".join(([f"status {cur.get('finding_status')} -> {f['status']}"] if changed else []) + [f"{k} amended" for k in amended]) or "repeat report"
             await db.intelligence_suggestions.update_one({"fp": fp}, {
-                "$set": {"updated_at": now_iso(), **({"finding_status": f["status"], "summary": summary[:500], "dates": {**(cur.get("dates") or {}), **f["dates"]}} if changed else {})},
+                "$set": {"updated_at": now_iso(), **amended, **({"finding_status": f["status"]} if changed else {}), **({"summary": summary[:500]} if changed or amended else {})},
                 "$addToSet": {"message_ids": {"$each": f["sources"]}, "channel_ids": {"$each": channels}, "uncertainty": {"$each": f["uncertainty"]}, "media": {"$each": f["media"]}},
-                "$push": {"history": {"at": now_iso(), "run_id": run_id, "change": f"status {cur.get('finding_status')} -> {f['status']}" if changed else "repeat report", "sources": f["sources"]}}})
-            out["updated" if changed else "consolidated"] += 1
+                "$push": {"history": {"at": now_iso(), "run_id": run_id, "change": note, "sources": f["sources"],
+                                       **({"previous": {k: cur.get(k) for k in amended}} if amended else {})}}})
+            out["updated" if changed or amended else "consolidated"] += 1
             continue
         doc = {"fp": fp, "category": f["category"], "subject": f["subject"], "summary": summary[:500], "finding_status": f["status"], "horse_mention": f["horse_mention"],
                "horse_mention_key": _norm(f["horse_mention"] or ""), "horse_id": f["horse_id"], "horse_status": "resolved" if f["horse_id"] else "unresolved",
@@ -216,10 +244,10 @@ async def reconcile(findings: list, ctx: dict, run_id: str) -> dict:
     return out
 
 
-async def recheck_open(run_id: str, scope: dict) -> dict:
+async def recheck_open(run_id: str, scope: dict, horse_ids: list | None = None) -> dict:
     """Every run: an open suggestion that YardApp now records, whose sources were deleted, or that touches a now-confidential chat is closed."""
     out = {"now_recorded": 0, "source_gone": 0}
-    opens = await find_all("intelligence_suggestions", {"status": "open"}, limit=2000)
+    opens = await find_all("intelligence_suggestions", {"status": "open", **({"horse_id": {"$in": horse_ids}} if horse_ids is not None else {})}, limit=2000)
     recs = await records_for(sorted({s["horse_id"] for s in opens if s.get("horse_id")}), scope)
     for s in opens:
         if set(s.get("channel_ids") or []) & scope["channels"] or set(s["message_ids"]) & scope["messages"]:
@@ -239,6 +267,31 @@ async def recheck_open(run_id: str, scope: dict) -> dict:
             await _close(s["fp"], "covered_by_record", "Now recorded in YardApp", run_id, {"record": list(hit["ref"])})
             out["now_recorded"] += 1
     return out
+
+
+_PENDING: set = set()
+
+
+def recheck_soon(horse_ids: list):
+    """After a record is saved for these horses, re-match their open findings against what is now recorded (debounced, off the request path)."""
+    new = set(horse_ids) - _PENDING
+    if not new:
+        return
+    _PENDING.update(new)
+
+    async def go():
+        await asyncio.sleep(1.5)  # let the rest of the same save land
+        ids = sorted(new)
+        _PENDING.difference_update(new)
+        try:
+            if await db.intelligence_suggestions.count_documents({"status": "open", "horse_id": {"$in": ids}}, limit=1):
+                await recheck_open(f"record:{uid()[:8]}", await ctxm.restricted_scope(), ids)
+        except Exception as e:
+            log.error("intelligence recheck: %s", e)
+    try:
+        asyncio.get_running_loop().create_task(go())
+    except RuntimeError:
+        _PENDING.difference_update(new)
 
 
 async def settings() -> dict:
@@ -269,7 +322,7 @@ async def call_provider(s: dict, request: dict, attempt: str) -> dict:
         await budget.settle(key, spent)
 
 
-async def run_once(reason: str = "schedule") -> dict:
+async def run_once(reason: str = "schedule", slot: str | None = None) -> dict:
     s = await settings()
     if not s["enabled"]:
         return {"status": "disabled"}
@@ -287,41 +340,82 @@ async def run_once(reason: str = "schedule") -> dict:
         cp = await db.intelligence_state.find_one({"_id": "checkpoint"}) or {}
         start = cp.get("through") or (now - timedelta(hours=s["lookback_hours"])).isoformat()
         end = (now - timedelta(minutes=s["settle_minutes"])).isoformat()  # late edits, replies and transcripts settle before a window closes
+        slot = slot or current_slot(s)
         if end <= ctxm.split_cursor(start)[0]:
+            await db.intelligence_runs.insert_one({"id": f"run:{start}:idle:{uid()[:6]}", "reason": reason, "slot": slot, "at": now_iso(), "messages": 0, "batches": 0, "status": "done"})
             return {"status": "nothing_due"}
-        try:
-            request, ctx = await ctxm.build_request(start, end, int(s["max_messages"]), s)
-        except ctxm.ConfidentialLeak as e:
-            await db.intelligence_runs.insert_one({"id": f"run:{start}", "at": now_iso(), "status": "blocked_confidential", "detail": str(e)})
-            return {"status": "blocked_confidential"}
-        run = {"id": f"run:{start}:{ctx['end']}", "reason": reason, "start": start, "end": ctx["end"], "at": now_iso(), "messages": len(ctx["messages"]), "images": ctx["images"]}
-        if ctx["messages"]:
+        total = {"messages": 0, "batches": 0, "kept": 0, "updated": 0, "already_recorded": 0, "consolidated": 0, "invalidated": 0, "rejected": 0, "images": 0}
+        first = start
+        while True:  # a busy day is read in consecutive batches until the window is drained; a budget stop leaves the rest for the next review
             try:
-                result = await call_provider(s, request, run["id"])
-            except budget.BudgetExhausted as e:
-                await db.intelligence_runs.insert_one({**run, "status": "budget_reached", "detail": str(e)})
-                return {"status": "budget_reached", "detail": str(e)}
-            except Exception as e:
-                await db.intelligence_runs.insert_one({**run, "status": "provider_failed", "detail": str(e)[:200]})
-                return {"status": "provider_failed"}
-            findings, rejected = ctxm.validate(result, ctx)
-            run.update({"rejected": rejected, **await reconcile(findings, ctx, run["id"])})
+                request, ctx = await ctxm.build_request(start, end, int(s["max_messages"]), s)
+            except ctxm.ConfidentialLeak as e:
+                await db.intelligence_runs.insert_one({"id": f"run:{start}:{uid()[:6]}", "slot": slot, "at": now_iso(), "status": "blocked_confidential", "detail": str(e)})
+                return {"status": "blocked_confidential"}
+            run_id = f"run:{start}:{ctx['end']}"
+            if ctx["messages"]:
+                fail = None
+                try:
+                    result = await call_provider(s, request, run_id)
+                except budget.BudgetExhausted as e:
+                    fail = ("budget_reached", str(e))
+                except Exception as e:
+                    fail = ("provider_failed", str(e)[:200])
+                if fail:
+                    await db.intelligence_runs.insert_one({"id": run_id, "reason": reason, "slot": slot, "start": first, "end": start, "at": now_iso(), **total,
+                                                           "backlog_from": start, "status": fail[0], "detail": fail[1]})
+                    return {"status": fail[0], "detail": fail[1], **total}
+                findings, rejected = ctxm.validate(result, ctx)
+                for k, v in (await reconcile(findings, ctx, run_id)).items():
+                    total[k] = total.get(k, 0) + v
+                total["rejected"] += len(rejected) if isinstance(rejected, list) else int(rejected or 0)
+            total["messages"] += len(ctx["messages"])
+            total["images"] += ctx["images"]
+            total["batches"] += 1
+            await db.intelligence_state.update_one({"_id": "checkpoint"}, {"$set": {"through": ctx["end"], "at": now_iso()}}, upsert=True)
+            await db.intelligence_state.update_one({"_id": "lease"}, {"$set": {"until": (now_dt() + timedelta(minutes=15)).isoformat()}})
+            if ctx["end"] == end or ctx["end"] == start or total["batches"] >= 25:
+                break
+            start = ctx["end"]
+        run = {"id": f"run:{first}:{ctx['end']}", "reason": reason, "slot": slot, "start": first, "end": ctx["end"], "at": now_iso(), **total,
+               "backlog": ctx["end"] != end}
         run.update(await recheck_open(run["id"], ctx["scope"]))
-        await db.intelligence_state.update_one({"_id": "checkpoint"}, {"$set": {"through": ctx["end"], "at": now_iso()}}, upsert=True)
         await db.intelligence_runs.insert_one({**run, "status": "done"})
         return {"status": "done", **{k: v for k, v in run.items() if k != "_id"}}
     finally:
         await db.intelligence_state.update_one({"_id": "lease"}, {"$set": {"until": None}})
 
 
+def current_slot(s: dict) -> str | None:
+    """The most recent configured Dublin review time that has passed, as 'YYYY-MM-DD HH:MM' (each slot is monitored on its own)."""
+    from core import TZ
+    now = now_dt().astimezone(TZ)
+    days = [now.date(), now.date() - timedelta(days=1)]
+    past = sorted(f"{d.isoformat()} {t}" for d in days for t in s.get("review_times") or [] if len(t) == 5 and f"{d.isoformat()} {t}" <= now.strftime("%Y-%m-%d %H:%M"))
+    return past[-1] if past else None
+
+
+def expected_slots(s: dict, grace_minutes: int = 30) -> list:
+    """Review slots in the last ~24 h that should have finished by now."""
+    from core import TZ
+    now = now_dt().astimezone(TZ)
+    cut = (now - timedelta(minutes=grace_minutes)).strftime("%Y-%m-%d %H:%M")
+    floor = (now - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
+    days = [now.date() - timedelta(days=1), now.date()]
+    return sorted(x for d in days for t in s.get("review_times") or [] if len(t) == 5 for x in [f"{d.isoformat()} {t}"] if floor < x <= cut)
+
+
 async def loop(stop: asyncio.Event):
     while not stop.is_set():
         try:
             s = await settings()
-            last = await db.intelligence_runs.find_one({}, sort=[("at", -1)])
-            due = _review_due(s, last["at"] if last else None)
-            if s["enabled"] and due:
-                await run_once()
+            slot = current_slot(s)
+            done = slot and await db.intelligence_runs.find_one({"slot": slot, "status": "done"})
+            last = await db.intelligence_runs.find_one({"slot": slot}, sort=[("at", -1)]) if slot else None
+            # each slot runs once; a failed slot is retried every 20 minutes until it completes (the backlog is kept)
+            retry = last and not done and last["at"] < (now_dt() - timedelta(minutes=20)).isoformat()
+            if s["enabled"] and slot and not done and (not last or retry):
+                await run_once("schedule", slot)
         except Exception as e:
             log.error("intelligence loop: %s", e)
         try:
@@ -451,12 +545,26 @@ class ReviewIn(BaseModel):
 
 @router.post("/intelligence/suggestions/{fp}/review")
 async def review(fp: str, body: ReviewIn, member: dict = Depends(require_perm("meds.manage"))):
-    """A reviewer closes a suggestion. Recording the activity itself is done through the normal structured form, never from here."""
+    """'Recorded with the form' closes a finding only when the matching record really exists; 'Not needed' needs a reason. Both are audited."""
     if body.action not in ("recorded_via_form", "not_material", "dismissed"):
         raise HTTPException(422, "Unknown action")
-    r = await db.intelligence_suggestions.update_one({"$and": [{"fp": fp, "status": "open"}, await _visible(member)]},
-                                                     {"$set": {"status": body.action, "reviewed_by": member.get("name"), "reviewed_at": now_iso(), "note": body.note[:500]},
-                                                      "$push": {"history": {"at": now_iso(), "change": body.action, "by": member.get("name")}}})
-    if not r.matched_count:
+    s = await db.intelligence_suggestions.find_one({"$and": [{"fp": fp, "status": "open"}, await _visible(member)]}, {"_id": 0})
+    if not s:
         raise HTTPException(404, "Not found")
-    return {"ok": True, "can_record": has_perm(member, "meds.manage")}
+    extra, status = {}, body.action
+    if body.action == "recorded_via_form":
+        day = s.get("day") or s.get("date")
+        f = {"horse_id": s.get("horse_id"), "category": s["category"], "subject": s.get("subject") or "", "status": s.get("finding_status") or "reported", "day": day}
+        hit = covering(f, await records_for([f["horse_id"]] if f["horse_id"] else [], await ctxm.restricted_scope())) if day and f["status"] in COMPAT else None
+        if not hit:
+            raise HTTPException(409, "No matching record found yet. Record it with the form first, or choose Not needed and give a reason.")
+        status, extra = "covered_by_record", {"record": list(hit["ref"]), "closed_reason": "Recorded in YardApp (checked)"}
+    elif len(body.note.strip()) < 3:
+        raise HTTPException(422, "Give a short reason")
+    r = await db.intelligence_suggestions.update_one({"fp": fp, "status": "open"},
+                                                     {"$set": {"status": status, "reviewed_by": member.get("name"), "reviewed_by_id": member["user_id"], "reviewed_at": now_iso(),
+                                                               "note": body.note[:500], **extra},
+                                                      "$push": {"history": {"at": now_iso(), "change": status, "by": member.get("name"), "reason": body.note[:500]}}})
+    if not r.matched_count:
+        raise HTTPException(409, "Already closed")
+    return {"ok": True, "status": status, "can_record": has_perm(member, "meds.manage")}

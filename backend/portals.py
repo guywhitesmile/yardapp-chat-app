@@ -154,23 +154,26 @@ async def job_rows(kind: str, day: str, member: dict) -> list[dict]:
         done = t if t and t.get("done") else ({"via": "chats", "done_by_name": chat.get("by_name"), "done_at": chat.get("at"), "result": p.get("result")}
                                                if p.get("status") == "reported_completed" and chat else None)
         out.append({"row_id": r["row_id"], "op_id": r["op_id"], "title": r["title"], "horses": r["horses"], "horse_ids": r.get("horse_ids") or [],
-                    "state": r["state"], "done": done, "pending": t if t and t.get("pending") and not t.get("done") else None,
+                    "state": r["state"], "done": done, "pending": t if t and t.get("pending") and not t.get("done") and not done else None,
+                    "moved_to": r.get("moved_to"), "moved_from": r.get("moved_from"), "last_outcome": r.get("last_outcome"), "options": __import__("outcomes").options_for(r, member, day), "version": r.get("version"),
                     "procedure": _procedure(p) if kind == "vet" else None, "instructions": p.get("notes"), "requested_date": p.get("planned_date"),
                     "result_required": _needs_result(kind, p, rules), "last_seen": {h: seen.get(h) for h in r.get("horse_ids") or []} if kind in PROFESSIONS else None})
     return out
 
 
-async def _mark_source(op_id: str, to: str, frm: str, member: dict, note: str, extra: dict | None = None):
-    """The portal tick is the completion of the same activity: its plan / service request (and so Dailies and the horse record) move with it."""
+async def _mark_source(op_id: str, to: str, frm: str, member: dict, note: str, extra: dict | None = None, horse_ids: list | None = None):
+    """The portal tick is the completion of the same activity: its plan / service request (and so Dailies and the horse record) move with it.
+    Only the records for the ticked row's horses move: another horse of the same instruction keeps its own outcome."""
     import ledger
     op = await db.operations.find_one({"id": op_id}, {"_id": 0, "links": 1})
     for l in (op or {}).get("links") or []:
         if l["collection"] in ("plans", "service_requests"):
-            r = await db[l["collection"]].update_one({"id": l["id"], "status": frm, "withdrawn": {"$ne": True}},
+            hq = {"$or": [{"horse_ids": {"$in": horse_ids}}, {"horse_id": {"$in": horse_ids}}]} if horse_ids else {}
+            r = await db[l["collection"]].update_one({"id": l["id"], "status": frm, "withdrawn": {"$ne": True}, **hq},
                                                      {"$set": {"status": to, "updated_at": now_iso(), **(extra or {})}, "$inc": {"version": 1},
                                                       "$push": {"history": {"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "from": frm, "to": to, "note": note}}})
             # re-sync when already moved too: an interrupted earlier attempt may have changed the source without its operation
-            if r.modified_count or await db[l["collection"]].find_one({"id": l["id"], "status": to}, {"_id": 1}):
+            if r.modified_count or await db[l["collection"]].find_one({"id": l["id"], "status": to, **hq}, {"_id": 1}):
                 await ledger.sync(member["user_id"], l["collection"], await db[l["collection"]].find_one({"id": l["id"]}, {"_id": 0}))
 
 
@@ -220,7 +223,8 @@ async def _tick_effects(kind: str, j: dict):
         await record_event(actor["user_id"], f"{kind}.done", j.get("horse_ids") or [], j["done_at"], f"{word} work done: {j['title']} — {j.get('done_by_name')}{res}{nts}",
                            ref=ref, idem_key=f"{coll}|{j['date']}|{j['row_id']}|{j['effects']}", data={k: j.get(k) for k in ("result", "notes") if j.get(k)})
         await _mark_source(j["op_id"], "reported_completed", "planned", actor, f"Ticked done in the {word} portal{res}{nts}",
-                           {"completed_date": j["date"], **{f"portal_{k}": j[k] for k in ("result", "notes") if j.get(k)}, **({"result": j["result"]} if j.get("result") else {})})
+                           {"completed_date": j["date"], **{f"portal_{k}": j[k] for k in ("result", "notes") if j.get(k)}, **({"result": j["result"]} if j.get("result") else {})},
+                           j.get("horse_ids"))
     elif j.get("pending"):
         await record_event(actor["user_id"], f"{kind}.results_pending", j.get("horse_ids") or [], j["pending_at"],
                            f"{word}: {j['title']} performed — results pending ({j.get('pending_by_name')})" + (f" — notes: {j['notes']}" if j.get("notes") else ""),
@@ -228,8 +232,21 @@ async def _tick_effects(kind: str, j: dict):
     else:
         await record_event(actor["user_id"], f"{kind}.undone", j.get("horse_ids") or [], j["undone_at"], f"{word} work un-ticked (not done): {j['title']} — {j.get('undone_by_name')}",
                            ref=ref, status="observed", idem_key=f"{coll}|{j['date']}|{j['row_id']}|{j['effects']}")
-        await _mark_source(j["op_id"], "planned", "reported_completed", actor, f"{word} tick removed")
+        await _mark_source(j["op_id"], "planned", "reported_completed", actor, f"{word} tick removed", None, j.get("horse_ids"))
     await db[coll].update_one({"date": j["date"], "row_id": j["row_id"], "effects": j["effects"]}, {"$unset": {"effects": "", "effects_at": ""}})
+
+
+async def pending_from_chat(kind: str, plan_id: str, member: dict, notes: str | None, src: dict):
+    """'Result pending' sent from Chats marks the request's own portal row, exactly as the professional's Results pending tick would."""
+    plan = await db.plans.find_one({"id": plan_id}, {"_id": 0, "planned_date": 1})
+    op = await db.operations.find_one({"links.id": plan_id}, {"_id": 0, "id": 1})
+    day = min((plan or {}).get("planned_date") or today_local(), today_local())
+    row = next((r for r in await job_rows(kind, day, member) if op and r["op_id"] == op["id"]), None) if op else None
+    await db.plans.update_one({"id": plan_id}, {"$push": {"history": {"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "from": "planned", "to": "planned",
+                                                                     "status_text": "Result pending", "source": {k: src.get(k) for k in ("message_id", "channel_id", "item_idx")}}},
+                                                "$set": {"results_pending": True, "updated_at": now_iso()}})
+    if row:
+        await _tick(kind, VetDoneIn(date=day, row_id=row["row_id"], stage="pending", notes=notes), member)
 
 
 async def _tick(kind: str, body: VetDoneIn, member: dict):
@@ -263,6 +280,8 @@ async def _tick(kind: str, body: VetDoneIn, member: dict):
         return {"ok": True, "repeat": True}
     if row["state"] == "cancelled":
         raise HTTPException(409, "This request was cancelled")
+    if row.get("moved_to"):
+        raise HTTPException(409, f"This work was moved to {row['moved_to'].get('to_date')} — tick it on that day")
     if body.stage not in ("done", "pending") or len(body.result or "") > 2000 or len(body.notes or "") > 2000:
         raise HTTPException(422, "Invalid completion")
     result, notes = (body.result or "").strip() or None, (body.notes or "").strip() or None

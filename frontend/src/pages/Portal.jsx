@@ -6,6 +6,7 @@ import { api, useFetch, errMsg, fmtTime, switchViewAs } from "@/lib/api";
 import { signOutDevice } from "@/lib/reliability";
 import { Spinner, ErrorNote } from "@/components/Shell";
 import { DailiesHeader, useDay } from "@/pages/Dailies";
+import { OutcomeMenu, OutcomeNote } from "@/components/OutcomeMenu";
 
 const Tick = ({ on, onClick, testid, disabled }) => (
   <button type="button" onClick={onClick} disabled={disabled} aria-pressed={on} data-testid={testid}
@@ -60,7 +61,7 @@ function useDraft(k) {
 }
 
 // one horse + one piece of work: instructions, results / notes, results pending, completion
-function JobRow({ kind, r, date, future, me, setRow }) {
+function JobRow({ kind, r, date, future, me, setRow, reload }) {
   const J = JOB[kind];
   const dk = draftKey(me, kind, date, r.row_id);
   const [draft, setDraft, clearDraft] = useDraft(dk);
@@ -78,13 +79,15 @@ function JobRow({ kind, r, date, future, me, setRow }) {
   const untick = () => send({ done: false }, { done: null });
   const pending = () => send({ done: true, stage: "pending", notes: notes || null }, { pending: { pending_by_name: me?.name, pending_at: new Date().toISOString(), notes } });
   const tid = `${kind}-${r.row_id}`;
+  const moved = !!r.moved_to;
   return (
-    <div className="rounded-[14px] bg-white border border-[#e7e8e1] px-3 py-2.5" data-testid={`${kind}-row-${r.row_id}`}>
+    <div className={`rounded-[14px] bg-white border border-[#e7e8e1] px-3 py-2.5 ${moved ? "opacity-70" : ""}`} data-testid={`${kind}-row-${r.row_id}`}>
       <div className="flex items-center gap-3">
-        <Tick on={!!r.done} onClick={() => (r.done ? untick() : complete())} disabled={future || busy || (!r.done && needs) || r.done?.via === "chats"} testid={`${kind}-tick-${r.row_id}`} />
+        <Tick on={!!r.done} onClick={() => (r.done ? untick() : complete())} disabled={future || busy || moved || (!r.done && needs) || r.done?.via === "chats"} testid={`${kind}-tick-${r.row_id}`} />
         <div className="flex-1 min-w-0 leading-[1.25]">
-          <b className="block text-[16.5px] font-bold text-[#18261e]">{r.horses.filter(Boolean).join(", ") || "—"}</b>
+          <b className="block text-[16.5px] font-bold text-[#18261e] break-words">{r.horses.filter(Boolean).join(", ") || "—"}</b>
           <span className="block text-[14px] text-[#374151]">{r.title}</span>
+          <OutcomeNote r={r} testid={`${tid}-outcome`} />
           {r.last_seen && <span className="block text-[12.5px] text-[#6b746d]" data-testid={`${tid}-last-seen`}>{Object.values(r.last_seen).map(seenTxt).join(" · ")}</span>}
           {r.instructions && <span className="block text-[13px] text-[#56625a] italic" data-testid={`${tid}-instructions`}>{r.instructions}</span>}
           {r.done && <span className="block text-[13px] font-semibold text-[#15803D]" data-testid={`${kind}-done-${r.row_id}`}>Done · {r.done.done_by_name} {fmtTime(r.done.done_at)}{r.done.via === "chats" ? " (in Chats)" : ""}</span>}
@@ -92,8 +95,9 @@ function JobRow({ kind, r, date, future, me, setRow }) {
           {(r.done?.notes || r.pending?.notes) && <span className="block text-[13px] text-[#56625a]" data-testid={`${tid}-notes`}>Notes: {r.done?.notes || r.pending.notes}</span>}
           {!r.done && r.pending && <span className="block text-[13px] font-semibold text-[#B54708]" data-testid={`${tid}-pending`}>Results pending · {r.pending.pending_by_name} {fmtTime(r.pending.pending_at)}</span>}
         </div>
+        <OutcomeMenu r={r} date={date} onDone={reload} onPending={J.results && !r.pending && !r.done && !future ? pending : null} testid={tid} />
       </div>
-      {!r.done && !future && (
+      {!r.done && !future && !moved && (
         <div className="mt-2 space-y-2 pl-14">
           {J.results && <textarea value={result} onChange={(e) => setResult(e.target.value)} rows={2} placeholder={r.result_required ? "Result / findings (required)" : "Findings (optional)"}
             className="w-full rounded-[10px] border border-[#cfd8cc] px-2.5 py-2 text-[15px] focus:outline-none focus:border-[#1f3a2e]" data-ya-draft={`${dk}|result`} data-testid={`${tid}-result-input`} />}
@@ -130,7 +134,7 @@ function VetTreatments({ date }) {
 function JobsPortal({ kind, me, back }) {
   const [date, setDate] = useDay();
   const [tab, setTab] = useState("work");
-  const { data, error, loading, setData } = useFetch(`/portal/${kind}?date=${date}`, [date], { every: 10000 });
+  const { data, error, loading, setData, reload } = useFetch(`/portal/${kind}?date=${date}`, [date], { every: 10000 });
   const future = data && date > data.today;
   const setRow = (n) => setData((d) => ({ ...d, rows: d.rows.map((x) => (x.row_id === n.row_id ? n : x)) }));
   const rows = data?.rows || [];
@@ -146,7 +150,7 @@ function JobsPortal({ kind, me, back }) {
         {loading && !data ? <Spinner /> : !rows.length ? <Empty testid={`${kind}-empty`}>{J.empty}</Empty> : <>
           <p className="flex items-center gap-2 text-[14px] font-semibold text-[#56625a] mb-2" data-testid={`${kind}-progress`}><J.Icon className="h-4 w-4" />{rows.filter((r) => r.done).length}/{rows.length} done{data.pending ? ` · ${data.pending} results pending` : ""}</p>
           <div className="space-y-2">
-            {rows.map((r) => <JobRow key={r.row_id} kind={kind} r={r} date={date} future={future} me={me} setRow={setRow} />)}
+            {rows.map((r) => <JobRow key={r.row_id} kind={kind} r={r} date={date} future={future} me={me} setRow={setRow} reload={reload} />)}
           </div>
           {future && <p className="text-[12.5px] text-[#8a948c] mt-3 text-center">Planned work — tick it off on the day</p>}
         </>}</>}

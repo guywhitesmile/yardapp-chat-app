@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronLeft, ChevronRight, Calendar, Ellipsis, Stethoscope, Thermometer, Footprints, Scissors, Truck, Circle, Pill } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, AlertCircle, Calendar, Ellipsis, Stethoscope, Thermometer, Footprints, Scissors, Truck, Circle, Pill } from "lucide-react";
 import { toast } from "sonner";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api, errMsg, useFetch, todayDublin, fmtDT, warmDay, outbox } from "@/lib/api";
@@ -57,20 +57,43 @@ export const useDay = () => {
 };
 
 
-function Attention({ date, isToday }) {
-  const me = useMe();
-  const { data: qs } = useFetch(isToday ? "/attention" : null, [isToday]);
-  const { data: ai } = useFetch(can(me, "meds.manage") ? `/intelligence/suggestions?date=${date}` : null, [date]);  // AI findings for this day only
-  const data = [...(qs || []), ...(ai || []).map((s) => ({ plain: { horses: [s.horse_name || s.horse_mention].filter(Boolean) } }))];
-  if (!data.length) return null;
-  const names = [...new Set(data.map((x) => x.plain?.horses?.[0] || x.activity?.horse_names?.[0] || "").filter(Boolean))].slice(0, 2);
-  const nq = (qs || []).length, na = (ai || []).length;
+function AttnCat({ c }) {
+  const [open, setOpen] = useState(false);
+  const dot = c.tone === "red" ? "bg-[#B42318]" : c.tone === "ai" ? "bg-[#7c6f9c]" : "bg-[#B8A47A]";
   return (
-    <Link to={`/dailies/attention?date=${date}`} className="flex items-center gap-3 mx-4 mt-3 px-4 py-3 rounded-[16px] bg-[#FEF6E7] active:opacity-90" data-testid="dailies-attention-row">
-      <span className="h-2 w-2 rounded-full bg-[#D97706] shrink-0" />
-      <span className="flex-1 text-[15px] min-w-0 truncate"><b className="font-semibold">{[nq && `${nq} ${nq === 1 ? "question" : "questions"}`, na && `${na} to check`].filter(Boolean).join(" · ")}</b><span className="text-[#56625a]"> · {names.join(", ")}</span></span>
-      <ChevronRight className="h-[18px] w-[18px] text-[#8a948c]" />
-    </Link>
+    <div className="border-t border-[#f1e4e2]" data-testid={`attention-cat-${c.key}`}>
+      <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center gap-2.5 px-4 py-2.5 text-left" data-testid={`attention-cat-${c.key}-toggle`}>
+        <span className={`h-2 w-2 rounded-full shrink-0 ${dot}`} />
+        <span className="flex-1 text-[14.5px] font-semibold text-[#18261e]">{c.label}</span>
+        <span className="text-[13px] font-bold tnum text-[#56625a]">{c.items.length}</span>
+        <ChevronDown className={`h-4 w-4 text-[#8a948c] transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && c.items.map((it) => (
+        <Link key={it.id} to={c.link + (it.op_id ? `&op=${it.op_id}` : "")} className="flex items-baseline gap-2 pl-[34px] pr-4 py-2 border-t border-[#f6efee] active:bg-[#fbf6f5]" data-testid={`attention-item-${c.key}-${it.id}`}>
+          <b className="text-[14.5px] font-bold text-[#18261e] break-words">{it.title}</b>
+          <span className="flex-1 min-w-0 text-[13px] text-[#56625a] truncate">{it.line}</span>
+          <ChevronRight className="h-4 w-4 text-[#C4C8CD] shrink-0 self-center" />
+        </Link>))}
+    </div>
+  );
+}
+
+// slim, collapsed Requires Attention row for the selected day only; hidden when nothing is outstanding
+function Attention({ date }) {
+  const [open, setOpen] = useState(false);
+  const { data } = useFetch(`/dailies/attention?date=${date}`, [date], { every: 15000 });
+  if (!data || (!data.count && !data.pending)) return null;
+  const n = data.count;
+  return (
+    <div className={`mx-4 mt-3 rounded-[14px] bg-white border ${n ? "border-[#F0B8B1]" : "border-[#e7e1cf]"} overflow-hidden`} data-testid="dailies-attention">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center gap-2.5 px-4 h-11 text-left" data-testid="dailies-attention-row">
+        <AlertCircle className={`h-[18px] w-[18px] shrink-0 ${n ? "text-[#B42318]" : "text-[#9a8a5c]"}`} />
+        <span className="flex-1 text-[15px] font-semibold text-[#18261e]">{n ? "Requires attention" : "Results pending"}</span>
+        <span className={`h-[22px] min-w-[22px] px-1.5 rounded-full text-[12.5px] font-bold tnum flex items-center justify-center ${n ? "bg-[#B42318] text-white" : "bg-[#efe9d8] text-[#6b5d33]"}`} data-testid="dailies-attention-count">{n || data.pending}</span>
+        <ChevronDown className={`h-[18px] w-[18px] text-[#8a948c] transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && data.categories.map((c) => <AttnCat key={c.key} c={c} />)}
+    </div>
   );
 }
 
@@ -119,7 +142,7 @@ export default function Dailies() {
       <ErrorNote error={error} />
       {loading && !d ? <Spinner /> : d && <>
         {/* the older Accounts & billing summary card is retired (history stays under You → Accounts & billing); Accounts is You → Accounts */}
-        <Attention date={date} isToday={date === today} />
+        <Attention date={date} />
         <div className="mt-2">
           {groups.map(([k, label, Icon]) => (
             <GroupRow key={k} to={`/dailies/c/${k}?date=${date}`} Icon={Icon} title={label} n={count(k)} testid={`diary-cat-${k}`} />

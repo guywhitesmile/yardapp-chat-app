@@ -14,7 +14,8 @@ import os
 from core import db, client, log
 from clerk_auth import clerk_router
 import notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence, visit_import
-
+import notify_ops
+import outcomes
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
 U = lambda *f, **kw: IndexModel([(x, ASCENDING) for x in f], unique=True, **kw)
@@ -23,7 +24,7 @@ INDEXES = {
     "users": [U("user_id")], "horses": [U("id"), I("name"), I("barn_id", "status"), U("external_yardman_id", partialFilterExpression={"external_yardman_id": {"$gt": ""}})],
     "channels": [U("id"), U("dm_key", partialFilterExpression={"dm_key": {"$type": "string"}})], "memberships": [U("channel_id", "user_id"), I("user_id")],
     "messages": [U("id"), I("channel_id", "created_at"), U("author_id", "client_id"), I("job_id")], "attachments": [U("id"), I("hash")],
-    "proposals": [U("message_id"), I("status")], "events": [U("id"), I("horse_ids", "occurred_at"), I("local_date"), U("idem_key", partialFilterExpression={"idem_key": {"$type": "string"}})],
+    "proposals": [U("message_id"), I("status")], "events": [U("id"), I("horse_ids", "occurred_at"), I("local_date"), I("recorded_at"), U("idem_key", partialFilterExpression={"idem_key": {"$type": "string"}})],
     "tasks": [U("id"), I("assignee_id", "status"), I("due_at"), U("occurrence_key", partialFilterExpression={"occurrence_key": {"$type": "string"}})],
     "task_transitions": [I("task_id")], "jobs": [U("dedupe_key"), I("status", "run_at"), I("payload.task_id")],
     "outbox": [I("status", "created_at")], "notifications": [U("dedupe_key"), I("user_id", "created_at")],
@@ -157,8 +158,9 @@ async def health():
 
 
 app.include_router(clerk_router)
-for m in (notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence, visit_import):
+for m in (notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence, visit_import, notify_ops):
     app.include_router(m.router)
+app.include_router(outcomes.router, prefix="/api")
 
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ.get("CORS_ORIGINS", "*").split(","),
                    allow_methods=["*"], allow_headers=["*"])

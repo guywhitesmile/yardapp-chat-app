@@ -12,7 +12,7 @@ from core import (db, uid, now_iso, now_dt, parse_dt, TZ, log, find_all, active_
 
 router = APIRouter(prefix="/api")
 DEFAULT_NOTIFY = {"reminder_minutes": [30, 5], "ack_timeout_minutes": 15, "overdue_escalation_minutes": 15,
-                  "quiet_start": "21:30", "quiet_end": "06:00", "lockscreen_details": False}
+                  "quiet_start": "21:00", "quiet_end": "06:30", "lockscreen_details": False}
 JOB_HANDLERS = {}
 OUTBOX_HANDLERS = {}
 
@@ -126,6 +126,11 @@ async def _push_send(payload):
     n = await db.notifications.find_one({"id": att["notification_id"]}, {"_id": 0})
     if not sub or sub["status"] != "active" or not n:
         await _att(att["id"], "cancelled")
+        return
+    import notify_ops
+    if not await notify_ops.still_relevant(n):  # a held reminder whose work was resolved meanwhile is not sent
+        await _att(att["id"], "cancelled_resolved")
+        await db.notifications.update_one({"id": n["id"]}, {"$set": {"push_status": "cancelled_resolved"}})
         return
     cfg = await notify_cfg()
     body = n["body"] if (n.get("kind") in ("message", "mention", "approval") or cfg["lockscreen_details"] or sub.get("show_details")) else "You have a new YardApp update"
