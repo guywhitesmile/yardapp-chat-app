@@ -22,6 +22,8 @@ All write tests used an isolated MongoDB with fictional records and a separate i
 
 Backend/regression count: 362 passed, 20 failed of 382 tests (including one network stress test). Failures group into causes, not 20 unrelated defects. The original matrix run had harness errors reading the projected Dailies name field and Leavers container; these were corrected in the audit scripts, not product code. The corrected run is the reported result. The test scripts use distinct identities, not an admin impersonation toggle; the provider auth mechanism itself is substituted.
 
+The revised current-version medication completion and offline first-open recheck is [51377931250](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51377931250). It is still running at this report cutoff and not counted as passed. The previous confirmed API and UI-entry results stand independently.
+
 ## Coverage by form
 | Structured category | Real API workflow coverage | Mobile input coverage |
 | --- | --- | --- |
