@@ -145,8 +145,11 @@ async def custom(browser):
     try:
         await go(p,'/'); await p.get_by_test_id('trip-new').click(timeout=25000)
         await p.get_by_test_id('trip-new-destination').fill(title)
-        for hx in (h,k):await p.get_by_test_id('trip-new-horse-'+hx['id']).click()
-        staff=req(DR,'/api/portal/staff')[0]['user_id']; await p.get_by_test_id('trip-new-staff-'+staff).click()
+        for hx in (h,k):
+            await p.get_by_test_id('trip-new-horse-search').fill(hx['name'])
+            await p.get_by_test_id('trip-new-horse-'+hx['id']).click()
+        person=req(DR,'/api/portal/staff')[0]; staff=person['user_id']
+        await p.get_by_test_id('trip-new-staff-search').fill(person['name']); await p.get_by_test_id('trip-new-staff-'+staff).click()
         await p.get_by_test_id('trip-new-miles').fill('64'); await p.get_by_test_id('trip-new-notes').fill('Audit trip')
         async with p.expect_response(lambda r:'/portal/transport/custom' in r.url and r.request.method=='POST') as v: await p.get_by_test_id('trip-new-save').click()
         r=await v.value; assert r.status==200,await r.text()
