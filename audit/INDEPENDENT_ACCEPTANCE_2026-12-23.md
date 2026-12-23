@@ -17,7 +17,8 @@ All write tests used an isolated MongoDB with fictional records and a separate i
 | Mobile browser structured entries and racing/custom transport | 63/66 first run, remaining three passed on fresh-run recheck; 66/66 eventually | [51372916819](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51372916819), [51374794345](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51374794345) |
 | Standalone validation permutations with actual extracted validator and mocked DB/reference calls | 14,309 input cases; 14,308 expected outcomes, one inactive-horse mismatch confirmed by full API tests | `audit/independent_validation_permutations.py` |
 | Admin/main screen browser checks | 24/24 focused recheck passed (3 input rechecks, 8 tabs, 3 staff actions and 10 main views). Bulk approval, secondary role and revoke/restore passed. | [51374794345](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51374794345), [51375806249](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51375806249) |
-| Separate live Dailies screen journeys | Additional runs underway | [51374280232](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51374280232), [51376513933](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51376513933) |
+| Current-version multi-user live Dailies, horse profile and Daily Accounts | 15/15 passed. 5 suppliers × 3 confirmation checks. | [51376513933](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51376513933) |
+| Additional legacy browser-sync scripts | Still executing at report cutoff; not scored or relied on. | [51374280232](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51374280232) |
 
 Backend/regression count: 362 passed, 20 failed of 382 tests (including one network stress test). Failures group into causes, not 20 unrelated defects. The original matrix run had harness errors reading the projected Dailies name field and Leavers container; these were corrected in the audit scripts, not product code. The corrected run is the reported result. The test scripts use distinct identities, not an admin impersonation toggle; the provider auth mechanism itself is substituted.
 
@@ -42,6 +43,19 @@ Backend/regression count: 362 passed, 20 failed of 382 tests (including one netw
 | Multi-horse | 6 additional supplier cases, completion of one does not tick or charge others | individual UI cases + prior read-only picker inspection |
 
 17 actual structured categories (Going Racing included). The standalone validator exercises selectable enumerations, optional omissions, conditional fields, bounds and representative dates/text; this is not 14,309 end-to-end UI/database journeys and does not exhaust infinite text/date combinations. Full API matrix verifies actual persistence, projected Dailies for both authorised viewers, horse work record, and Accounts. Each normal supplier test checks a different supplier cannot access/tick another's portal; required results are required in normal portal path; duplicate tick idempotency; author, result and notes; manual prices remain unresolved; farrier is never charged. 157 normal supplier cases passed (20+1+80+54+1+1). The six multi-horse cases passed. Current UI cases post through Chats and tick through separate supplier browser sessions. For the race trip, driver selects declaration-linked horses and records weight. Custom driver trip creates a destination, 64 miles, staff and horses, records 498 kg, marks one horse travelled and completes; both Dailies API and horse history agree, Accounts includes only travelled horse. No real HRI declaration or travel occurred.
+
+## Current-version multi-user visible-screen test
+Six isolated browser pages per test: Henry Chats, Henry Dailies, staff Dailies, assigned professional portal, Henry individual horse and Daily Accounts. The instruction was posted through actual Chats; supplier entered findings/notes as appropriate and clicked the actual portal tick. The horse section and Accounts were verified on screen (not just API). The browser run captured screenshots in its artifact.
+
+| Portal | Henry Dailies delay | Staff Dailies delay | Horse section | Accounts |
+| --- | ---: | ---: | --- | --- |
+| Vet | 0.18 s | 10.31 s | Pass, result and notes | Pass |
+| Farrier | 9.81 s | 10.31 s | Pass, notes | Pass, excluded |
+| Clipping | 9.81 s | 9.81 s | Pass, notes | Pass |
+| Chiropractor | 9.81 s | 9.81 s | Pass, result and notes | Pass |
+| Physio | 9.81 s | 9.81 s | Pass, result and notes | Pass |
+
+Delay measured after portal POST returned, on already-open Dailies without manual refresh. 15/15 checks passed. These small isolated measurements are not production latency guarantees. Racing and custom transport were submitted/completed through separate mobile interfaces in the 66-case run, and both Dailies/horse/Accounts API responses were checked as described above; this particular additional live-screen run focused on five professional portals.
 
 ## Release-blocking findings
 
