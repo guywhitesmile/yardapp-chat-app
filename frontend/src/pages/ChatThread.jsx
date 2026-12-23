@@ -403,7 +403,8 @@ export function ChatThreadInner() {
   const [editing, setEditing] = useState(null);
   const [busy] = useState(false);
   useLayoutEffect(() => { enterThread(document.querySelector('[data-testid="chat-thread"]')); }, []);  // slide in from the right, like WhatsApp
-  const [st, setSt] = useState(emptyStructured());
+  const draftKey = `ya_draft_structured:${me.user_id}:${id}`;  // an unsent entry survives closing the sheet, leaving the chat or a reload (this person only)
+  const [st, setSt] = useState(() => { try { const x = JSON.parse(localStorage.getItem(draftKey) || "null"); return x?.type ? { ...x, open: true, hidden: true } : emptyStructured(); } catch { return emptyStructured(); } });
   const [horses, setHorses] = useState([]);
   const [menu, setMenu] = useState(null);
   const [sheet, setSheet] = useState(null);
@@ -494,11 +495,16 @@ export function ChatThreadInner() {
   useEffect(() => { if (sp.get("camera")) setTimeout(() => camRef.current?.click(), 300); }, [sp]);
   // the horse list for structured input is kept on the phone, so choosing horses works straight away and with no signal
   useEffect(() => {
-    if (!st.open) return;
+    if (!isGroup) return;
     const saved = readCache("/horses?status=active")?.data;
     if (saved && !horses.length) setHorses(saved);
     api.get("/horses", { params: { status: "active" } }).then((r) => { const hs = r.data.map((h) => ({ id: h.id, name: h.name })); setHorses(hs); writeCache("/horses?status=active", hs); }).catch(() => {});
-  }, [st.open]); // eslint-disable-line
+  }, [isGroup]); // eslint-disable-line
+  useEffect(() => {
+    try { if (st.type && (st.entries.length || st.draft.horse)) localStorage.setItem(draftKey, JSON.stringify({ type: st.type, entries: st.entries, draft: st.draft, q: "", all: false })); else localStorage.removeItem(draftKey); } catch { /* full */ }
+  }, [st, draftKey]);
+  const openBar = () => setSt(st.type && st.hidden ? { ...st, hidden: false } : st.open ? emptyStructured() : { ...emptyStructured(), open: true });
+  const discard = () => { if (window.confirm("Discard this unsent entry?")) setSt(emptyStructured()); };
   const dragY = useRef(0);
   const hideKeyboard = () => { const a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.blur(); };  // tap or drag down on the chat closes the keyboard, like WhatsApp
   const latest = msgs.data || [];
@@ -654,8 +660,8 @@ export function ChatThreadInner() {
       ) : <Header info={info.data} flag={flag} onSearch={() => setSearching(true)} />}
       {searching && <SearchBar cid={id} onPick={jumpTo} onClose={() => setSearching(false)} />}
       {!(kb && st.open) && <PinnedBar pins={info.data?.pinned} onJump={jumpTo} onHold={(p) => setSheet({ type: "pin", m: p })} />}
-      {isGroup && <StructuredBar open={st.open} onOpen={() => setSt(st.open ? emptyStructured() : { ...emptyStructured(), open: true })} />}
-      {st.open && <StructuredPanel s={st} set={setSt} horses={horses} maxH={kb ? Math.max(150, kb.height - 175) : undefined} />}
+      {isGroup && <StructuredBar open={st.open} onOpen={openBar} resume={st.type && st.hidden ? { label: typeDef(st.type)?.label, n: sEntries.length } : null} onDiscard={discard} />}
+      {st.open && !st.type && <StructuredPanel s={st} set={setSt} horses={horses} maxH={kb ? Math.max(150, kb.height - 175) : undefined} />}
       <div ref={listRef} onScroll={onScroll} onClick={hideKeyboard} onTouchStart={(e) => { dragY.current = e.touches[0].clientY; }}
         onTouchMove={(e) => { if (kb && e.touches[0].clientY - dragY.current > 40) hideKeyboard(); }}
         className="flex-1 min-h-0 py-2 overflow-y-auto relative" data-testid="thread-messages">
@@ -701,8 +707,8 @@ export function ChatThreadInner() {
           {rec.st ? <VoiceRecorderBar rec={rec} /> : <>
             <button aria-label="Attach file" onClick={() => fileRef.current.click()} className="h-10 w-9 shrink-0 flex items-center justify-center text-[#1f3a2e]" data-testid="composer-attach-btn"><Plus className="h-7 w-7" strokeWidth={1.5} /></button>
             {sEntries.length > 0 ? (
-              <div className="flex-1 min-h-[40px] rounded-[14px] bg-white border-[1.5px] border-[#9fb3a2] px-3.5 flex items-center text-[15px] text-[#2f4a3c]" data-testid="composer-structured-summary">
-                <Paperclip className="h-4 w-4 mr-2 shrink-0" />{sEntries.length} horse{sEntries.length > 1 ? "s" : ""} ready to send</div>
+              <button type="button" onClick={() => setSt({ ...st, hidden: false })} className="flex-1 min-h-[40px] rounded-[14px] bg-white border-[1.5px] border-[#9fb3a2] px-3.5 flex items-center text-left text-[15px] text-[#2f4a3c]" data-testid="composer-structured-summary">
+                <Paperclip className="h-4 w-4 mr-2 shrink-0" />{sEntries.length} horse{sEntries.length > 1 ? "s" : ""} ready to send</button>
             ) : (
               <textarea ref={inputRef} rows={1} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message" data-testid="composer-input"
                 onTouchEnd={(e) => { if (document.activeElement !== e.currentTarget) { e.preventDefault(); e.currentTarget.focus({ preventScroll: true }); } }}
@@ -725,6 +731,8 @@ export function ChatThreadInner() {
           )}
         </div>
       </div>}
+      {st.open && st.type && !st.hidden && <StructuredPanel s={st} set={setSt} horses={horses}
+        sheet={{ groupName: info.data?.name || "group", onPost: send, onClose: () => { hideKeyboard(); setSt(st.entries.length || st.draft.horse ? { ...st, hidden: true } : emptyStructured()); } }} />}
       {createPortal(<div className="wa-thread">
       {menu && <MessageMenu m={menu} mine={menu.author_id === me.user_id} canEdit={canEdit(menu)} onAction={onAction} onClose={() => setMenu(null)}>
         <div className={`rounded-[16px] px-[11px] pt-[6px] pb-[7px] ${menu.kind === "structured" && menu.structured?.entries?.length ? "bg-white border border-[#e0e4db]" : menu.author_id === me.user_id ? "bg-[#dbe7d5]" : "bg-white"}`}><Body m={menu} names={names} /></div>

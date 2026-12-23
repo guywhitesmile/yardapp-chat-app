@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, X, Search, Pencil, CalendarDays, Pill, Tablets, Syringe, Wheat, Thermometer, UtensilsCrossed, Trophy, Stethoscope, Footprints, Scale, Bandage, ScanSearch, BriefcaseMedical, Scissors, Hammer, ClipboardList } from "lucide-react";
+import { Minus, Plus, X, Search, Pencil, CalendarDays, Pill, Tablets, Syringe, Wheat, Thermometer, UtensilsCrossed, Trophy, Stethoscope, Footprints, Scale, Bandage, ScanSearch, BriefcaseMedical, Scissors, Hammer, ClipboardList } from "lucide-react";
 
 const TYPE_ICON = { peptizole: Pill, antepsin: Tablets, antibiotics: Syringe, other_medication: BriefcaseMedical, oats_left: Wheat, leavers: UtensilsCrossed,
   temperatures: Thermometer, going_racing: Trophy, vet_board: Stethoscope, stomach_scope: ScanSearch, trot_up: Footprints, weights: Scale,
@@ -100,7 +100,15 @@ const dm = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
 const baseLine = (t, e) => t.fields === "form" ? `${e.horse_name} — ${formSummary(t, e.values || {})}` : t.fields === "racing" ? `${e.horse_name} — ${e.racecourse} ${dm(e.race_date)}` : t.fields === "leavers" ? `${e.horse_name} — left ${scoops(e.amount_left)}${e.temperature != null ? ` · ${e.temperature}°` : ""}` : t.fields === "dates" ? `${e.horse_name} — ${e.product ? `${e.product} ` : ""}${dm(e.start_date)} to ${dm(e.last_date)}${e.antepsin_start ? ` · Antepsin ${dm(e.antepsin_start)} to ${dm(e.antepsin_last)}` : ""}${e.race_date ? ` · race ${dm(e.race_date)}` : ""}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
 export const entryLine = (t, e) => (e.note ? `${baseLine(t, e)} — ${e.note}` : baseLine(t, e));
 
-export function StructuredBar({ onOpen, open }) {
+export function StructuredBar({ onOpen, open, resume, onDiscard }) {
+  if (resume) return (
+    <div className="shrink-0 w-full flex items-center bg-[#e4eae0] border-b border-[#d5ddd1]" data-testid="structured-resume">
+      <button onClick={onOpen} className="flex-1 min-w-0 flex items-center gap-2 px-4 py-2.5 text-[15px] font-semibold text-[#1f3a2e] text-left active:bg-[#d7e0d2] transition-colors" data-testid="structured-bar">
+        <Pencil className="h-4 w-4 shrink-0" /><span className="truncate">Continue {resume.label}{resume.n ? ` · ${resume.n} horse${resume.n > 1 ? "s" : ""}` : ""}</span>
+      </button>
+      <button onClick={onDiscard} className="h-10 px-3 text-[13.5px] font-semibold text-[#8a3b2e]" data-testid="structured-discard">Discard</button>
+    </div>
+  );
   return (
     <button onClick={onOpen} className="shrink-0 w-full flex items-center gap-2 px-4 py-2.5 text-[15px] font-semibold bg-[#e4eae0] text-[#1f3a2e] border-b border-[#d5ddd1] active:bg-[#d7e0d2] transition-colors"
       data-testid="structured-bar" aria-expanded={open}>
@@ -122,20 +130,22 @@ function rank(horses, q, skip) {
   return out.sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).slice(0, 6).map((x) => x[1]);
 }
 
+const Label = ({ children, right }) => <span className="flex items-center justify-between mt-4 mb-1.5 text-[14px] font-semibold text-[#18261e]">{children}{right}</span>;
+
 function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef, seen }) {
   const list = useMemo(() => rank(horses, draft.hq, skip), [horses, draft.hq, skip]);
-  const last = (h) => seen && <span className="ml-2 text-[12.5px] font-normal text-[#667781]" data-testid={`structured-last-seen-${h.id}`}>{seen[h.id] ? `last seen ${new Date(seen[h.id].date.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric" })}` : "No recorded history"}</span>;
+  const last = (h) => seen && <span className="ml-2 text-[12.5px] font-normal text-[#667781]" data-testid={`structured-last-seen-${h.id}`}>{seen[h.id] ? `last seen ${format(parseISO(seen[h.id].date.slice(0, 10)), "dd/MM/yyyy")}` : "No recorded history"}</span>;
   if (draft.horse) return (
-    <div className="flex items-center justify-between h-9 px-3 rounded-lg bg-[#e4eae0] text-[15px]" data-testid="structured-horse-selected">
-      <span className="font-medium truncate">{draft.horse.name}{last(draft.horse)}</span>
-      <button onClick={onClear} aria-label="Change horse" data-testid="structured-horse-clear"><X className="h-4 w-4 text-[#667781]" /></button>
+    <div className="flex items-center justify-between min-h-[48px] px-3.5 rounded-[12px] border border-[#cfd8cc] bg-white text-[16px]" data-testid="structured-horse-selected">
+      <span className="font-semibold truncate">{draft.horse.name}{last(draft.horse)}</span>
+      <button onClick={onClear} className="h-10 px-2 text-[13.5px] font-semibold" style={{ color: BLUE }} aria-label="Change horse" data-testid="structured-horse-clear">Change</button>
     </div>
   );
   return (
     <div className="relative">
-      <input ref={inputRef} value={draft.hq} onChange={(e) => onPick(null, e.target.value)} placeholder="Horse" autoComplete="off" autoCapitalize="words"
+      <input ref={inputRef} value={draft.hq} onChange={(e) => onPick(null, e.target.value)} placeholder="Search horses" autoComplete="off" autoCapitalize="words" enterKeyHint="done"
         onKeyDown={(e) => { if (e.key === "Enter" && list[0]) { e.preventDefault(); onPick(list[0]); } }}
-        className="w-full h-9 rounded-lg border border-[#d1d7db] px-3 text-[15px] focus:outline-none focus:border-[#3d6b52]" data-testid="structured-horse-input" />
+        className={fieldCls} data-testid="structured-horse-input" />
       {draft.hq && (
         <div className="relative z-30 mt-1 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid="structured-horse-options">
           {list.length ? list.map((h) => (
@@ -154,7 +164,7 @@ function TypeSearch({ s, set }) {
   if (!frozen.current && reg.top?.length) frozen.current = reg.top;
   const n = s.q.trim().toLowerCase();
   const types = allTypes();
-  const choose = (t) => set({ ...s, type: t.key, q: "", draft: { ...emptyStructured().draft, v: formDefaults(t) } });
+  const choose = (t) => set({ ...s, type: t.key, q: "", draft: { ...emptyStructured().draft, v: formDefaults(t), ...(t.fields === "dates" ? { start: todayISO() } : {}) } });
   const match = (t) => t.label.toLowerCase().includes(n) || (t.aliases || []).some((a) => a.toLowerCase().includes(n));
   // typing searches every category and its yard words; otherwise this person's four most used, then all A–Z on request
   const list = n ? types.filter(match).sort((a, b) => (a.label.toLowerCase().startsWith(n) ? 0 : 1) - (b.label.toLowerCase().startsWith(n) ? 0 : 1) || a.label.localeCompare(b.label))
@@ -178,37 +188,43 @@ function TypeSearch({ s, set }) {
   );
 }
 
+// two or three choices read as a radio row; longer lists stay as tappable chips
 function Chips({ f, value, onChange }) {
+  const radio = f.options.length <= 3;
   return (
-    <div className="mt-2" data-testid={`structured-field-${f.k}`}>
-      {f.label && <span className="block text-[12px] text-[#667781] mb-1">{f.label}{f.req ? "" : " (optional)"}</span>}
-      <div className="flex flex-wrap gap-1.5">
+    <div data-testid={`structured-field-${f.k}`}>
+      {f.label ? <Label>{f.label}{f.req ? "" : " (optional)"}</Label> : <span className="block h-3" />}
+      <div className={radio ? "grid gap-2" : "flex flex-wrap gap-2"} style={radio ? { gridTemplateColumns: `repeat(${f.options.length}, minmax(0, 1fr))` } : undefined}>
         {f.options.map((o) => (
           <button key={o} type="button" onClick={() => onChange(value === o ? "" : o)} aria-pressed={value === o}
-            className={`h-8 px-3 rounded-full text-[14px] border transition-colors ${value === o ? "bg-[#3d6b52] border-[#3d6b52] text-white" : "bg-white border-[#d1d7db] text-[#111b21]"}`}
-            data-testid={`structured-opt-${f.k}-${o.replace(/\W+/g, "-").toLowerCase()}`}>{o}</button>
+            className={`min-h-[44px] px-3.5 rounded-[12px] text-[15px] font-semibold border transition-colors active:scale-[0.98] ${radio ? "flex items-center justify-center gap-2" : ""} ${value === o ? "bg-[#e4eae0] border-[#1f3a2e] text-[#18261e]" : "bg-white border-[#d1d7db] text-[#18261e]"}`}
+            data-testid={`structured-opt-${f.k}-${o.replace(/\W+/g, "-").toLowerCase()}`}>
+            {radio && <span className={`h-4 w-4 rounded-full border-2 shrink-0 ${value === o ? "border-[#1f3a2e] bg-[radial-gradient(circle,#1f3a2e_45%,transparent_50%)]" : "border-[#9aa39c]"}`} />}{o}</button>
         ))}
       </div>
     </div>
   );
 }
 
-function FormFields({ t, v, setV, products, compact }) {
-  const vis = t.form.filter((f) => shown(f, v)).sort((a, b) => (b.req ? 1 : 0) - (a.req ? 1 : 0));
+// part "main": required fields and dates; "extra": the optional ones (shown under Add details); none: everything
+export const isExtra = (f) => !f.req && f.kind !== "date";
+function FormFields({ t, v, setV, products, compact, part }) {
+  const vis = t.form.filter((f) => shown(f, v) && (!part || (part === "extra") === isExtra(f))).sort((a, b) => (b.req ? 1 : 0) - (a.req ? 1 : 0));
   const dates = vis.filter((f) => f.kind === "date");
   return (
-    <div className={compact ? "" : "max-h-[38dvh] overflow-y-auto overscroll-contain -mx-1 px-1"} data-testid="structured-form">
+    <div className={compact ? "" : "max-h-[38dvh] overflow-y-auto overscroll-contain -mx-1 px-1"} data-testid={part === "extra" ? "structured-form-extra" : "structured-form"}>
       {vis.map((f) => {
         const on = (x) => setV({ ...v, [f.k]: x });
         if (f.kind === "chips") return <Chips key={f.k} f={f} value={v[f.k]} onChange={on} />;
         if (f.kind === "date") return null;
-        const common = { value: v[f.k] ?? "", onChange: (e) => on(e.target.value), placeholder: `${f.label}${f.req ? "" : " (optional)"}`, className: `${fieldCls} mt-2`, "data-testid": `structured-field-${f.k}` };
-        if (f.kind === "number") return <input key={f.k} {...common} type="text" inputMode="decimal" onChange={(e) => on(e.target.value.replace(/[^0-9.,]/g, ""))} />;
-        if (f.kind === "product") return <div key={f.k}><input {...common} list="structured-products" autoCapitalize="words" autoComplete="off" /><datalist id="structured-products">{(products || []).map((p) => <option key={p} value={p} />)}</datalist></div>;
-        return <input key={f.k} {...common} autoCapitalize="sentences" />;
+        const common = { value: v[f.k] ?? "", onChange: (e) => on(e.target.value), placeholder: f.label, className: fieldCls, "data-testid": `structured-field-${f.k}` };
+        const wrap = (el) => <div key={f.k}><Label>{f.label}{f.req ? "" : " (optional)"}</Label>{el}</div>;
+        if (f.kind === "number") return wrap(<input {...common} type="text" inputMode="decimal" onChange={(e) => on(e.target.value.replace(/[^0-9.,]/g, ""))} />);
+        if (f.kind === "product") return wrap(<><input {...common} list="structured-products" autoCapitalize="words" autoComplete="off" /><datalist id="structured-products">{(products || []).map((p) => <option key={p} value={p} />)}</datalist></>);
+        return wrap(<input {...common} autoCapitalize="sentences" />);
       })}
       {dates.length > 0 && (
-        <div className="grid grid-cols-2 gap-3 mt-2">
+        <div className="grid grid-cols-2 gap-3 mt-1">
           {dates.map((f) => <DateField key={f.k} label={`${f.label}${f.req ? "" : " (optional)"}`} strong={f.k === "last"} value={v[f.k] || ""} min={f.after ? v[f.after] : undefined}
             onChange={(x) => setV({ ...v, [f.k]: x, ...(f.k === "start" && v.last && v.last < x ? { last: "" } : {}) })} testid={`structured-date-${f.k}`} />)}
         </div>
@@ -220,29 +236,32 @@ function FormFields({ t, v, setV, products, compact }) {
 function EntryList({ t, s, set, onEdit }) {
   if (!s.entries.length) return null;
   return (
-    <div className="mb-2 rounded-lg bg-[#f7f8fa] px-2 py-1" data-testid="structured-entry-list">
-      {s.entries.map((e, i) => (
-        <div key={i} className="flex items-center gap-2 py-0.5 text-[14px] leading-5" data-testid={`structured-entry-${i}`}>
-          <span className="flex-1 min-w-0 break-words">{entryLine(t, e)}</span>
-          <button onClick={() => onEdit(i)} aria-label="Edit entry" data-testid={`structured-entry-edit-${i}`}><Pencil className="h-3.5 w-3.5 text-[#667781]" /></button>
-          <button onClick={() => set({ ...s, entries: s.entries.filter((_, j) => j !== i) })} aria-label="Remove entry" data-testid={`structured-entry-remove-${i}`}><X className="h-4 w-4 text-[#667781]" /></button>
-        </div>
-      ))}
+    <div className="mt-3" data-testid="structured-entry-list">
+      <span className="block mb-1.5 text-[13px] font-semibold text-[#56625a]">Horses added · {s.entries.length}</span>
+      <div className="rounded-[12px] border border-[#e0e4db] bg-[#f7f8f5] divide-y divide-[#e6e9e2]">
+        {s.entries.map((e, i) => (
+          <div key={i} className="flex items-center gap-1 pl-3 pr-1 py-1 text-[14.5px] leading-5" data-testid={`structured-entry-${i}`}>
+            <span className="flex-1 min-w-0 break-words py-1"><b>{e.horse_name}</b>{entryLine(t, e).slice((e.horse_name || "").length)}</span>
+            <button onClick={() => onEdit(i)} className="h-10 w-10 flex items-center justify-center" aria-label="Edit entry" data-testid={`structured-entry-edit-${i}`}><Pencil className="h-4 w-4 text-[#56625a]" /></button>
+            <button onClick={() => set({ ...s, entries: s.entries.filter((_, j) => j !== i) })} className="h-10 w-10 flex items-center justify-center" aria-label="Remove entry" data-testid={`structured-entry-remove-${i}`}><X className="h-[18px] w-[18px] text-[#56625a]" /></button>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
-const fieldCls = "h-9 rounded-lg border border-[#d1d7db] px-2 text-[15px] bg-white focus:outline-none focus:border-[#3d6b52] w-full";
+const fieldCls = "h-12 rounded-[12px] border border-[#cfd8cc] px-3.5 text-[16px] bg-white focus:outline-none focus:border-[#1f3a2e] focus:ring-2 focus:ring-[#1f3a2e]/10 w-full transition-colors";
 
 function DateField({ label, value, onChange, min, strong, testid, btnRef }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="min-w-0">
-      <span className={`block text-[12px] ${strong ? "font-bold text-[#b42318]" : "text-[#667781]"}`}>{label}</span>
+      <span className={`block mt-4 mb-1.5 text-[14px] font-semibold ${strong ? "text-[#b42318]" : "text-[#18261e]"}`}>{label}</span>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button ref={btnRef} type="button" className={`${fieldCls} flex items-center justify-between text-left ${strong ? "border-[#b42318] border-2 font-semibold" : ""} ${value ? "text-[#111b21]" : "text-[#8696a0]"}`} data-testid={testid}>
-            <span className="truncate">{value ? format(parseISO(value), "dd/MM/yyyy") : "Pick date"}</span><CalendarDays className="h-4 w-4 shrink-0 text-[#667781]" />
+            <span className="truncate">{value ? format(parseISO(value), "dd/MM/yyyy") : "dd/mm/yyyy"}</span><CalendarDays className="h-4 w-4 shrink-0 text-[#667781]" />
           </button>
         </PopoverTrigger>
         <PopoverContent className="w-auto p-0 z-[80]" align="start" data-testid={`${testid}-calendar`}>
@@ -325,7 +344,7 @@ function RacingTrip({ s, set, dateRef }) {
   );
 }
 const dmy2 = (iso) => (iso ? format(parseISO(iso), "dd/MM/yyyy") : "");
-const seg = (on) => `flex-1 h-9 rounded-lg text-[14px] font-semibold border transition-colors ${on ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white text-[#1f3a2e] border-[#cfd8cc] active:bg-[#eef1ea]"}`;
+const seg = (on) => `flex-1 h-11 rounded-[12px] text-[15px] font-semibold border transition-colors ${on ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white text-[#1f3a2e] border-[#cfd8cc] active:bg-[#eef1ea]"}`;
 
 // Peptizole: "Race Date" works the course back from the race; "Custom Dates" is the normal start/last picker
 function PeptizolePlan({ d, setD, dateRef }) {
@@ -375,8 +394,9 @@ function keepInView(panel, el) {
   else if (r.bottom > p.bottom - 4) panel.scrollTop += r.bottom - (p.bottom - 4);
 }
 
-export function StructuredPanel({ s, set, horses, maxH }) {
-  const horseRef = useRef(), tempRef = useRef(), noteRef = useRef(), dateRef = useRef(), leftRef = useRef();
+export function StructuredPanel({ s, set, horses, maxH, sheet }) {
+  const horseRef = useRef(), tempRef = useRef(), noteRef = useRef(), dateRef = useRef(), leftRef = useRef(), bodyRef = useRef();
+  const [more, setMore] = useState(false);
   const t = tdef(s);
   const prof = ["chiropractor", "physio"].includes(t?.key) ? t.key : null;
   const { data: seen } = useFetch(prof ? `/visits/last-seen?profession=${prof}` : null, [prof]);
@@ -413,55 +433,93 @@ export function StructuredPanel({ s, set, horses, maxH }) {
     if ((s.entries.length || d.horse) && !window.confirm("Change type? The horses you've added will be cleared.")) return;
     set({ ...s, type: null, entries: [], q: "", draft: emptyStructured().draft });
   };
-  return (
-    <div className={`relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm ${maxH ? "shrink min-h-0 overflow-y-auto overscroll-contain" : "shrink-0"}`}
-      onFocusCapture={(e) => { const p = e.currentTarget, el = e.target; [80, 400].forEach((ms) => setTimeout(() => keepInView(p, el), ms)); }}
-      style={maxH ? { maxHeight: maxH } : undefined} data-testid="structured-panel">
-      {!t ? <TypeSearch s={s} set={set} /> : (
-        <div>
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[15px] font-semibold" data-testid="structured-type-title">{t.label}</span>
-            <button onClick={changeType} className="text-[13px]" style={{ color: BLUE }} data-testid="structured-change-type">Change</button>
-          </div>
-          {t.fields !== "racing" && <EntryList t={t} s={s} set={set} onEdit={edit} />}
-          {t.fields !== "racing" && <HorsePicker horses={horses} draft={d} seen={prof ? seen || {} : null} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} />}
-          {t.fields === "form" && <FormFields t={t} v={d.v || {}} setV={(v) => setD({ v })} products={REG.products} compact={!!maxH} />}
-          {t.fields === "dates" && t.key === "peptizole" && <PeptizolePlan d={d} setD={setD} dateRef={dateRef} />}
-          {t.key === "antibiotics" && <div className="flex gap-2 mt-2" data-testid="antibiotic-options">
-            {ANTIBIOTICS.map((a) => <button key={a} type="button" onClick={() => setD({ product: a })} className={seg(d.product === a)} data-testid={`antibiotic-${a.replace(/\W+/g, "-").toLowerCase()}`}>{a}</button>)}
-          </div>}
-          {t.fields === "racing" && <RacingTrip s={s} set={set} dateRef={dateRef} />}
-          {t.fields === "leavers" && <>
-            <span className="block text-[12px] text-[#667781] mt-2 mb-1">Amount left (scoops)</span>
-            <div className="flex gap-2" data-testid="leavers-amount">
-              {LEFT.map((a, i) => <button key={a} ref={i === 0 ? leftRef : undefined} type="button" onClick={() => { setD({ left: a }); setTimeout(() => tempRef.current?.focus(), 30); }} className={seg(d.left === a)} data-testid={`leavers-amount-${a.replace("/", "-")}`}>{a}</button>)}
-            </div>
-          </>}
-          {t.fields === "dates" && (t.key !== "peptizole" || d.mode !== "race") && (
-            <div className="grid grid-cols-2 gap-3 mt-2">
-              <DateField label="Start date" value={d.start} onChange={(v) => setD({ start: v, last: d.last && d.last < v ? "" : d.last })} testid="structured-start-date" btnRef={dateRef} />
-              <DateField label="Last date" strong value={d.last} min={d.start || undefined} onChange={(v) => setD({ last: v })} testid="structured-last-date" />
-            </div>
-          )}
-          {t.fields === "dates" && t.key === "peptizole" && <AntepsinToggle d={d} setD={setD} />}
-          {(t.fields === "temperature" || t.fields === "leavers") && (
-            <div className="flex items-center gap-2 mt-2">
-              <input ref={tempRef} type="text" inputMode="decimal" pattern="[0-9]*[.,]?[0-9]*" value={d.temp} placeholder={t.fields === "leavers" ? "Temperature °C (optional)" : "Temperature °C"}
-                onChange={(e) => setD({ temp: e.target.value.replace(/[^0-9.,]/g, "") })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
-                className={fieldCls} data-testid="structured-temperature-input" />
-              <span className="text-[15px] text-[#667781]">°C</span>
-            </div>
-          )}
-          {t.fields !== "racing" && <><input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "oats" || t.key === "oats_left" || t.fields === "temperature" ? "Note (optional), e.g. left 2 scoops" : "Note (optional)"} autoCapitalize="sentences"
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className={`${fieldCls} mt-2`} data-testid="structured-note-input" />
-          <div className="flex items-center justify-between gap-2">
-            <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>
-            {draftProblems(s).length > 0 && (
-              <span className="mt-2 text-[12px] text-[#c0392b] truncate" data-testid="structured-missing-hint">Still needed: {draftProblems(s).join(", ")}</span>
-            )}
-          </div></>}
+  const follow = (e) => { const p = e.currentTarget, el = e.target; [80, 400].forEach((ms) => setTimeout(() => keepInView(p, el), ms)); };  // the field being typed in stays in view above the keyboard
+  if (!t) return (
+    <div className={`relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm ${maxH ? "shrink min-h-0 overflow-y-auto overscroll-contain" : "shrink-0"}`} onFocusCapture={follow}
+      style={maxH ? { maxHeight: maxH } : undefined} data-testid="structured-panel"><TypeSearch s={s} set={set} /></div>
+  );
+  const v = d.v || {};
+  const hasExtra = t.fields === "form" && t.form.some((f) => isExtra(f) && shown(f, v));
+  const extraFilled = !!d.note || (t.fields === "leavers" && !!d.temp) || (t.fields === "form" && t.form.some((f) => isExtra(f) && shown(f, v) && v[f.k]));
+  const open = !sheet || more || extraFilled;  // optional details start folded away in the sheet
+  const tempInput = (
+    <div className="flex items-center gap-2">
+      <input ref={tempRef} type="text" inputMode="decimal" pattern="[0-9]*[.,]?[0-9]*" value={d.temp} placeholder="e.g. 38.2" enterKeyHint="done"
+        onChange={(e) => setD({ temp: e.target.value.replace(/[^0-9.,]/g, "") })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }}
+        className={fieldCls} data-testid="structured-temperature-input" />
+      <span className="text-[15px] text-[#667781]">°C</span>
+    </div>
+  );
+  const body = (
+    <>
+      {t.fields !== "racing" && <EntryList t={t} s={s} set={set} onEdit={edit} />}
+      {t.fields !== "racing" && <><Label>{s.entries.length ? "Next horse" : "Horse"}</Label>
+        <HorsePicker horses={horses} draft={d} seen={prof ? seen || {} : null} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} /></>}
+      {t.fields === "form" && <FormFields t={t} v={v} setV={(nv) => setD({ v: nv })} products={REG.products} compact={!!maxH || !!sheet} part={sheet ? "main" : undefined} />}
+      {t.fields === "dates" && t.key === "peptizole" && <PeptizolePlan d={d} setD={setD} dateRef={dateRef} />}
+      {t.key === "antibiotics" && <><Label>Antibiotic</Label><div className="flex gap-2" data-testid="antibiotic-options">
+        {ANTIBIOTICS.map((a) => <button key={a} type="button" onClick={() => setD({ product: a })} className={seg(d.product === a)} data-testid={`antibiotic-${a.replace(/\W+/g, "-").toLowerCase()}`}>{a}</button>)}
+      </div></>}
+      {t.fields === "racing" && <RacingTrip s={s} set={set} dateRef={dateRef} />}
+      {t.fields === "leavers" && <>
+        <Label>Amount left (scoops)</Label>
+        <div className="flex gap-2" data-testid="leavers-amount">
+          {LEFT.map((a, i) => <button key={a} ref={i === 0 ? leftRef : undefined} type="button" onClick={() => { setD({ left: a }); setTimeout(() => tempRef.current?.focus(), 30); }} className={seg(d.left === a)} data-testid={`leavers-amount-${a.replace("/", "-")}`}>{a}</button>)}
+        </div>
+      </>}
+      {t.fields === "dates" && (t.key !== "peptizole" || d.mode !== "race") && (
+        <div className="grid grid-cols-2 gap-3">
+          <DateField label="Start date" value={d.start} onChange={(x) => setD({ start: x, last: d.last && d.last < x ? "" : d.last })} testid="structured-start-date" btnRef={dateRef} />
+          <DateField label="Last date" strong value={d.last} min={d.start || undefined} onChange={(x) => setD({ last: x })} testid="structured-last-date" />
         </div>
       )}
+      {t.fields === "dates" && t.key === "peptizole" && <AntepsinToggle d={d} setD={setD} />}
+      {t.fields === "temperature" && <><Label>Temperature</Label>{tempInput}</>}
+      {t.fields !== "racing" && (open ? <div data-testid="structured-details">
+        {t.fields === "form" && sheet && hasExtra && <FormFields t={t} v={v} setV={(nv) => setD({ v: nv })} products={REG.products} compact part="extra" />}
+        {t.fields === "leavers" && <><Label>Temperature (optional)</Label>{tempInput}</>}
+        <Label>Note (optional)</Label>
+        <input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "oats" || t.key === "oats_left" || t.fields === "temperature" ? "e.g. left 2 scoops" : "Anything else to note"} autoCapitalize="sentences" enterKeyHint="done"
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className={fieldCls} data-testid="structured-note-input" />
+      </div> : <button type="button" onClick={() => { setMore(true); setTimeout(() => noteRef.current?.scrollIntoView({ block: "nearest" }), 60); }}
+        className="mt-4 h-11 flex items-center gap-2 text-[15px] font-semibold text-[#18261e] active:opacity-70" data-testid="structured-add-details"><Plus className="h-[18px] w-[18px]" strokeWidth={2.5} />Add details</button>)}
+      {sheet && open && more && !extraFilled && <button type="button" onClick={() => setMore(false)} className="mt-2 h-10 flex items-center gap-2 text-[14px] font-medium text-[#56625a]" data-testid="structured-hide-details"><Minus className="h-4 w-4" />Hide details</button>}
+      {draftProblems(s).length > 0 && <p className="mt-3 text-[13px] text-[#b42318]" data-testid="structured-missing-hint">Still needed: {draftProblems(s).join(", ")}</p>}
+      {!sheet && t.fields !== "racing" && <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>}
+    </>
+  );
+  if (!sheet) return (
+    <div className={`relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm ${maxH ? "shrink min-h-0 overflow-y-auto overscroll-contain" : "shrink-0"}`} onFocusCapture={follow}
+      style={maxH ? { maxHeight: maxH } : undefined} data-testid="structured-panel">
+      <div className="flex items-center justify-between">
+        <span className="text-[15px] font-semibold" data-testid="structured-type-title">{t.label}</span>
+        <button onClick={changeType} className="text-[13px]" style={{ color: BLUE }} data-testid="structured-change-type">Change</button>
+      </div>
+      {body}
+    </div>
+  );
+  const ready = allEntries(s).length > 0;
+  return (
+    <div className="absolute inset-0 z-[45] flex flex-col justify-end" data-testid="structured-sheet-overlay">
+      <button type="button" aria-label="Close" onClick={sheet.onClose} className="absolute inset-0 w-full bg-[#0f1a14]/30 ya-fade-in" data-testid="structured-sheet-backdrop" />
+      <div role="dialog" aria-modal="true" aria-label={t.label} className="relative flex flex-col max-h-[92%] bg-white rounded-t-[24px] shadow-[0_-10px_30px_rgba(15,26,20,0.14)] ya-sheet-up" data-testid="structured-sheet">
+        <div className="shrink-0 flex items-start justify-between gap-3 px-5 pt-5 pb-3 border-b border-[#eceee8]">
+          <div className="min-w-0">
+            <h2 className="text-[24px] leading-[29px] font-bold text-[#18261e] truncate" data-testid="structured-type-title">{t.label}</h2>
+            <button onClick={changeType} className="mt-0.5 text-[13.5px] font-semibold active:opacity-70" style={{ color: BLUE }} data-testid="structured-change-type">Change category</button>
+          </div>
+          <button onClick={sheet.onClose} aria-label="Close" className="h-11 w-11 shrink-0 rounded-[12px] bg-[#eef1ea] flex items-center justify-center active:scale-95 transition-transform" data-testid="structured-sheet-close"><X className="h-5 w-5 text-[#18261e]" /></button>
+        </div>
+        <div ref={bodyRef} onFocusCapture={follow} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-6" data-testid="structured-panel">{body}</div>
+        <div className="shrink-0 border-t border-[#eceee8] bg-white px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)] flex gap-2.5" data-testid="structured-sheet-actions">
+          {t.fields !== "racing" && <button onMouseDown={(e) => e.preventDefault()} onClick={() => add()} disabled={!draftValid(s)}
+            className="flex-1 min-w-0 h-12 rounded-[12px] border border-[#cfd8cc] bg-white text-[15px] font-semibold text-[#18261e] flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-[0.98] transition-transform" data-testid="structured-add-another">
+            <Plus className="h-[18px] w-[18px] shrink-0" strokeWidth={2.5} /><span className="truncate">Add another horse</span></button>}
+          <button onMouseDown={(e) => e.preventDefault()} onClick={sheet.onPost} disabled={!ready}
+            className="flex-1 min-w-0 h-12 rounded-[12px] bg-[#1f3a2e] text-white text-[15px] font-semibold px-3 disabled:opacity-40 active:scale-[0.98] transition-transform" data-testid="structured-post">
+            <span className="block truncate">Post to {sheet.groupName}</span></button>
+        </div>
+      </div>
     </div>
   );
 }

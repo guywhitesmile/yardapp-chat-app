@@ -62,6 +62,10 @@ html, body, button, input, select, textarea, .font-diary, .font-mono, .font-seri
 .ya-drop { animation: yaDrop .32s cubic-bezier(.2,.9,.3,1.15) both; }
 @keyframes yaDrop { from { transform: translateY(-120%); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes yaFade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes yaSheetUp { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes yaFadeIn { from { opacity: 0; } to { opacity: 1; } }
+.ya-sheet-up { animation: yaSheetUp 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); }
+.ya-fade-in { animation: yaFadeIn 0.2s ease-out; }
 .pb-safe { padding-bottom: calc(env(safe-area-inset-bottom) + 110px); }
 /* Every page starts below the iPhone status bar. #ya-top-edge is a real fixed, full-width, opaque bar at top:0: iOS 26+ only removes the status-bar blur when it finds one (pseudo-elements don't count). */
 :root { --sat: calc(env(safe-area-inset-top, 0px) + 12px); }
