@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File
 from pydantic import BaseModel
 
 from core import (db, uid, now_iso, find_all, active_member, require_perm, has_perm, base_doc, audit, record_event,
-                  update_versioned, horse_scope, horses_by_id, users_by_id, clean, sha256, _norm, today_local, local_date, tasks_enabled)
+                  update_versioned, horse_scope, horses_by_id, users_by_id, clean, sha256, _norm, today_local, tasks_enabled)
 
 router = APIRouter(prefix="/api")
 YM_ID = re.compile(r"^YM\d{4,8}$")
@@ -112,6 +112,10 @@ async def horse_detail(hid: str, type: str = "", frm: str = "", to: str = "", me
                           if tasks_enabled() else [])
     h["yard_instructions"] = []
     h["treatments"] = await find_all("treatment_instructions", {"horse_id": hid}, sort=[("created_at", -1)])
+    # a withdrawn course that already had doses given stays in the horse's history, marked withdrawn
+    wd = await find_all("treatment_instructions", {"horse_id": hid, "withdrawn": True}, sort=[("created_at", -1)])
+    given = set(await db.administrations.distinct("instruction_id", {"instruction_id": {"$in": [w["id"] for w in wd]}, "status": "given"})) if wd else set()
+    h["treatments"] += [{**w, "withdrawn": False, "message_withdrawn": True, "status": "withdrawn"} for w in wd if w["id"] in given]
     import meds
     await meds.horse_courses(h["treatments"])
     h["administrations"] = await find_all("administrations", {"horse_id": hid}, sort=[("due_at", -1)], limit=60)

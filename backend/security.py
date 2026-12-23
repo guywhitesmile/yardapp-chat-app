@@ -64,27 +64,6 @@ def _dump(dbname: str) -> bytes:
     return buf.getvalue(), counts
 
 
-def _restore_into(raw: bytes, tgt) -> None:
-    import gzip
-    import io
-    import bson
-    batch: dict = {}
-    empty = set()
-    for rec in bson.decode_file_iter(gzip.GzipFile(fileobj=io.BytesIO(raw))):
-        c = rec["__c"]
-        if rec.get("__new"):
-            empty.add(c)
-            continue
-        empty.discard(c)
-        batch.setdefault(c, []).append(rec["d"])
-        if len(batch[c]) >= 500:
-            tgt[c].insert_many(batch.pop(c), ordered=False, bypass_document_validation=True)
-    for c, docs in batch.items():
-        tgt[c].insert_many(docs, ordered=False, bypass_document_validation=True)
-    for c in empty - set(tgt.list_collection_names()):
-        tgt.create_collection(c)
-
-
 async def backup(env: str, by: str) -> dict:
     name = ENVS[env]
     raw, counts = await asyncio.to_thread(_dump, name)
@@ -97,15 +76,31 @@ async def backup(env: str, by: str) -> dict:
 
 
 def _restore_check(raw: bytes, src: str) -> dict:
-    """Restores into the separate database <db>_restorecheck (that throwaway copy only, emptied first) and counts what came back.
-    The live database is never written."""
+    """Writes every record of the backup back into the separate <db>_restorecheck database and reads it back, counting per
+    collection. All records go into one holding collection (tagged with their collection) so the check never opens dozens of
+    new database files on the live server. The live database is never written."""
+    import gzip
+    import io
+    import bson
     tgt = f"{src}_restorecheck"
     if tgt == src or not tgt.endswith("_restorecheck"):
         raise RuntimeError("refused: restore target must be the separate _restorecheck database")
-    for c in _sync[tgt].list_collection_names():  # empty the throwaway restore-check copy only
-        _sync[tgt][c].delete_many({})
-    _restore_into(raw, _sync[tgt])
-    return {c: _sync[tgt][c].count_documents({}) for c in _sync[tgt].list_collection_names()}
+    hold = _sync[tgt]["restored"]
+    hold.delete_many({})  # the throwaway restore-check copy only
+    seen, batch = set(), []
+    for rec in bson.decode_file_iter(gzip.GzipFile(fileobj=io.BytesIO(raw))):
+        seen.add(rec["__c"])
+        if rec.get("__new"):
+            continue
+        batch.append({"c": rec["__c"], "d": rec["d"]})
+        if len(batch) >= 500:
+            hold.insert_many(batch, ordered=False, bypass_document_validation=True)
+            batch = []
+    if batch:
+        hold.insert_many(batch, ordered=False, bypass_document_validation=True)
+    got = {c: 0 for c in seen} | {r["_id"]: r["n"] for r in hold.aggregate([{"$group": {"_id": "$c", "n": {"$sum": 1}}}])}
+    hold.delete_many({})
+    return got
 
 
 async def restore_test(backup_id: str, by: str) -> dict:

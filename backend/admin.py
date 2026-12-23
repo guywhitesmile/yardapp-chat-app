@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core import (db, now_iso, find_all, current_member, require_perm, has_perm, audit, ROLES, RANK, ROLE_LABELS, IN_ENV, effective_role, PORTAL_ROLES,
-                  get_config, set_config, PERMS, uid, tasks_enabled, member_roles, DEFAULT_PERMS, LOCKED, PERM_LABELS, refresh_matrix)
+                  get_config, set_config, PERMS, uid, tasks_enabled, member_roles, top_rank, ADMIN_Q, DEFAULT_PERMS, LOCKED, PERM_LABELS, refresh_matrix)
 from notify import DEFAULT_NOTIFY
 
 router = APIRouter(prefix="/api")
@@ -52,7 +52,7 @@ async def preview_role(body: ViewAsIn, member: dict = Depends(current_member)):
 @router.get("/users")
 async def list_users(admin: dict = Depends(require_perm("users.manage"))):
     people = await find_all("users", IN_ENV, sort=[("name", 1)])
-    return {"roles": [{"key": r, "label": ROLE_LABELS[r]} for r in ROLES if RANK[r] <= RANK[admin["role"]]],
+    return {"roles": [{"key": r, "label": ROLE_LABELS[r]} for r in ROLES if RANK[r] <= top_rank(admin)],
             "users": [{**p, "role": effective_role(p.get("role"))} for p in people]}
 
 
@@ -62,7 +62,7 @@ class RoleIn(BaseModel):
 
 
 async def _apply_role(admin: dict, user_id: str, role: str, extra: list[str] | None) -> dict:
-    allowed = {r for r in ROLES if r != "pending" and RANK[r] <= RANK[admin["role"]]}
+    allowed = {r for r in ROLES if r != "pending" and RANK[r] <= top_rank(admin)}
     if role not in ROLES or (role != "pending" and role not in allowed) or any(r not in allowed for r in extra or []):
         raise HTTPException(403, "You can only give roles up to your own")
     if user_id == admin["user_id"]:
@@ -70,10 +70,11 @@ async def _apply_role(admin: dict, user_id: str, role: str, extra: list[str] | N
     target = await db.users.find_one({"user_id": user_id, **IN_ENV}, {"_id": 0})
     if target is None:
         raise HTTPException(404, "Not found")
-    if RANK[effective_role(target.get("role"))] > RANK[admin["role"]]:
+    if top_rank(target) > top_rank(admin):
         raise HTTPException(403, "Not allowed")
-    if (effective_role(target.get("role")) == "admin" and role != "admin"
-            and await db.users.count_documents({"role": "admin", "active": {"$ne": False}, **IN_ENV}) <= 1):
+    was_admin = "admin" in {effective_role(target.get("role")), *(target.get("extra_roles") or [])}
+    stays_admin = role == "admin" or "admin" in (extra if extra is not None else (target.get("extra_roles") or []))
+    if was_admin and not stays_admin and await db.users.count_documents({**ADMIN_Q, **IN_ENV}) <= 1:
         raise HTTPException(409, "Keep at least one admin")
     ch = {"role": role}
     if extra is not None:
@@ -159,11 +160,11 @@ async def update_user(user_id: str, body: dict, admin: dict = Depends(require_pe
         raise HTTPException(403, "Nobody can change their own access")
     if "grants" in ch and not has_perm(admin, "system.admin"):
         raise HTTPException(403, "Only a system administrator can give individual permissions")
-    target = await db.users.find_one({"user_id": user_id, **IN_ENV}, {"_id": 0, "role": 1})
-    if target and RANK.get(effective_role(target.get("role")), 0) > RANK[admin["role"]]:
+    target = await db.users.find_one({"user_id": user_id, **IN_ENV}, {"_id": 0, "role": 1, "extra_roles": 1})
+    if target and top_rank(target) > top_rank(admin):
         raise HTTPException(403, "Not allowed")
-    if (ch.get("active") is False and target and effective_role(target.get("role")) == "admin"
-            and await db.users.count_documents({"role": "admin", "active": {"$ne": False}, **IN_ENV}) <= 1):
+    if (ch.get("active") is False and target and "admin" in {effective_role(target.get("role")), *(target.get("extra_roles") or [])}
+            and await db.users.count_documents({**ADMIN_Q, **IN_ENV}) <= 1):
         raise HTTPException(409, "Keep at least one admin")
     if "name" in ch:
         ch["name"] = str(ch["name"]).strip()[:120]

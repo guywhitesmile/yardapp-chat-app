@@ -117,8 +117,8 @@ function Signed() {
     setTokenGetter(async (opts) => { for (let i = 0; i < 200 && !clerk.loaded; i++) await new Promise((r) => setTimeout(r, 50)); return clerk.session ? clerk.session.getToken(opts) : null; });
     let timer;
     const loadMe = () => api.get("/me").then((r) => {
-      let prev = null;
-      try { prev = JSON.parse(localStorage.getItem("ya_me") || "null")?.user_id; } catch { /* none */ }
+      let prev = null, was = null;
+      try { was = JSON.parse(localStorage.getItem("ya_me") || "null"); prev = was?.user_id; } catch { /* none */ }
       if (!prev) Object.keys(localStorage).filter((k) => /^ya_(snap|cache|last|draft)/.test(k)).forEach((k) => localStorage.removeItem(k));  // leftovers from before signing in are never shown
       if (prev && prev !== r.data.user_id) {
         // a different person on this phone: nothing saved for the previous one may ever be shown
@@ -127,8 +127,9 @@ function Signed() {
         window.location.replace("/");
         return;
       }
-      if (me && (me.role !== r.data.role || (me.portal || null) !== (r.data.portal || null))) {
-        // same person, new role: screens and lists saved under the old role are dropped and the app reopens as the new one
+      const lost = (was?.perms || []).some((p) => !(r.data.perms || []).includes(p)) || JSON.stringify(was?.barn_ids || []) !== JSON.stringify(r.data.barn_ids || []);
+      if (was && (lost || was.role !== r.data.role || (was.portal || null) !== (r.data.portal || null))) {
+        // same person, new role or fewer permissions: screens and lists saved under the old access are dropped and the app reopens
         forgetScreens();
         localStorage.setItem("ya_me", JSON.stringify(r.data));
         window.location.replace("/");
@@ -159,12 +160,17 @@ function Signed() {
       api.get("/horses", { params: { status: "active" } }).then((r) => writeCache("/horses?status=active", r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {});
     }, 1500);
     const warmPoll = setInterval(() => { if (document.visibilityState === "visible" && !isPortal()) warmDay(); }, 30000);
+    const mePoll = setInterval(() => {  // reduced access applies while the app stays open; a failed check never shows an error
+      if (document.visibilityState !== "visible" || navigator.onLine === false) return;
+      api.get("/me").then((r) => { let was = null; try { was = JSON.parse(localStorage.getItem("ya_me") || "null"); } catch { /* none */ }
+        if (!was || was.user_id !== r.data.user_id || was.role !== r.data.role || JSON.stringify(was.perms || []) !== JSON.stringify(r.data.perms || []) || JSON.stringify(was.barn_ids || []) !== JSON.stringify(r.data.barn_ids || [])) loadMe(); }).catch(() => {});
+    }, 60000);
     unlockSound();
     const stopSnap = startSnapshots();
     const onShow = () => { if (document.visibilityState === "visible") loadMe(); };  // role changes and revoked access are picked up on return
     document.addEventListener("visibilitychange", syncChats);
     document.addEventListener("visibilitychange", onShow);
-    return () => { stopSnap(); clearTimeout(timer); clearTimeout(warm); clearInterval(warmPoll); clearInterval(poll); document.removeEventListener("visibilitychange", syncChats); document.removeEventListener("visibilitychange", onShow); window.removeEventListener("ya:revoked", onRevoked); };
+    return () => { stopSnap(); clearTimeout(timer); clearTimeout(warm); clearInterval(warmPoll); clearInterval(mePoll); clearInterval(poll); document.removeEventListener("visibilitychange", syncChats); document.removeEventListener("visibilitychange", onShow); window.removeEventListener("ya:revoked", onRevoked); };
   }, [clerk]);
   useReliableSending(me);
   // waiting for approval: keep checking, so the moment an administrator sets a role the app opens by itself

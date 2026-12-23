@@ -351,6 +351,14 @@ def member_roles(member: dict) -> set:
     return {member["role"], *[effective_role(r) for r in (member.get("extra_roles") or []) if r != "pending"]}
 
 
+def top_rank(u: dict) -> int:
+    """Highest rank across someone's main and secondary roles: protection and granting always use the strongest one."""
+    return max(RANK[effective_role(r)] for r in {u.get("role") or "pending", *(u.get("extra_roles") or [])})
+
+
+ADMIN_Q = {"$or": [{"role": "admin"}, {"extra_roles": "admin"}], "active": {"$ne": False}}
+
+
 def has_perm(member: dict, perm: str) -> bool:
     if perm == "incidents.manage" and member.get("incident_access"):
         return True

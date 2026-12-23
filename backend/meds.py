@@ -79,6 +79,20 @@ def schedulable(ins: dict) -> bool:
     return (ins.get("course") or {}).get("status") in ("scheduled", "cancelled")
 
 
+def halted_from(ins: dict) -> str | None:
+    """The first day a course is no longer due: its message was withdrawn (every day), or the instruction was stopped (from that day)."""
+    if ins.get("withdrawn") or ins.get("status") in ("withdrawn", "cancelled"):
+        return "0000-00-00"
+    if ins.get("status") == "stopped":
+        return (ins.get("stopped_at") or "0000-00-00")[:10]
+    return None
+
+
+async def horse_states(ids) -> dict:
+    return {h["id"]: ("gone" if h.get("status") == "archived" or h.get("merged_into") else h.get("status"))
+            for h in await find_all("horses", {"id": {"$in": list(ids)}}, proj={"_id": 0, "id": 1, "status": 1, "merged_into": 1}, limit=5000)}
+
+
 async def attach(member: dict, ins_id: str, ctype: str):
     """Called when the structured card is saved. Only trainer, vet and barn managers schedule a course; from anyone else the card
     and its instruction stay exactly as before, just not scheduled."""
@@ -199,6 +213,8 @@ async def meds_day(date: str = "", member: dict = Depends(active_member)):
     if extra:
         cands += await find_all("treatment_instructions", {"id": {"$in": list(extra)}}, limit=2000)
     cands = [c for c in cands if allowed is None or c["horse_id"] in allowed]
+    hstate = await horse_states({c["horse_id"] for c in cands})
+    cands = [c for c in cands if hstate.get(c["horse_id"]) != "gone"]  # a hidden test horse or one merged into another shows on that record only
     adms = await _course_adms([c["id"] for c in cands])
     hs = await horses_by_id({c["horse_id"] for c in cands})
     rows = []
@@ -206,7 +222,9 @@ async def meds_day(date: str = "", member: dict = Depends(active_member)):
         n = c["course"].get("doses") or 1
         for dose in range(1, n + 1):
             a = adms.get(c["id"], {}).get(_dk(day, dose))
-            live = schedulable(c) and c["start_date"] <= day <= last_scheduled(c)
+            halt = halted_from(c)
+            live = (schedulable(c) and c["start_date"] <= day <= last_scheduled(c) and not (halt and day >= halt)
+                    and hstate.get(c["horse_id"]) not in ("departed", "left"))  # stopped or withdrawn: earlier doses stay as history, nothing more is due
             if not live and not a:
                 continue
             phase = "starters" if day == c["start_date"] else "finishers" if day == c["end_date"] else "continuing"
@@ -299,8 +317,11 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
             await _adm_effects(old)
         return {"ok": True, "repeat": True, "administration": _adm_view(old)}  # the same tick sent again (retry after no signal): one record only
     ins = await _course(member, body.instruction_id)
-    if ins.get("withdrawn"):  # its chat message was deleted: a tick queued on a phone before that is refused, never recorded
+    halt = halted_from(ins)
+    if ins.get("withdrawn") or (halt and body.date >= halt):  # deleted message or stopped instruction: a tick queued on a phone before that is refused, never recorded
         raise HTTPException(409, "This instruction was withdrawn — the course no longer exists")
+    if (await horse_states([ins["horse_id"]])).get(ins["horse_id"]) in ("gone", "departed", "left"):
+        raise HTTPException(409, "This horse is no longer in the yard register — nothing more is due on this course")
     _d(body.date)
     if ins["course"]["status"] != "scheduled" or not (ins["start_date"] <= body.date <= last_scheduled(ins)):
         raise HTTPException(409, "This horse is no longer scheduled for that day — the course was changed or cancelled")
@@ -312,6 +333,7 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
     other = ins["course"]["type"] == "other"
     others = await db.treatment_instructions.count_documents({"id": {"$ne": ins["id"]}, "horse_id": ins["horse_id"], "course.type": ins["course"]["type"],
                                                               "course.status": "scheduled", "start_date": {"$lte": body.date}, "end_date": {"$gte": body.date},
+                                                              "withdrawn": {"$ne": True}, "status": {"$nin": ["stopped", "withdrawn", "cancelled"]},
                                                               **({"product": ins["product"]} if other else {})})
     if others:
         raise HTTPException(409, "Two instructions overlap for this horse — ask the trainer, vet or barn manager to cancel one first")

@@ -159,7 +159,7 @@ def test_intelligence_large_window_never_skips_messages():
     try:
         scope = LOOP.run_until_complete(ic.restricted_scope())
         msgs, cut = LOOP.run_until_complete(ic.eligible_messages("2026-11-01T00:00:00+00:00", "2026-11-02T00:00:00+00:00", 10, scope))
-        assert cut and len(msgs) == 10 and cut == msgs[-1]["_k"]
+        assert cut and len(msgs) == 10 and cut == f"{msgs[-1]['_k']}|{msgs[-1]['id']}"
         msgs2, cut2 = LOOP.run_until_complete(ic.eligible_messages(cut, "2026-11-02T00:00:00+00:00", 10, scope))
         assert msgs2[0]["id"] == "aud-lw-0010"  # the next run starts exactly after the last one read
         assert base
@@ -175,7 +175,6 @@ def test_backup_and_restore_check_without_mongo_tools(monkeypatch):
     got = security._restore_check(raw, DB.name)
     assert got["horses"] == counts["horses"] and got["messages"] == counts["messages"]
     assert security._sync[DB.name].horses.count_documents({}) == counts["horses"]  # the live copy untouched
-    security._sync.drop_database(f"{DB.name}_restorecheck")
 
 
 def test_scheduled_process_monitoring_reports_overdue_and_failed():

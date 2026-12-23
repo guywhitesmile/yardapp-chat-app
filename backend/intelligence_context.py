@@ -71,24 +71,29 @@ def _quotes_restricted(text: str, scope: dict) -> bool:
     return bool(flat) and any(t in flat for t in scope["texts"])
 
 
+def split_cursor(c: str) -> tuple[str, str | None]:
+    """A checkpoint is 'time' (everything up to and including that time was read) or 'time|message id' (read up to that
+    exact message among several that share the same time)."""
+    k, _, i = (c or "").partition("|")
+    return k, (i or None)
+
+
 async def eligible_messages(start: str, end: str, cap: int, scope: dict) -> tuple[list, str | None]:
-    """Returns (messages to read, cut). cut is set when the window held more than could be read now: the checkpoint then stops
-    exactly there, so nothing after it is ever skipped (confidential messages are removed only after the cut is decided)."""
-    win = {"$gt": start, "$lte": end}
-    # a message counts in the window it was created OR later edited / transcribed in, so an edit to an older message is never skipped
+    """Returns (messages to read, cut). Messages are read in the order they last changed inside the window (created, edited or
+    transcribed), ties broken by id. cut is the exact cursor of the last message read when more remain, so the next run starts
+    right after it: nothing sharing a timestamp and no edit to an older message is ever skipped."""
+    sk, sid = split_cursor(start)
+    inwin = lambda f: {"$cond": [{"$and": [{"$gte": [f"${f}", sk]}, {"$lte": [f"${f}", end]}]}, f"${f}", None]}
+    win = {"$gte": sk, "$lte": end}
     q = {"channel_id": {"$nin": list(scope["channels"])}, "confidential": {"$ne": True}, "$or": [{"created_at": win}, {"edited_at": win}, {"updated_at": win}],
          "deleted": {"$ne": True}, "withdrawn": {"$ne": True}, "kind": {"$ne": "structured"}}
-    rows = await find_all("messages", q, sort=[("created_at", 1), ("id", 1)], limit=cap * 3)
-    for m in rows:  # ordered by when it last changed inside the window, so the checkpoint only ever moves forward past what was read
-        m["_k"] = max(x for x in (m.get("created_at"), m.get("edited_at"), m.get("updated_at")) if x and start < x <= end)
+    after = {"$or": [{"_k": {"$gt": sk}}, {"_k": sk, "id": {"$gt": sid}}]} if sid else {"_k": {"$gt": sk}}
+    rows = await db.messages.aggregate([{"$match": q}, {"$addFields": {"_k": {"$max": [inwin("created_at"), inwin("edited_at"), inwin("updated_at")]}}},
+                                        {"$match": after}, {"$sort": {"_k": 1, "id": 1}}, {"$limit": cap + 1}, {"$project": {"_id": 0}}]).to_list(cap + 1)
     cut = None
-    if len(rows) == cap * 3:  # more in the window than fetched: only what is certainly complete up to the last fetched creation time
-        cut = rows[-1]["created_at"]
-        rows = [m for m in rows if m["_k"] < cut]
-    rows = sorted(rows, key=lambda m: (m["_k"], m["id"]))
     if len(rows) > cap:
         rows = rows[:cap]
-        cut = rows[-1]["_k"]
+        cut = f"{rows[-1]['_k']}|{rows[-1]['id']}"
     # a message that quotes or forwards confidential wording is withheld as well: derived content is confidential too
     return [m for m in rows if m["id"] not in scope["messages"] and not _quotes_restricted(m.get("text"), scope)
             and not _quotes_restricted(m.get("transcript"), scope) and m.get("reply_to") not in scope["messages"]], cut
@@ -185,7 +190,7 @@ async def build_request(start: str, end: str, cap: int, settings: dict) -> tuple
     split = len(msgs) < n0
     ctx = {"messages": {r["id"]: r for r in rows}, "media": media, "roster": packet["roster"], "prior": {p["id"]: p for p in packet["prior"]},
            # the checkpoint moves only past what was actually read (a split or capped window continues next run)
-           "end": msgs[-1]["_k"] if msgs and split else (cut or end), "scope": scope, "images": len(images)}
+           "end": f"{msgs[-1]['_k']}|{msgs[-1]['id']}" if msgs and split else (cut or end), "scope": scope, "images": len(images)}
     return request, ctx
 
 

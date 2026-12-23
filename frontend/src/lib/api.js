@@ -83,7 +83,10 @@ export function useFetch(path, deps = [], { every } = {}) {
     } catch (e) {
       if (shown.current !== path) return;  // an answer for a screen no longer shown (e.g. another day) never paints
       const cached = readCache(path);
-      if (cached && !e.response) { setData(cached.data); setSyncedAt(new Date(cached.at)); }
+      if ([401, 403, 404].includes(e.response?.status)) {  // no longer allowed (or gone): the copy saved on this phone is dropped, never shown again
+        try { localStorage.removeItem(cacheKey(path)); } catch { /* none */ }
+        setData(null);
+      } else if (cached && !e.response) { setData(cached.data); setSyncedAt(new Date(cached.at)); }
       setError(errMsg(e));
     } finally { if (shown.current === path) setLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps

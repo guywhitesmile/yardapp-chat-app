@@ -39,9 +39,9 @@ export const opChat = (op) => chatLink((op.evidence || []).find((e) => e.message
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
 // Reported medication periods: current, upcoming or previous by their dates.
 export function medGroups(treatments) {
-  const t = today(), g = { current: [], upcoming: [], previous: [] };
+  const t = today(), g = { current: [], upcoming: [], previous: [], cancelled: [] };
   for (const x of treatments || []) {
-    if (["cancelled", "withdrawn"].includes(x.status)) { g.previous.push(x); continue; }
+    if (["cancelled", "withdrawn"].includes(x.status) || ["cancelled", "duplicate"].includes(x.course_log?.status)) { g.cancelled.push(x); continue; }
     if (x.start_date && x.start_date > t) g.upcoming.push(x);
     else if (x.end_date && x.end_date < t) g.previous.push(x);
     else if (x.status === "completed" || x.status === "stopped") g.previous.push(x);

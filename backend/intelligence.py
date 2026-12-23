@@ -282,7 +282,7 @@ async def run_once(reason: str = "schedule") -> dict:
         cp = await db.intelligence_state.find_one({"_id": "checkpoint"}) or {}
         start = cp.get("through") or (now - timedelta(hours=s["lookback_hours"])).isoformat()
         end = (now - timedelta(minutes=s["settle_minutes"])).isoformat()  # late edits, replies and transcripts settle before a window closes
-        if end <= start:
+        if end <= ctxm.split_cursor(start)[0]:
             return {"status": "nothing_due"}
         try:
             request, ctx = await ctxm.build_request(start, end, int(s["max_messages"]), s)

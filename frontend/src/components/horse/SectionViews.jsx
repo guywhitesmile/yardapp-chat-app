@@ -66,7 +66,8 @@ function MedRow({ t, onOpen, past }) {
   const reported = t.status === "draft";
   const ended = t.course_log?.status === "scheduled" && t.end_date && t.end_date.slice(0, 10) < new Date().toISOString().slice(0, 10);
   const given = t.course_log?.status === "scheduled" && (t.course_log.given || 0) > 0;
-  const pill = t.course_log ? (ended ? { label: "Course finished", cls: "bg-[#F3F4F6] text-[#374151]" } : given ? { label: "Course in progress", cls: "bg-[#E7F6EC] text-[#166534]" } : COURSE_PILL[t.course_log.status]) : null;
+  const pill = ["withdrawn", "stopped"].includes(t.status) ? { label: t.status === "stopped" ? "Course stopped" : "Withdrawn · earlier doses kept", cls: "bg-[#F3F4F6] text-[#6B7280]" }
+    : t.course_log ? (ended ? { label: "Course finished", cls: "bg-[#F3F4F6] text-[#374151]" } : given ? { label: "Course in progress", cls: "bg-[#E7F6EC] text-[#166534]" } : COURSE_PILL[t.course_log.status]) : null;
   return (
     <button onClick={() => t.op_id && onOpen(t.op_id)} className="w-full text-left py-3 border-b border-[#F0F1F3]" data-testid={`rec-med-${t.id}`}>
       <span className="flex items-center justify-between gap-2"><b className="text-[15.5px]">{t.product}</b><Pill k={pill || (reported ? { label: "Instruction · reported", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" } : { label: (t.status || "").replaceAll("_", " ") || "Recorded", cls: "bg-[#EEF2FF] text-[#3730A3]" })} /></span>
@@ -91,6 +92,7 @@ export function Medication({ h, ops, hid, onOpen }) {
     {g.upcoming.length > 0 && <><Sub>Upcoming</Sub>{g.upcoming.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} />)}</>}
     {other.length > 0 && <><Sub>Other medication messages</Sub>{other.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
     {g.previous.length > 0 && <><Sub>Previous courses</Sub>{g.previous.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} past />)}</>}
+    {g.cancelled.length > 0 && <><Sub>Cancelled or withdrawn</Sub>{g.cancelled.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} past />)}</>}
     <p className="text-[12px] text-[#9CA3AF] mt-4">Medication from the chats is a reported instruction or period, not confirmation that a dose was given.</p>
   </>);
 }
