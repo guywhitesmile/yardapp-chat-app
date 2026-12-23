@@ -19,11 +19,11 @@ function Tiles({ q, onPick }) {
   return (
     <div className="grid grid-cols-2 gap-3 mt-5" data-testid="hdd-tiles">
       {list.map((t) => {
-        const Icon = ICONS[t.key];
+        const Icon = ICONS[t.key] || Pill;
         return (
           <button key={t.key} onClick={() => onPick(t.key)} className="aspect-[1.15] rounded-[22px] p-4 flex flex-col justify-between text-left active:scale-[0.97] transition-transform"
-            style={{ background: TINT[t.key] }} data-testid={`hdd-tile-${t.key}`}>
-            <span className="h-11 w-11 rounded-2xl bg-white/80 flex items-center justify-center"><Icon className="h-6 w-6" style={{ color: INK[t.key] }} strokeWidth={1.9} /></span>
+            style={{ background: TINT[t.key] || "#F1F4EE" }} data-testid={`hdd-tile-${t.key}`}>
+            <span className="h-11 w-11 rounded-2xl bg-white/80 flex items-center justify-center"><Icon className="h-6 w-6" style={{ color: INK[t.key] || "#1f3a2e" }} strokeWidth={1.9} /></span>
             <span className="text-[16px] font-bold leading-tight text-[#111b21]">{t.label}</span>
           </button>
         );

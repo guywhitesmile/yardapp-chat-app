@@ -188,20 +188,28 @@ function TypeSearch({ s, set }) {
   );
 }
 
-// two or three choices read as a radio row; longer lists stay as tappable chips
+// two or three choices read as a radio row; longer lists fold down to the one picked, with Change to pick again
 function Chips({ f, value, onChange }) {
   const radio = f.options.length <= 3;
+  const [picking, setPicking] = useState(false);
+  const folded = !radio && value && !picking;
   return (
     <div data-testid={`structured-field-${f.k}`}>
       {f.label ? <Label>{f.label}{f.req ? "" : " (optional)"}</Label> : <span className="block h-3" />}
+      {folded ? (
+        <div className="flex items-center justify-between min-h-[48px] pl-3.5 pr-1 rounded-[12px] bg-[#eef1ea] border border-[#dfe5da]" data-testid={`structured-picked-${f.k}`}>
+          <span className="text-[15.5px] font-semibold text-[#18261e] truncate">{value}</span>
+          <button type="button" onClick={() => setPicking(true)} className="h-10 px-3 text-[13.5px] font-semibold" style={{ color: BLUE }} data-testid={`structured-change-${f.k}`}>Change</button>
+        </div>
+      ) : (
       <div className={radio ? "grid gap-2" : "flex flex-wrap gap-2"} style={radio ? { gridTemplateColumns: `repeat(${f.options.length}, minmax(0, 1fr))` } : undefined}>
         {f.options.map((o) => (
-          <button key={o} type="button" onClick={() => onChange(value === o ? "" : o)} aria-pressed={value === o}
+          <button key={o} type="button" onClick={() => { onChange(value === o ? "" : o); setPicking(false); }} aria-pressed={value === o}
             className={`min-h-[44px] px-3.5 rounded-[12px] text-[15px] font-semibold border transition-colors active:scale-[0.98] ${radio ? "flex items-center justify-center gap-2" : ""} ${value === o ? "bg-[#e4eae0] border-[#1f3a2e] text-[#18261e]" : "bg-white border-[#d1d7db] text-[#18261e]"}`}
             data-testid={`structured-opt-${f.k}-${o.replace(/\W+/g, "-").toLowerCase()}`}>
             {radio && <span className={`h-4 w-4 rounded-full border-2 shrink-0 ${value === o ? "border-[#1f3a2e] bg-[radial-gradient(circle,#1f3a2e_45%,transparent_50%)]" : "border-[#9aa39c]"}`} />}{o}</button>
         ))}
-      </div>
+      </div>)}
     </div>
   );
 }
@@ -304,7 +312,7 @@ function RacingTrip({ s, set, dateRef }) {
     <div className="mt-1 space-y-2.5" data-testid="racing-trip">
       <div className="grid grid-cols-2 gap-2">
         <DateField label="Race day" value={d.rdate} onChange={(v) => setTrip({ rdate: v, course: "" })} testid="racing-date" btnRef={dateRef} />
-        <div className="min-w-0"><span className="block text-[12px] text-[#667781]">Racecourse</span>
+        <div className="min-w-0"><span className="block mt-4 mb-1.5 text-[14px] font-semibold text-[#18261e]">Racecourse</span>
           <select value={d.course || ""} onChange={(e) => setTrip({ course: e.target.value })} disabled={!decl?.meetings?.length} className={`${fieldCls} ${d.course ? "text-[#111b21]" : "text-[#8696a0]"}`} data-testid="racing-course">
             <option value="">{decl?.meetings?.length ? "Choose…" : "None declared"}</option>
             {(decl?.meetings || []).map((m) => <option key={m.racecourse} value={m.racecourse}>{m.racecourse} ({m.horses.length})</option>)}
@@ -406,7 +414,8 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
   const refocus = () => setTimeout(() => horseRef.current?.focus(), 30);
   const add = (state = s) => {
     if (!draftValid(state)) return;
-    const nd = { horse: null, hq: "", start: state.draft.start, last: state.draft.last, temp: "", note: "", v: { ...state.draft.v },
+    const perHorse = new Set((t.form || []).filter((f) => f.kind === "number" || f.kind === "text").map((f) => f.k));  // measurements and findings belong to one horse only
+    const nd = { horse: null, hq: "", start: state.draft.start, last: state.draft.last, temp: "", note: "", v: Object.fromEntries(Object.entries(state.draft.v || {}).filter(([k]) => !perHorse.has(k))),
       mode: state.draft.mode, race: state.draft.race, days: state.draft.days, customDays: state.draft.customDays, ant: state.draft.ant, product: state.draft.product,
       rdate: state.draft.rdate, course: state.draft.course, staff: state.draft.staff, staffNames: state.draft.staffNames };  // dates and answers carry over; change them per horse if needed
     set({ ...state, entries: insertAt(state.entries, toEntry(state.draft, t), state.draft.at), draft: nd });
@@ -479,7 +488,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
         {t.fields === "form" && sheet && hasExtra && <FormFields t={t} v={v} setV={(nv) => setD({ v: nv })} products={REG.products} compact part="extra" />}
         {t.fields === "leavers" && <><Label>Temperature (optional)</Label>{tempInput}</>}
         <Label>Note (optional)</Label>
-        <input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "oats" || t.key === "oats_left" || t.fields === "temperature" ? "e.g. left 2 scoops" : "Anything else to note"} autoCapitalize="sentences" enterKeyHint="done"
+        <input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "oats" || t.key === "oats_left" ? "e.g. left 2 scoops" : "Anything else to note"} autoCapitalize="sentences" enterKeyHint="done"
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className={fieldCls} data-testid="structured-note-input" />
       </div> : <button type="button" onClick={() => { setMore(true); setTimeout(() => noteRef.current?.scrollIntoView({ block: "nearest" }), 60); }}
         className="mt-4 h-11 flex items-center gap-2 text-[15px] font-semibold text-[#18261e] active:opacity-70" data-testid="structured-add-details"><Plus className="h-[18px] w-[18px]" strokeWidth={2.5} />Add details</button>)}

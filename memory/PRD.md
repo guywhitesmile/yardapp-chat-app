@@ -679,3 +679,11 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Report: audit/DEVELOPMENT_REPORT_PHASE5_2026-12-23.md
 - Next: deploy, then check the live 03:15 backup; link When I Work staff once they register; agree prices and ownership with Henry
 
+## 2026-12-23 Structured input bottom sheet (UI only)
+- A chosen category's form opens as a bottom sheet over the chat (the category picker stays inline). It has a heading and close button, a horse search, required fields first, optional ones under "Add details", and dates in dd/mm/yyyy (today preselected). A fixed bar holds "Add another horse" and "Post to <group>", and added horses can be edited or removed.
+- Long choice lists fold to the picked option with "Change"; 2–3 options show as a radio row
+- Unsent entry kept per user and chat (localStorage ya_draft_structured:*): a "Continue … / Discard" bar appears after closing or reloading
+- Number and text answers (e.g. kg, findings) no longer carry over to the next horse
+- Tested: iteration_47 (all 17 categories open in the sheet; 96%). The on-screen keyboard still needs a check on a real phone.
+
+

@@ -1,0 +1,35 @@
+{
+  "summary": "Frontend-only test of the structured-input bottom sheet in the 'Work' group chat at 390x800 (plus 390x520 and 1920x1080). Preview ran as auto-admin with preview role trainer. All 17 categories in 'View all categories' open the sheet: it slides up over the dimmed backdrop and shows the title, 'Change category', the close button, 'Post to Work' (disabled while empty) and 'Add another horse' (disabled; not shown for Going Racing). Optional fields are hidden behind '+ Add details' and appear when it is tapped: chips such as location, when, clip, sedation and feet, text fields such as details, dose and frequency, the leavers temperature and the note. Required dates default to today as 23/12/2026. Antepsin and Antibiotics start today, and so does Peptizole 'Custom Dates'. Optional 'last' dates stay in the main part and show dd/mm/yyyy. The shadcn calendar popover works inside the sheet, and Esc closes only the popover. Horse search filters the register: 'min' gives Minella Machine, Always Be Mine and Maxminelli, a search with no match shows 'No horse in the register matches', and picking a horse shows the selected row with Change. Add another horse is disabled until the horse is valid. It then moves the horse into the entry list, clears the field and focuses the horse input. Edit puts the horse back into the form with its values, and Remove works. The missing hint updates correctly (e.g. 'Temperature 30–45 °C', 'Procedure / treatment, Status', 'Antibiotic, Last date', 'Weight (kg)'). Pressing Post while a horse is incomplete keeps the sheet open and shows a toast. Posting 2 temperatures closes the sheet and adds the card to the chat, and Dailies > Horse Monitoring > Temperatures shows 2. A Vet Board Stomach scope 'Requested' appears as a row in the Vet portal (/portal/vet). Closing with the button or the backdrop shows 'Continue Temperatures · 2 horses' and the composer '2 horses ready to send'. Both reopen the sheet with the entries, the draft survives a reload, and Discard (after confirm) clears it and removes the localStorage key. Closing with no horse leaves no resume bar. 'Change category' asks for confirmation and then returns to the inline picker. Going Racing renders the race day (tomorrow, 24/12/2026), 'None declared' and 'Check HRI now', with Post disabled. At 1920 the sheet is 760px wide inside the chat column and looks fine. At 390x520 the action bar stays fixed and the body scrolls; the focused note field stays just above the action bar. The HorseDailiesDemo page CRASHED ('Element type is invalid... render method of Tiles') because STYPES now has 7 types and ICONS has only 4. I fixed it (icon fallback), and after that the inline panel works there (no sheet, '+ Add horse to list', Submit (1 horse)).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "HorseDailiesDemo Tiles", "issue": "The page crashed for every user: ICONS[t.key] was undefined for antibiotics, leavers and going_racing, which STYPES gained since. Testing agent fixed it with a fallback to Pill. The new tiles also have no TINT/INK colour, so they render with a transparent background.", "selector": "[data-testid=hdd-tiles]", "priority": "HIGH (fixed)"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Going Racing sheet", "issues": ["The 'Racecourse' label is 12px grey text with no top margin, while 'Race day' is a 14px bold label with mt-4. The two columns do not line up, and the select sits higher than the date button."]},
+      {"screen": "Temperatures / Oats sheet", "issues": ["The note placeholder for Temperatures reads 'e.g. left 2 scoops', which makes no sense for a temperature (pre-existing)."]},
+      {"screen": "Sheet + toast", "issues": ["The warning toast ('Finish X's details…') covers the sheet heading and the close button at 390px."]},
+      {"screen": "Sheet action bar", "issues": ["At 390px the 'Add another horse' label only just fits its half-width button. At narrower widths (e.g. 360px) it will truncate."]}
+    ]
+  },
+  "test_report_links": ["/app/tests/snap_iter47.py"],
+  "action_items": [
+    "Confirm the HorseDailiesDemo fix (ICONS fallback) and add TINT/INK/ICONS for antibiotics, leavers and going_racing (or limit the tiles to the 4 demo types).",
+    "Data-quality decision: in form categories, 'Add another horse' carries every answer over to the next horse, including the Weights kg value. Picking a second horse then makes it valid at once, so it can be posted with the first horse's weight (seen: both horses posted at 480 kg). Think about not carrying number fields (kg, sq/gl) or other per-horse measurements.",
+    "Align the Racecourse label with the Race day label in RacingTrip.",
+    "Optional: give the Temperatures note its own placeholder, and keep toasts off the sheet header."
+  ],
+  "critical_code_review_comments": [
+    "StructuredInput.jsx: add() carries the whole draft.v over to the next horse. Correct for dates and status, risky for numeric measurements (kg).",
+    "StructuredBar resume count uses allEntries, so a horse that is entered but invalid shows 'Continue X' with no count, and the composer summary is hidden. This is acceptable, but the user cannot tell from the chat that the horse is there.",
+    "The sheet has no Escape-key or swipe-down close (close button and backdrop only). This is fine on mobile; desktop keyboard users would expect Esc to close it.",
+    "I could not test a real on-screen keyboard in headless Chromium. The code uses visualViewport (the chat-thread height becomes kb.height, the sheet is absolute inset-0 with max-h 92%, and focusCapture keeps the field in view). It needs a check on a real iOS/Android device."
+  ],
+  "updated_files": ["/app/frontend/src/pages/HorseDailiesDemo.jsx", "/app/tests/snap_iter47.py"],
+  "success_rate": {"backend": "N/A (frontend only)", "frontend": "96%"},
+  "seed_data_creation": "None. Three test messages were posted in Work: Temperatures for 2 horses with note TEST_i47, Vet Board Maxminelli with details TEST_i47, and Weights for 2 horses at 480 kg. Afterwards every record they created was deleted by id diff against a pre-test snapshot: messages, structured_entries, measurements, plans, operations, events, outbox, write_journal, notifications, message_identity, client_reports. The only record left is one system processing_recovery_runs row. Fields on existing records that the posts may have changed (the Work channel's last-message and the per-user category usage counters) were not reverted. Preview role is still trainer.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Work channel id d1c23e60-0f74-4558-9b9d-213337745b52. Each browser_automation call starts with fresh localStorage, so draft persistence must be tested inside one script, with page.reload(). Categories come from /api/structured/types: 7 built-in plus 10 forms. To clean up after posting, run 'python /app/tests/snap_iter47.py save' first and 'diff'/'delete' afterwards (skip processing_recovery_runs)."
+}
