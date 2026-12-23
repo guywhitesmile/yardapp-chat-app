@@ -18,7 +18,10 @@ def test_59_staff_at_one_address_can_poll_and_post():
         u='audit_wifi_'+uuid.uuid4().hex;users.append(u)
         DB.users.insert_one({**template,'id':u,'user_id':u,'name':'Audit staff '+str(i),'email':u+'@example.invalid'})
     work=DB.channels.find_one({'name':'Work'}); cid=work['id']
-    DB.channels.update_one({'id':cid},{'$addToSet':{'member_ids':{'$each':users}}})
+    membership=DB.memberships.find_one({'channel_id':cid,'user_id':'demo_staff_a'},{'_id':0})
+    assert membership
+    for u in users:
+        DB.memberships.insert_one({**membership,'id':uuid.uuid4().hex,'user_id':u})
     def get(u):
         return requests.get(BASE+'/api/channels',headers={'X-Audit-User':u,'X-Forwarded-For':ip},timeout=30).status_code
     start=time.monotonic(); counts=Counter(); rounds=[]
