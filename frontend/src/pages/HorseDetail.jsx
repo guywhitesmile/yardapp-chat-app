@@ -41,7 +41,8 @@ function Summary({ h }) {
 
 function sectionData(h, ops) {
   const by = Object.fromEntries(SECTIONS.map((s) => [s.key, []]));
-  for (const o of ops) { const k = sectionOf(o); if (k) by[k].push(o); }
+  const shown = new Set((h.work || []).map((w) => w.op_id).filter(Boolean));  // already shown as a professional-work card
+  for (const o of ops) { const k = sectionOf(o); if (k && !shown.has(o.id)) by[k].push(o); }
   const med = medGroups(live(h.treatments)), temps = series(live(h.measurements), "temperature");
   const latestOp = (k) => {
     const st = structFor(h, k)[0], op = by[k][0];

@@ -4,7 +4,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { SignIn, SignUp, useAuth, useClerk } from "@clerk/react";
 import { Toaster } from "@/components/ui/sonner";
 import ClerkAuthProvider from "@/components/auth/ClerkAuthProvider";
-import { api, errMsg, setTokenGetter, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache, freshChannels, warmDay, clearAppData, forgetScreens } from "@/lib/api";
+import { api, errMsg, setTokenGetter, viewingReplay, viewingFictional, setReplayView, replayDate, setReplayDate, writeCache, freshChannels, warmDay, forgetScreens } from "@/lib/api";
 import { InAppBanner } from "@/components/InAppBanner";
 import { unlockSound } from "@/lib/sounds";
 import { useReliableSending, signOutDevice } from "@/lib/reliability";
@@ -134,11 +134,6 @@ function Signed() {
         window.location.replace("/");
         return;
       }
-      // another person signed in on this phone: nothing cached by the previous account may be shown (cached screens, lists, queued items)
-      try {
-        const prev = JSON.parse(localStorage.getItem("ya_me") || "null");
-        if (prev?.user_id && prev.user_id !== r.data.user_id) { clearAppData(); localStorage.setItem("ya_me", JSON.stringify(r.data)); window.location.replace("/"); return; }
-      } catch { /* unreadable: treated as no previous account */ }
       setSnapOwner(r.data.user_id);
       setMe(r.data); setErr(null); try { localStorage.setItem("ya_me", JSON.stringify(r.data)); } catch { /* full */ }
     }).catch((e) => {

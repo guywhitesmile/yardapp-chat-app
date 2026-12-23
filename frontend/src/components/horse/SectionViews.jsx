@@ -2,12 +2,13 @@ import { createContext, useContext, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, MessageCircle, FileText } from "lucide-react";
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
-import { fmtDT, fmtTime } from "@/lib/api";
+import { fmtDT } from "@/lib/api";
 import { shortDate } from "@/components/v3";
 import { kindOf, stateOf, chatLink, opChat, medGroups, series } from "@/components/horse/records";
 import { typeDef, formSummary } from "@/components/StructuredInput";
 
 const dm = (d) => (d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "—");
+const fmtClock = (iso) => new Date(iso).toLocaleTimeString("en-IE", { hour: "2-digit", minute: "2-digit" });
 const live = (xs) => (xs || []).filter((x) => !x.withdrawn);
 export const Sub = ({ children }) => <p className="text-[12px] font-bold text-[#6B7280] uppercase tracking-wide mt-5 mb-1.5">{children}</p>;
 export const HasExtra = createContext(false);
@@ -52,8 +53,8 @@ function CourseLog({ c, id }) {
       {c.days.map((d) => {
         const [l, cls] = DAY[d.state] || [d.state, ""];
         return (<span key={d.date} className="flex justify-between gap-2 text-[12.5px] py-[1px]" data-testid={`course-day-${id}-${d.date}`}>
-          <span className="text-[#4B5563] tnum">{dm(d.date)}{d.outside_schedule ? " (outside current dates)" : ""}</span>
-          <span className={`font-semibold ${cls} text-right`}>{l}{d.adm?.tubes ? ` · ${d.adm.tubes} tube${d.adm.tubes === 1 ? "" : "s"}` : ""}{d.adm ? ` · ${d.adm.by_name} ${d.adm.administered_at ? fmtTime(d.adm.administered_at) : "(time not recorded)"}` : ""}</span>
+          <span className="text-[#4B5563] tnum shrink-0 whitespace-nowrap">{dm(d.date)}{d.outside_schedule ? " (outside current dates)" : ""}</span>
+          <span className={`font-semibold ${cls} text-right`}>{l}{d.adm?.tubes ? ` · ${d.adm.tubes} tube${d.adm.tubes === 1 ? "" : "s"}` : ""}{d.adm ? ` · ${d.adm.by_name} ${d.adm.administered_at ? fmtClock(d.adm.administered_at) : "(time not recorded)"}` : ""}</span>
         </span>);
       })}
     </span>
@@ -64,7 +65,8 @@ function MedRow({ t, onOpen, past }) {
   const [open, setOpen] = useState(!past);
   const reported = t.status === "draft";
   const ended = t.course_log?.status === "scheduled" && t.end_date && t.end_date.slice(0, 10) < new Date().toISOString().slice(0, 10);
-  const pill = t.course_log ? (ended ? { label: "Course finished", cls: "bg-[#F3F4F6] text-[#374151]" } : COURSE_PILL[t.course_log.status]) : null;
+  const given = t.course_log?.status === "scheduled" && (t.course_log.given || 0) > 0;
+  const pill = t.course_log ? (ended ? { label: "Course finished", cls: "bg-[#F3F4F6] text-[#374151]" } : given ? { label: "Course in progress", cls: "bg-[#E7F6EC] text-[#166534]" } : COURSE_PILL[t.course_log.status]) : null;
   return (
     <button onClick={() => t.op_id && onOpen(t.op_id)} className="w-full text-left py-3 border-b border-[#F0F1F3]" data-testid={`rec-med-${t.id}`}>
       <span className="flex items-center justify-between gap-2"><b className="text-[15.5px]">{t.product}</b><Pill k={pill || (reported ? { label: "Instruction · reported", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" } : { label: (t.status || "").replaceAll("_", " ") || "Recorded", cls: "bg-[#EEF2FF] text-[#3730A3]" })} /></span>

@@ -7,7 +7,7 @@ import os
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pymongo import MongoClient
 
-from core import db, uid, real_now_iso, find_all, require_perm, audit, log, ENVS, CURRENT_ENV, TZ
+from core import db, uid, real_now_iso, require_perm, audit, log, ENVS, CURRENT_ENV, TZ
 from storage import put_bytes, get_bytes
 
 router = APIRouter(prefix="/api")

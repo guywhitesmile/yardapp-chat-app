@@ -152,7 +152,7 @@ function Hri() {
     <p>Login details: {data.credentials ? "saved securely" : "not set"} · Connection: {s.hri_connection || "never connected"} · Last success: {s.last_success_at ? fmtDT(s.last_success_at) : "never"}</p>
     {s.last_status === "failed" && <p className="text-[#991b1b]" data-testid="hri-last-error">Last sync failed: {s.last_error}</p>}
     <Toggle k="hri_authorised" label="HRI access authorised" />
-    <Toggle k="auto_sync_enabled" label="Daily automatic sync at 05:15 (Dublin)" />
+    <p className="flex items-center justify-between gap-3 py-1" data-testid="hri-auto-sync-status"><span>Daily automatic sync at 05:15 (Dublin)</span><span className="font-medium text-[#0D4B1F]">Always on</span></p>
     <Btn onClick={sync} disabled={data.running || !s.hri_authorised} data-testid="hri-sync-now">{data.running ? "Sync running…" : "Sync with HRI now"}</Btn>
     <div className="text-xs text-[#696774] space-y-0.5">{data.runs.map((r) => <p key={r.id}>{fmtDT(r.started_at)} · {r.trigger} · {r.status}{r.summary ? ` · ${r.summary.total} horses (${r.summary.active} racing active, ${r.summary.added_to_register} added, ${r.summary.marked_departed} departed)` : r.message ? ` · ${r.message}` : ""}</p>)}</div>
   </Card></Section>);

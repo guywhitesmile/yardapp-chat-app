@@ -96,10 +96,13 @@ class BulkIn(BaseModel):
 async def bulk_role(body: BulkIn, admin: dict = Depends(require_perm("users.manage"))):
     """Approve or re-role several people at once; each person is checked and recorded on their own."""
     done, refused = [], []
+    chans = [c["id"] for c in await find_all("channels", {"id": {"$in": body.add_channels}, "type": "group"}, proj={"_id": 0, "id": 1})] if body.add_channels else []
+    if len(chans) != len(set(body.add_channels)):
+        raise HTTPException(400, "Only existing group chats can be assigned")
     for u in body.user_ids[:200]:
         try:
             await _apply_role(admin, u, body.role, body.extra_roles)
-            for cid in body.add_channels:
+            for cid in chans:
                 await db.memberships.update_one({"channel_id": cid, "user_id": u}, {"$setOnInsert": {"id": uid(), "channel_id": cid, "user_id": u, "pinned": False,
                                                                                        "archived": False, "favorite": False, "last_read_at": None}}, upsert=True)
             done.append(u)
@@ -108,13 +111,19 @@ async def bulk_role(body: BulkIn, admin: dict = Depends(require_perm("users.mana
     return {"done": done, "refused": refused}
 
 
+def _shown_grid() -> dict:
+    """Portal-only roles reach their own portal and nothing else, so only their portal cells show as on (and stay fixed)."""
+    return {p: sorted(set(PERMS[p]) if p.startswith("portal.") else set(PERMS[p]) - set(PORTAL_ROLES)) for p in PERMS}
+
+
 @router.get("/admin/role-matrix")
 async def role_matrix(admin: dict = Depends(require_perm("users.manage"))):
     await refresh_matrix(force=True)
     roles = [r for r in ROLES if r != "pending"]
     return {"roles": [{"key": r, "label": ROLE_LABELS[r]} for r in roles],
             "perms": [{"key": p, "label": PERM_LABELS.get(p, p), "default": sorted(DEFAULT_PERMS[p])} for p in PERMS],
-            "grid": {p: sorted(PERMS[p]) for p in PERMS}, "locked": [list(x) for x in LOCKED],
+            "grid": _shown_grid(),
+            "locked": [list(x) for x in LOCKED] + [[p, r] for p in PERMS for r in PORTAL_ROLES],  # portal-only roles reach their portal only
             "editable": has_perm(admin, "system.admin") or admin["role"] == "trainer"}
 
 
@@ -124,13 +133,13 @@ async def save_role_matrix(body: dict, admin: dict = Depends(require_perm("users
         raise HTTPException(403, "Only the trainer or a system administrator can change role permissions")
     grid = body.get("grid") or {}
     roles = set(ROLES) - {"pending"}
-    value = {p: sorted(set(grid.get(p, PERMS[p])) & roles) for p in PERMS}
+    value = {p: sorted((set(grid.get(p, PERMS[p])) & (roles - set(PORTAL_ROLES))) | (set(DEFAULT_PERMS[p]) & set(PORTAL_ROLES))) for p in PERMS}
     for p in ("system.admin",):  # nobody but admins ever gets system administration from the matrix
         value[p] = ["admin"]
     await db.config.update_one({"key": "role_perms"}, {"$set": {"key": "role_perms", "value": value, "updated_at": now_iso(), "by": admin["user_id"]}}, upsert=True)
     await refresh_matrix(force=True)
     await audit(admin["user_id"], "role_matrix.update", "config", "role_perms", {p: ",".join(v) for p, v in value.items()})
-    return {"grid": {p: sorted(PERMS[p]) for p in PERMS}}
+    return {"grid": _shown_grid()}
 
 
 @router.patch("/users/{user_id}/role")
@@ -158,6 +167,11 @@ async def update_user(user_id: str, body: dict, admin: dict = Depends(require_pe
             raise HTTPException(422, "Name cannot be empty")
         parts = ch["name"].split(" ", 1)
         ch["first_name"], ch["last_name"] = parts[0], parts[1] if len(parts) > 1 else ""
+    if "barn_ids" in ch and not (isinstance(ch["barn_ids"], list) and all(isinstance(b, str) for b in ch["barn_ids"])):
+        raise HTTPException(422, "barn_ids must be a list of barn ids")
+    for k in ("active", "incident_access"):
+        if k in ch and not isinstance(ch[k], bool):
+            raise HTTPException(422, f"{k} must be true or false")
     if not await db.users.find_one({"user_id": user_id, **IN_ENV}):
         raise HTTPException(404, "Not found")
     await db.users.update_one({"user_id": user_id}, {"$set": ch})
@@ -169,6 +183,8 @@ async def update_user(user_id: str, body: dict, admin: dict = Depends(require_pe
 
 @router.post("/channels/{cid}/members")
 async def channel_members(cid: str, body: dict, admin: dict = Depends(require_perm("users.manage"))):
+    if not await db.channels.find_one({"id": cid, "type": "group"}, {"_id": 1}):
+        raise HTTPException(404, "Group chat not found")
     for u in body.get("add", []):
         await db.memberships.update_one({"channel_id": cid, "user_id": u}, {"$setOnInsert": {"id": uid(), "channel_id": cid, "user_id": u, "pinned": False,
                                                                                              "archived": False, "favorite": False, "last_read_at": None}}, upsert=True)

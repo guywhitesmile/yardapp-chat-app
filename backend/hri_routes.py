@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 import hri_sync
 from hri_matching import ACTIVE, check_publishable, diff_horses, norm
-from core import db, uid, now_iso, find_all, require_perm, base_doc, record_event, log
+from core import db, now_iso, find_all, require_perm, base_doc, record_event, log
 
 router = APIRouter(prefix="/api")
 _tasks: set = set()
@@ -125,7 +125,7 @@ async def hri_status(_: dict = Depends(admin)):
 
 @router.post("/admin/hri/settings")
 async def hri_settings(body: dict, _: dict = Depends(admin)):
-    ch = {k: bool(body[k]) for k in ("hri_authorised", "auto_sync_enabled") if k in body}
+    ch = {k: bool(body[k]) for k in ("hri_authorised",) if k in body}  # the 05:15 daily sync is always on
     await sync.update_settings(**ch)
     return await sync.settings()
 
