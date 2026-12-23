@@ -1,0 +1,37 @@
+{
+  "summary": "Tested the supervised AI review ('Super Intelligence') on the live preview. I never pressed 'Run now', never triggered a real AI run and never saved settings. The last scheduled run was at 18:04 with 0 messages; the next is due at 21:30 Dublin. Admin > ai tab (shown with preview_role=admin, then switched back to trainer): toggle On, model claude-sonnet-5-6, daily 5, monthly 50, times '16:30, 21:30', a spend line ('Spent today $0.00 · this month $0.00 · key set · N open findings') and recent runs all show. Saving with daily limit 0 shows the error toast 'Set a daily and a monthly spending limit before switching paid review on' (422), and no settings document was written. API: GET /intelligence/suggestions?date=today returns only today's finding with evidence [{text, by:'Henry', at}], and yesterday's date returns only TEST_fp_old. An unknown review action returns 422, an unknown fp returns 404, and POST /cron/intelligence-review returns 401 with no header, a wrong Bearer secret or Basic auth. Dailies (today): the attention row reads '1 question · 1 to check · Copper Tide' and links to /dailies/attention?date=2026-12-23. That page shows the intel-suggestions section with the concern 'RESULT MISSING', the summary, the quoted evidence '— Henry, Wed, 23 Dec, 18:12', 'Suggested: Ask the vet for the report', 'Horse record ›' (/horses/<id>, which opens the horse) and 'Open in chat ›' (/chat/<work>?m=<msg>, which opens Work showing the message). Yesterday's finding does not appear on today's page, and yesterday's page shows only that finding. 'Not needed' and 'Recorded with the form' each remove the card, and the Dailies row then drops '1 to check'. On mobile (390x844) the page has no horizontal overflow (scrollWidth 390) and the layout is clean.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/intelligence/suggestions", "issue": "The response has no horse_name, but Dailies.jsx Attention() reads s.horse_name || s.horse_mention. For a resolved horse (horse_id set, horse_mention empty) the Dailies row shows no horse name. On 2026-12-22 the row read '1 to check · ' with a trailing separator and no name, and on today's row the AI finding's horse (Adamas) was missing. Fix: add horse_name from the horses collection in suggestions()."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AttentionPage Suggestions card", "issue": "The card never names the horse. It only shows the category and status, plus 'horse not identified' when there is no horse. A reviewer must open 'Horse record ›' to learn which horse it is. Show the horse name in the card header.", "selector": "[data-testid^=intel-suggestion-]", "priority": "MEDIUM"},
+      {"component": "AttentionPage Suggestions buttons", "issue": "Intermittent: in 2 of 5 headless attempts, clicking 'Not needed' straight after a full reload sent no POST and left the card (no toast). It happened when the screen had first been drawn from the localStorage cache, i.e. the context had visited the app before. With a wait of about 1.5 s, or in a fresh context, it worked every time. The likely cause is that the cached screen is clickable before the app is ready (auth token or a tree re-mount). It may affect quick taps on a phone after the app opens.", "selector": "[data-testid^=intel-dismiss-]", "priority": "LOW"},
+      {"component": "AttentionPage for a past date", "issue": "/dailies/attention?date=<yesterday> still fetches and shows today's live /attention questions (e.g. Copper Tide 'Was this vet work done?') above yesterday's AI findings. The Dailies row only counts questions when isToday, so the page and the row disagree.", "selector": "[data-testid=attention-page]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Admin > ai", "issues": ["The recent-runs line shows only 'Wed, 23 Dec, 18:04 · done'. The message count is not shown, so a 0-message run looks the same as a real review.", "Clicking the On/Off toggle saves straight away with no confirmation. One mis-tap turns paid review off, or on."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter52_intel_live_api.py", "/app/backend/tests/iter52_intel_seed.py", "/app/test_reports/pytest/iter52.xml"],
+  "action_items": [
+    "Add horse_name to each item in GET /api/intelligence/suggestions, and show it on the Suggestions card and in the Dailies attention row (this also removes the trailing ' · ' when there are no names).",
+    "Optional: on AttentionPage, only show /attention questions when the date is today (or label them), so it matches the Dailies row.",
+    "Optional: show the message count, and 'N new' when present, for each run in Admin > ai, and confirm before the paid-review toggle changes."
+  ],
+  "critical_code_review_comments": [
+    "intelligence.settings(): when INTELLIGENCE_PAID_AI_APPROVED=1 and a key is set, paid review defaults to enabled with no stored config. That matches the approval. But if an admin ever saves, the stored config fully replaces the defaults; check that this is intended.",
+    "AiReview.save() sends every field of settings (frequency_hours, prices and so on) back. SettingsIn defaults price_in/out to 3.0/15.0, while DEFAULTS use 2.0/10.0, so the cost estimate depends on whether a config has ever been saved.",
+    "_review_due() catches up a missed review after a restart (the 16:30 review ran at 18:04). That is fine, but a restart late in the evening triggers a paid run straight away."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter52_intel_live_api.py", "/app/backend/tests/iter52_intel_seed.py"],
+  "success_rate": {"backend": "100% (7/7 live API tests, plus admin 422 and 403 checks)", "frontend": "92% (all requested flows pass; one intermittent lost click; horse name missing)"},
+  "seed_data_creation": "Temporary only. Message TEST_intel_msg_1 in Work, and suggestions TEST_fp_1 (today) and TEST_fp_old (yesterday) on horse Adamas, in test_database, plus the same seeded by the pytest into test_database_autotest. All were deleted by id and checked: 0 remain in both DBs. No intelligence config document was created, and preview_role is restored to 'trainer'.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use iter52_intel_seed.py seed|clean|show to plant or remove TEST findings. Under pytest, conftest redirects to the *_autotest DB via X-Yard-Env, and the seed script uses the DB_NAME env when set. Never press ai-run-now; paid review is enabled on preview with the real key. The next scheduled review is at 21:30 Dublin; avoid leaving TEST messages in place around 16:30 or 21:30, or they would be sent to Anthropic."
+}

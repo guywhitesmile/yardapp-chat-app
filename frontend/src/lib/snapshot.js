@@ -83,7 +83,14 @@ export function reveal() {
     if (y) window.scrollTo(0, y);
     keepTyped(snap);
   }
-  requestAnimationFrame(() => { snap.remove(); done(); });
+  requestAnimationFrame(() => {
+    snap.remove(); done();
+    const tap = window.__yaTap;
+    window.__yaTap = null;
+    if (tap && Date.now() - tap.at < 3000 && snap.getAttribute("data-path") === location.pathname) {
+      document.querySelector(`#root [data-testid="${CSS.escape(tap.id)}"]`)?.click();
+    }
+  });
 }
 
 // ready = the app has drawn the screen with its content (no loading indicator), checked every frame; never waits more than 1.5 s

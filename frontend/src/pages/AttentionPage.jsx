@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
-import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
+import { api, errMsg, useFetch, fmtDT, todayDublin } from "@/lib/api";
 import { Spinner } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
 import { Reply } from "@/components/NeedsAttention";
@@ -58,7 +58,7 @@ export function Suggestions({ data, reload }) {
       <p className="text-[12px] font-bold uppercase tracking-[0.05em] text-[#6B7280]">From conversations — not yet recorded</p>
       {data.map((s) => (
         <div key={s.fp} className="py-3 border-b border-[#ECEEF0]" data-testid={`intel-suggestion-${s.fp}`}>
-          <p className="text-[12px] font-bold uppercase tracking-[0.04em] text-[#B45309]" data-testid={`intel-concern-${s.fp}`}>{CONCERN[s.concern] || CONCERN.other}</p>
+          <p className="text-[12px] font-bold uppercase tracking-[0.04em] text-[#B45309]" data-testid={`intel-concern-${s.fp}`}>{CONCERN[s.concern] || CONCERN.other}{s.horse_name && <span className="text-[#18261e]" data-testid={`intel-horse-name-${s.fp}`}> · {s.horse_name}</span>}</p>
           <p className="text-[15px] font-semibold text-[#18261e]">{s.summary}</p>
           <p className="text-[13px] text-[#6B7280]">{s.category}{s.horse_id ? "" : ` · horse not identified (“${s.horse_mention || "?"}”)`} · chat says {s.finding_status} · no matching record yet · {fmtDT(s.created_at)}</p>
           {s.evidence?.map((e, k) => (
@@ -79,11 +79,12 @@ export function Suggestions({ data, reload }) {
 }
 
 export default function AttentionPage() {
-  const { data, loading, reload } = useFetch("/attention");
-  const me = useMe();
-  const okS = can(me, "meds.manage");
   const [qp] = useSearchParams();
   const day = qp.get("date") || "";
+  const live = !day || day === todayDublin();  // the open questions are today's; a past day shows only that day's findings
+  const { data, loading, reload } = useFetch(live ? "/attention" : null, [live]);
+  const me = useMe();
+  const okS = can(me, "meds.manage");
   const { data: sug, reload: reloadS } = useFetch(okS ? `/intelligence/suggestions${day ? `?date=${day}` : ""}` : null, [okS, day]);
   const { data: staff } = useFetch("/staff");
   const [i, setI] = useState(0);
@@ -93,7 +94,7 @@ export default function AttentionPage() {
   return (
     <Page testid="attention-page">
       <Back to="/dailies" label="Dailies" />
-      {loading && !data ? <Spinner /> : !items.length ? (sug?.length ? null : <p className="text-[17px] font-semibold mt-8" data-testid="attention-empty">Nothing needs you right now.</p>) : <>
+      {live && loading && !data ? <Spinner /> : !items.length ? (sug?.length ? null : <p className="text-[17px] font-semibold mt-8" data-testid="attention-empty">Nothing needs you right now.</p>) : <>
         <div className="flex items-center justify-between mt-3.5">
           <p className="text-[14px] text-[#6B7280]" data-testid="attention-position">{horse} · {Math.min(i, items.length - 1) + 1} of {items.length}</p>
           <div className="flex gap-1">

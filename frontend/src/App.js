@@ -142,7 +142,7 @@ function Signed() {
       setErr(e?.response?.data?.detail || "Can't reach YardApp — retrying. You're still signed in.");
     });
     loadMe();
-    setSnapOwner(me?.user_id);
+    try { setSnapOwner(JSON.parse(localStorage.getItem("ya_me") || "null")?.user_id); } catch { /* none */ }  // the identity saved on this phone, as at opening
     const onRevoked = () => { setSnapOwner(null); setMe(null); setErr("Your access to YardApp has been removed. Speak to Henry or an administrator."); };
     window.addEventListener("ya:revoked", onRevoked);
     // keep the saved Chats list fresh on every page, so the next open already shows the latest messages

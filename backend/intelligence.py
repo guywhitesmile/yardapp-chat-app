@@ -436,7 +436,9 @@ async def suggestions(status: str = "open", date: str = "", member: dict = Depen
     msgs = {m["id"]: m for m in await find_all("messages", {"id": {"$in": list(ids)}, "deleted": {"$ne": True}}, limit=600,
                                                proj={"_id": 0, "id": 1, "text": 1, "transcript": 1, "author_name": 1, "author_id": 1, "created_at": 1})}
     us = await users_by_id({m.get("author_id") for m in msgs.values() if not m.get("author_name")} - {None})
+    names = {h["id"]: h["name"] for h in await find_all("horses", {"id": {"$in": list({s["horse_id"] for s in out if s.get("horse_id")})}}, proj={"_id": 0, "id": 1, "name": 1})}
     for s in out:  # the reviewer can read every source chat (filtered above), so the words the finding rests on are shown with it
+        s["horse_name"] = names.get(s.get("horse_id"))
         s["evidence"] = [{"text": (msgs[m].get("text") or msgs[m].get("transcript") or "")[:240], "by": msgs[m].get("author_name") or us.get(msgs[m].get("author_id"), {}).get("name"), "at": msgs[m]["created_at"]}
                          for m in (s.get("message_ids") or [])[:3] if m in msgs]
     return out

@@ -157,12 +157,12 @@ function AiReview() {
       <Card className="space-y-3 p-4" data-testid="ai-review-card">
         <p className="text-[13px] text-[#56625a]">Reads ordinary, non-confidential chats against the records and lists possible gaps in each day's Requires attention. It never confirms, completes, cancels or charges anything.</p>
         <p className="flex items-center justify-between text-[15px]"><span>Paid review ({f.model})</span>
-          <Btn variant={f.enabled ? "primary" : "outline"} onClick={() => save({ enabled: !f.enabled, provider: f.enabled ? f.provider : "anthropic" })} data-testid="ai-enabled-toggle">{f.enabled ? "On" : "Off"}</Btn></p>
+          <Btn variant={f.enabled ? "primary" : "outline"} onClick={() => window.confirm(f.enabled ? "Turn the AI review off? No chats will be reviewed until it is turned back on." : "Turn the paid AI review on? Ordinary chats will be sent to Anthropic within your spending limits.") && save({ enabled: !f.enabled, provider: f.enabled ? f.provider : "anthropic" })} data-testid="ai-enabled-toggle">{f.enabled ? "On" : "Off"}</Btn></p>
         <div className="grid grid-cols-2 gap-3">{field("daily_cap_usd", "Daily limit (USD)", { inputMode: "decimal" })}{field("monthly_cap_usd", "Monthly limit (USD)", { inputMode: "decimal" })}</div>
         {field("times", "Review times, Dublin (e.g. 16:30, 21:30)")}
         <div className="flex gap-2"><Btn variant="outline" onClick={() => save()} data-testid="ai-save">Save</Btn><Btn variant="outline" onClick={run} disabled={!f.enabled} data-testid="ai-run-now">Run review now</Btn></div>
         <p className="text-[13px] text-[#56625a]" data-testid="ai-spend">Spent today ${Number(sp.day_usd || sp.today_usd || 0).toFixed(2)} · this month ${Number(sp.month_usd || 0).toFixed(2)} · key {data.anthropic_key_configured ? "set" : "missing"} · {data.open} open findings</p>
-        <div className="text-[13px] space-y-1" data-testid="ai-runs">{(data.runs || []).slice(0, 5).map((r) => <p key={r.id || r.at}>{fmtDT(r.at)} · <b>{r.status}</b>{r.kept != null ? ` · ${r.kept} new, ${r.already_recorded || 0} already recorded` : ""}{r.detail ? ` · ${r.detail}` : ""}</p>)}</div>
+        <div className="text-[13px] space-y-1" data-testid="ai-runs">{(data.runs || []).slice(0, 5).map((r) => <p key={r.id || r.at}>{fmtDT(r.at)} · <b>{r.status}</b>{r.messages != null ? ` · ${r.messages} message${r.messages === 1 ? "" : "s"} read` : ""}{r.kept != null ? ` · ${r.kept} new, ${r.already_recorded || 0} already recorded` : ""}{r.detail ? ` · ${r.detail}` : ""}</p>)}</div>
       </Card>
     </Section>
   );
