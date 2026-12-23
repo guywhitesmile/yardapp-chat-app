@@ -104,3 +104,28 @@ def test_intelligence_rereads_an_older_message_edited_after_the_checkpoint():
         assert "aud-ed-1" not in [m["id"] for m in later]  # read once per change, never again
     finally:
         DB.messages.delete_many({"id": "aud-ed-1"})
+
+
+def test_instruction_status_defaults_to_requested_and_reaches_the_portals():
+    from test_phase4 import CHIRO, PHYSIO, _row
+    cases = [("vet_board", VET, "vet", {"procedure": "Bloods", "date": today()}, "Bloods"),
+             ("chiropractor", CHIRO, "chiropractor", {"date": today()}, None),
+             ("physio", PHYSIO, "physio", {"date": today()}, None)]
+    for i, (kind, user, portal, vals, title) in enumerate(cases):
+        h = horse("D", 44 + i)
+        r = structured("demo_trainer", kind, [{"horse_id": h["id"], "values": vals}])  # no status chosen: posting is the request
+        assert r.status_code == 200, r.text
+        assert _vals(r)["status"] == "Requested"
+        assert _row(portal, user, h, title)
+    h = horse("D", 47)
+    r = structured("demo_trainer", "clipping", [{"horse_id": h["id"], "values": {"clip": "Full", "date": today()}}])
+    assert r.status_code == 200 and _vals(r)["status"] == "Needs clipping"
+    # recording work already done is still possible when chosen explicitly
+    h = horse("D", 48)
+    r = structured("demo_trainer", "farrier", [{"horse_id": h["id"], "values": {"activity": "Trim", "status": "Completed", "date": today()}}])
+    assert r.status_code == 200 and _vals(r)["status"] == "Completed"
+
+
+def _vals(r):
+    m = r.json()
+    return (m.get("entries") or (m.get("structured") or {}).get("entries"))[0]["values"]

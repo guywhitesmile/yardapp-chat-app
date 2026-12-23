@@ -36,7 +36,7 @@ export function useStructuredTypes() {
   return reg;
 }
 const shown = (f, v) => Object.entries(f.show || {}).every(([k, opts]) => opts.includes(v[k]));
-const formDefaults = (t) => Object.fromEntries((t?.form || []).filter((f) => f.kind === "date" && f.req).map((f) => [f.k, todayISO()]));
+const formDefaults = (t) => Object.fromEntries((t?.form || []).flatMap((f) => (f.kind === "date" && f.req ? [[f.k, todayISO()]] : f.default ? [[f.k, f.default]] : [])));
 const fieldName = (f) => f.label || f.options.join(" or ");
 function formProblems(t, v) {
   const out = [];
@@ -221,7 +221,8 @@ function Chips({ f, value, onChange }) {
 }
 
 // part "main": required fields and dates; "extra": the optional ones (shown under Add details); none: everything
-export const isExtra = (f) => !f.req && !f.main && f.kind !== "date";
+// advanced: preset to the normal answer (e.g. Requested) and only changed under Add details, for work already done
+export const isExtra = (f) => (!f.req || f.advanced) && !f.main && f.kind !== "date";
 function FormFields({ t, v, setV, products, compact, part }) {
   const vis = t.form.filter((f) => shown(f, v) && (!part || (part === "extra") === isExtra(f))).sort((a, b) => (b.req ? 1 : 0) - (a.req ? 1 : 0));
   const dates = vis.filter((f) => f.kind === "date");
@@ -456,7 +457,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
   );
   const v = d.v || {};
   const hasExtra = t.fields === "form" && t.form.some((f) => isExtra(f) && shown(f, v));
-  const extraFilled = !!d.note || (t.fields === "leavers" && !!d.temp) || (t.fields === "form" && t.form.some((f) => isExtra(f) && shown(f, v) && v[f.k]));
+  const extraFilled = !!d.note || (t.fields === "leavers" && !!d.temp) || (t.fields === "form" && t.form.some((f) => isExtra(f) && shown(f, v) && v[f.k] && v[f.k] !== f.default));
   const open = !sheet || more || extraFilled;  // optional details start folded away in the sheet
   const tempInput = (
     <div className="flex items-center gap-2">

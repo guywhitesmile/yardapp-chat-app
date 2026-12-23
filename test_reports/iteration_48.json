@@ -1,0 +1,24 @@
+{
+  "summary": "Tested the structured-sheet horse search mode, the new Vet Board procedures and X-ray field, the result-required rules in the Vet portal, and the new app icons. Everything requested passed. UI: at 390x470 in the Work group, all 16 sheet categories that have a horse picker were checked: typing 'a' removes [structured-sheet-actions] from the DOM; [structured-horse-options] shows all 105 of 105 active-horse matches (not capped at 6); the list has overflow-y:auto, scrollHeight 4724 against clientHeight 253, scrolls by itself while the panel body stays at scrollTop 0, and sits between y=203 and y=458 of the 470px viewport; Cancel clears the search, closes the results and brings the footer back. Vet Board flow: chose the LAST match three times (after scrolling the list to the bottom) with letters a, b and c. Each time the results closed, document.activeElement was BODY, the footer came back, already-chosen procedure/status/xray_of values were kept, and the entry list did not change. Added 3 horses (Cartrophen / Treat back / X-ray + xray_of) and posted once to Work; the message held the right 3 entries. Then deleted it for everyone and removed my TEST records by id. All 14 procedure chips checked (the 10 new ones plus X-ray, Stomach scope, Bloods, Other) are present. Choosing X-ray shows the xray_of field with placeholder 'What do you want to xray?' without opening Add details. Going Racing sheet unaffected (no horse input, no Add another horse, Post to Work disabled until a trip is set). Backend: 22/22 pytest pass on the autotest copy: all 10 new procedures accepted; xray_of kept for X-ray and dropped for other procedures; unknown procedure gives 422; Xray back, Xray + treat back and Scope show result_required=true in /api/portal/vet and a tick without a result gives 422 'result is required'; Cartrophen and Heamo + Duphalyte complete without a result; the 3 icons are 200 PNGs at the right sizes; index.html has the manifest, apple-touch-icon and icon-192 links.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Preview dev server", "issues": ["The running CRA dev server was serving an old index.html without the new <link rel=icon icon-192.png> (CRA does not reload public/index.html changes). Fixed by `supervisorctl restart frontend`; it now serves the link. Production builds are not affected."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter49_vet_procedures_icons.py", "/app/test_reports/pytest/iter49.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "StructuredPanel `searching` uses d.hq.trim() but HorsePicker shows the results box when draft.hq is truthy. A whitespace-only query therefore shows 'No horse in the register matches' inline with the footer still showing. Cosmetic.",
+    "The test file must run serially (-n 0): preview-role is one setting on the shared preview user, so xdist workers flipping it to visiting_vet make the other workers' posts return 403. The same applies to any suite that uses /api/preview-role.",
+    "StructuredInput.jsx is 545 lines and close to the 700-line split threshold."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter49_vet_procedures_icons.py"],
+  "success_rate": {"backend": "100% (22/22)", "frontend": "100% (16/16 categories search mode, 3/3 pick-last, racing, vet chips, xray field)"},
+  "seed_data_creation": "None kept. 1 UI-posted Work message (id 58cc75ff…) was deleted for everyone, then its plans, events, operations, structured_entries, write_journal, message_identity and message_deletions records and the message itself were hard-deleted by id. Backend tests used the _autotest DB with conftest id-tracked cleanup.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run with: cd /app/backend && python -m pytest tests/test_iter49_vet_procedures_icons.py -n 0. UI checks use the preview auto-login (trainer preview role) at /chat/d1c23e60-0f74-4558-9b9d-213337745b52 (Work). Main DB has 158 active horses; 105 contain 'a'. The preview role was left as trainer and the demo users were not touched."
+}

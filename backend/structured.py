@@ -96,13 +96,16 @@ def _line(t: str, name: str, e: dict) -> str:
 
 
 def _form_values(t: str, name: str, raw: dict) -> dict:
-    """Keep only the fields shown for the chosen answers; required ones must be filled. Nothing is ever filled in for the user."""
+    """Keep only the fields shown for the chosen answers; required ones must be filled. Only a field's stated default (the
+    normal instruction status) is ever filled in for the user."""
     vals = {}
     for f in FORMS[t]["fields"]:
         if not visible(f, vals):
             continue
         v = raw.get(f["k"])
         v = " ".join(str(v).split()) if isinstance(v, str) else v
+        if v in (None, "") and f.get("default"):  # posting an instruction is the request itself (e.g. Vet Board -> Requested); changed only under Add details
+            v = f["default"]
         if v in (None, ""):
             if f.get("req"):
                 raise HTTPException(422, f"{name}: {(f['label'] or 'choose an option').lower()} is required")
