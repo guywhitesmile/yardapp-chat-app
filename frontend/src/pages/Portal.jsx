@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useClerk } from "@clerk/react";
-import { Check, LogOut, Truck, Stethoscope, Users, Hammer, Scissors, HeartPulse, Activity, Plus } from "lucide-react";
+import { Check, LogOut, Truck, Stethoscope, Users, Hammer, Scissors, HeartPulse, Activity, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, useFetch, errMsg, fmtTime, switchViewAs } from "@/lib/api";
 import { signOutDevice } from "@/lib/reliability";
@@ -241,6 +241,24 @@ function TripFoot({ t, date, setDay }) {
   );
 }
 
+// type to find a horse or person instead of scrolling the whole yard; picked ones stay listed with a cross to remove
+function PickSearch({ items, picked, onToggle, placeholder, tid, chip }) {
+  const [q, setQ] = useState("");
+  const n = q.trim().toLowerCase();
+  const hits = n ? items.filter((x) => x.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(n)) || x.name.toLowerCase().includes(n)) : [];
+  const byId = Object.fromEntries(items.map((x) => [x.id, x]));
+  return (
+    <div className="space-y-1.5">
+      {picked.length > 0 && <div className="flex flex-wrap gap-1.5">{picked.map((id) => (
+        <button key={id} type="button" onClick={() => onToggle(id)} className={`${chip(true)} inline-flex items-center gap-1`} data-testid={`${tid}-selected-${id}`}>{byId[id]?.name || "…"}<X className="h-3.5 w-3.5" /></button>))}</div>}
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} autoComplete="off" className="w-full h-11 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[16px]" data-testid={`${tid}-search`} />
+      {n && <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto overscroll-contain">{hits.length ? hits.map((x) => (
+        <button key={x.id} type="button" onClick={() => { onToggle(x.id); setQ(""); }} className={chip(picked.includes(x.id))} data-testid={`${tid}-${x.id}`}>{x.name}</button>))
+        : <span className="text-[13px] text-[#6b746d]">No match</span>}</div>}
+    </div>
+  );
+}
+
 // a driver's own non-racing journey (e.g. horses to the veterinary hospital): the same trip record and ticks as racing
 function NewTrip({ date, setDay }) {
   const [open, setOpen] = useState(false);
@@ -267,9 +285,9 @@ function NewTrip({ date, setDay }) {
       <input type="date" value={tripDate} onChange={(e) => setTripDate(e.target.value)} className="w-full h-11 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-date" />
       <input value={f.destination} onChange={(e) => setF({ ...f, destination: e.target.value })} placeholder="Destination (e.g. Fethard Veterinary Hospital)" className="w-full h-11 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-destination" />
       <p className="text-[12px] font-bold uppercase text-[#6b746d]">Horses</p>
-      <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">{(horses.data || []).map((h) => <button key={h.id} type="button" onClick={() => toggle("horse_ids", h.id)} className={chip(f.horse_ids.includes(h.id))} data-testid={`trip-new-horse-${h.id}`}>{h.name}</button>)}</div>
+      <PickSearch items={(horses.data || []).map((h) => ({ id: h.id, name: h.name }))} picked={f.horse_ids} onToggle={(id) => toggle("horse_ids", id)} placeholder="Search horses" tid="trip-new-horse" chip={chip} />
       <p className="text-[12px] font-bold uppercase text-[#6b746d]">Staff (optional)</p>
-      <div className="flex flex-wrap gap-1.5">{(staff.data || []).map((s) => <button key={s.user_id} type="button" onClick={() => toggle("staff_ids", s.user_id)} className={chip(f.staff_ids.includes(s.user_id))} data-testid={`trip-new-staff-${s.user_id}`}>{s.name}</button>)}</div>
+      <PickSearch items={(staff.data || []).map((s) => ({ id: s.user_id, name: s.name }))} picked={f.staff_ids} onToggle={(id) => toggle("staff_ids", id)} placeholder="Search staff" tid="trip-new-staff" chip={chip} />
       <input value={f.total_miles} onChange={(e) => setF({ ...f, total_miles: e.target.value })} inputMode="decimal" placeholder="Total trip miles (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-miles" />
       <input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Notes (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-notes" />
       <div className="flex gap-2"><button type="button" onClick={save} disabled={!f.destination.trim() || !f.horse_ids.length} className="flex-1 h-11 rounded-[12px] bg-[#1f3a2e] text-white font-semibold disabled:opacity-50" data-testid="trip-new-save">Add trip</button>

@@ -540,3 +540,11 @@ async def users_by_id(ids) -> dict:
 async def horses_by_id(ids) -> dict:
     hs = await find_all("horses", {"id": {"$in": list(ids)}}, proj={"_id": 0, "id": 1, "name": 1, "barn_id": 1})
     return {h["id"]: h for h in hs}
+
+
+
+async def require_active(ids) -> None:
+    """New operational work is only for horses in the yard; departed, archived and merged horses keep their history read-only."""
+    for h in await find_all("horses", {"id": {"$in": list(ids)}}, proj={"_id": 0, "name": 1, "status": 1, "merged_into": 1}, limit=500):
+        if h.get("status") in ("departed", "left", "archived") or h.get("merged_into"):
+            raise HTTPException(422, f"{h['name']} is no longer in the yard register — choose a horse in the yard")

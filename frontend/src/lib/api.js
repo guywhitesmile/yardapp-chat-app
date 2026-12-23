@@ -46,6 +46,13 @@ api.interceptors.response.use(undefined, async (e) => {
     Object.keys(localStorage).filter((k) => k.startsWith("ya_draft")).forEach((k) => localStorage.removeItem(k));
     window.dispatchEvent(new Event("ya:revoked"));
   }
+  if (e.response?.status === 429 && cfg && (cfg._busy || 0) < 3) {
+    // busy server: wait as asked (with jitter so a whole yard doesn't retry at once) and try again; sends keep their client id, so a retry never duplicates
+    cfg._busy = (cfg._busy || 0) + 1;
+    const wait = (Number(e.response.headers?.["retry-after"]) || 3) * 1000 * cfg._busy + Math.random() * 1500;
+    await new Promise((r) => setTimeout(r, wait));
+    return api(cfg);
+  }
   throw e;
 });
 

@@ -116,9 +116,21 @@ export default function HorseDetail() {
   const [open, setOpen] = useState(null);
   const { data: h, error, loading, reload } = useFetch(`/horses/${id}`, [id], { every: 15000 });
   const { data: rawOps } = useFetch(`/operations?horse_id=${id}`, [id], { every: 15000 });
+  const [older, setOlder] = useState({ id: null, rows: [], more: true, busy: false });  // earlier pages of a long history, loaded on request
+  const all = [...(rawOps || []), ...(older.id === id ? older.rows : [])];
+  const canMore = (rawOps || []).length >= 200 && (older.id !== id || older.more);
+  const loadOlder = async () => {
+    const oldest = all.map((o) => o.occurred_date).filter(Boolean).sort()[0];
+    setOlder((o) => ({ ...o, busy: true }));
+    try {
+      const r = (await api.get("/operations", { params: { horse_id: id, before: oldest } })).data;
+      setOlder((o) => ({ id, rows: [...(o.id === id ? o.rows : []), ...r], more: r.length >= 200, busy: false }));
+    } catch { setOlder((o) => ({ ...o, busy: false })); }
+  };
   if (loading && !h) return <Spinner />;
   if (!h) return <ErrorNote error={error} />;
-  const ops = live(rawOps).filter((o) => !o.merged_into).sort((a, b) => opKey(b).localeCompare(opKey(a)));
+  const seenIds = new Set();
+  const ops = live(all).filter((o) => !o.merged_into && !seenIds.has(o.id) && seenIds.add(o.id)).sort((a, b) => opKey(b).localeCompare(opKey(a)));
   const d = sectionData(h, ops);
   const view = sp.get("s");
   const go = (s) => {
@@ -138,6 +150,7 @@ export default function HorseDetail() {
           {s && <span className="h-9 w-9 rounded-[11px] flex items-center justify-center bg-[#e4eae0] shrink-0"><s.icon className="h-[19px] w-[19px] text-[#1f3a2e]" /></span>}{title}
         </h1>}>
         {V ? <HasExtra.Provider value={structFor(h, view).length > 0}><StructRows h={h} section={view} /><V h={h} ops={d.by[view]} hid={id} onOpen={setOpen} /></HasExtra.Provider> : view === "history" ? <History h={h} /> : <Details h={h} me={me} reload={reload} />}
+        {V && canMore && <button type="button" onClick={loadOlder} disabled={older.busy} className="mt-5 w-full h-11 rounded-[12px] border border-[#cfd8cc] bg-white text-[14.5px] font-semibold text-[#18261e] disabled:opacity-50" data-testid="horse-load-earlier">{older.busy ? "Loading…" : "Show earlier records"}</button>}
         {sheet}
       </Shell>
     );

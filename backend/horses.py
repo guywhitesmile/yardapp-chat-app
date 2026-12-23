@@ -119,7 +119,7 @@ async def horse_detail(hid: str, type: str = "", frm: str = "", to: str = "", me
     import meds
     await meds.horse_courses(h["treatments"])
     h["administrations"] = await find_all("administrations", {"horse_id": hid}, sort=[("due_at", -1)], limit=60)
-    h["measurements"] = await find_all("measurements", {"horse_id": hid}, sort=[("occurred_at", 1)], limit=200)
+    h["measurements"] = list(reversed(await find_all("measurements", {"horse_id": hid}, sort=[("occurred_at", -1)], limit=400)))  # the latest 400, oldest first for the graphs
     h["vet"] = await find_all("vet_encounters", {"horse_id": hid}, sort=[("occurred_at", -1)])
     h["vaccinations"] = await find_all("vaccinations", {"horse_id": hid}, sort=[("occurred_at", -1)])
     h["observations"] = await find_all("observations", {"horse_id": hid}, sort=[("occurred_at", -1)])

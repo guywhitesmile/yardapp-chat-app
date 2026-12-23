@@ -63,7 +63,7 @@ function AuthPage({ children }) {
       <Logo />
       {viewingReplay() && <p className="text-sm text-[#B45309] max-w-sm text-center" data-testid="replay-view-signin-note">{viewingFictional() ? "The independent fictional test route needs a genuine administrator sign-in." : "Historical replay data needs a real sign-in."} <button className="underline" onClick={() => setReplayView(false)} data-testid="replay-view-leave-signin">Leave replay view</button></p>}
       {children}
-      <p className="text-xs text-[#6b7280] max-w-sm text-center">Invite-only. New accounts wait for administrator approval. Synthetic demonstration environment.</p>
+      <p className="text-xs text-[#6b7280] max-w-sm text-center">Invite-only. New accounts wait for administrator approval.{window.location.hostname.includes("preview") ? " Synthetic demonstration environment." : ""}</p>
     </div>
   );
 }
@@ -151,7 +151,12 @@ function Signed() {
       if (document.visibilityState === "visible") api.get("/channels").then((r) => writeCache("/channels", freshChannels(r.data))).catch(() => {});
       else api.post("/presence", { active: false }).catch(() => {});  // left the app: lock-screen notifications take over
     };
-    const poll = setInterval(() => { if (document.visibilityState === "visible") syncChats(); }, 4000);
+    let lastSync = 0;
+    const poll = setInterval(() => {  // every 4 s on the chats list, every 12 s elsewhere (an open chat refreshes its own messages)
+      if (document.visibilityState !== "visible") return;
+      const onList = ["/", "/chats"].includes(window.location.pathname);
+      if (onList || Date.now() - lastSync > 12000) { lastSync = Date.now(); syncChats(); }
+    }, 4000);
     // today's Dailies kept ready too, so the Dailies tab opens with every number already there
     const warm = setTimeout(() => {
       if (isPortal()) return;

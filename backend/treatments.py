@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator, model_validator
 import re as _re
 
-from core import (db, uid, now_iso, now_dt, TZ, find_all, active_member, require_perm, has_perm, base_doc, audit,
+from core import (db, uid, now_iso, now_dt, TZ, find_all, active_member, require_perm, has_perm, base_doc, audit, require_active,
                   record_event, update_versioned, local_date, horses_by_id, users_by_id, allowed_horse_ids, clean, get_config, tasks_enabled,
                   local_fmt, parse_dt, real_now_iso)
 from tasks import create_task, OPEN, barn_manager_for
@@ -258,6 +258,7 @@ async def list_treatments(horse_id: str = "", status: str = "", member: dict = D
 
 @router.post("/treatments")
 async def api_create(body: InstructionIn, member: dict = Depends(require_perm("treat.authorise", "treat.record"))):
+    await require_active([body.horse_id])
     return await create_instruction(member, body.model_dump(), {"manual": True})
 
 
@@ -395,6 +396,7 @@ async def correct_measurement(member, mid: str, value: str, unit: str | None, so
 
 @router.post("/measurements")
 async def api_measure(body: MeasureIn, member: dict = Depends(require_perm("monitor.record"))):
+    await require_active([body.horse_id])
     return await add_measurement(member, body.model_dump())
 
 
@@ -403,6 +405,7 @@ async def api_measure_batch(body: dict, member: dict = Depends(require_perm("mon
     out = []
     for r in body.get("rows", []):
         try:
+            await require_active([r.get("horse_id")])
             out.append({"ok": True, "rec": await add_measurement(member, MeasureIn(**r).model_dump())})
         except (HTTPException, ValueError) as e:
             out.append({"ok": False, "horse_id": r.get("horse_id"), "error": getattr(e, "detail", str(e))})

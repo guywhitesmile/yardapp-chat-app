@@ -40,7 +40,7 @@ def test_cancelled_farrier_request_closes_the_original():
 def test_vet_completion_links_to_the_request():
     h = horse("D", 11)
     structured("demo_trainer", "vet_board", [{"horse_id": h["id"], "values": {"procedure": "Bloods", "status": "Requested", "date": today()}}])
-    structured("demo_vet", "vet_board", [{"horse_id": h["id"], "values": {"procedure": "Bloods", "status": "Completed", "date": today()}}])
+    structured("demo_vet", "vet_board", [{"horse_id": h["id"], "values": {"procedure": "Bloods", "status": "Completed", "details": "AUDIT bloods normal", "date": today()}}])  # Bloods needs findings
     assert DB.plans.count_documents({"horse_id": h["id"], "category": "vet"}) == 1
     assert DB.plans.find_one({"horse_id": h["id"], "category": "vet"})["status"] == "reported_completed"
     assert len(rows_for("audit_visiting_vet", "vet", h)) == 1

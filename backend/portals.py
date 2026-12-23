@@ -7,7 +7,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core import db, now_iso, uid, find_all, require_perm, get_config, set_config, horses_by_id, today_local, record_event, base_doc
+from core import db, now_iso, uid, find_all, require_perm, get_config, set_config, horses_by_id, today_local, record_event, base_doc, require_active
 
 router = APIRouter(prefix="/api")
 
@@ -623,6 +623,7 @@ async def custom_trip(body: CustomTripIn, member: dict = Depends(require_perm("p
     known = await horses_by_id(set(body.horse_ids))
     if set(body.horse_ids) - set(known):
         raise HTTPException(422, "Unknown horse")
+    await require_active(body.horse_ids)
     tid = f"custom|{body.client_id}"
     doc = {"id": tid, "kind": "custom", "date": day, "racecourse": dest, "destination": dest, "horse_ids": list(dict.fromkeys(body.horse_ids)),
            "staff_ids": list(dict.fromkeys(body.staff_ids)), "notes": (body.notes or "").strip()[:500] or None, "created_by": member["user_id"],

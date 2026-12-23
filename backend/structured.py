@@ -170,23 +170,24 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
     if not cat or await _already("plans", src) or await db.plans.find_one({"history.source.message_id": src["message_id"], "history.source.item_idx": src["item_idx"]}, {"_id": 1}):
         return {"collection": "structured_entries"}
     import ledger
-    done = v["kind"] == "reported_completed" or (t == "stomach_scope" and v.get("mode") == "Record result")
-    stop = v.get("status") in ("Cancelled", "Postponed")
-    if done or stop:  # a completion, result, cancellation or postponement belongs to the open request for this horse, not a new activity
-        open_ = await db.plans.find_one({"horse_id": hid, "category": cat, "form": {"$in": [t, None]}, "status": "planned", "withdrawn": {"$ne": True},
-                                         "planned_date": {"$lte": day} if done else {"$gte": (date.fromisoformat(day) - __import__("datetime").timedelta(days=30)).isoformat()}},
-                                        {"_id": 0}, sort=[("planned_date", -1)])
+    done, stop = _closes(t, v)
+    if done or stop:  # a completion, result, cancellation or postponement belongs to the open request for this same work, not a new activity
+        found = await _open_matches(t, hid, v, day, done)
+        open_ = found[0] if len(found) == 1 else None
+        if len(found) > 1:  # two open requests appeared after the check: nothing is changed, the report stays as the chat entry
+            await record_event(member["user_id"], "structured.ambiguous", [hid], when, line, source=src, status="observed")
+            return {"collection": "structured_entries"}
         if open_:
             new = "reported_completed" if done else "cancelled"
-            res = summary(t, v) if t == "stomach_scope" else None
+            res = summary(t, v) if t == "stomach_scope" else (v.get("details") or None) if t == "vet_board" and done else None
             h = {"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "from": "planned", "to": new, "status_text": v.get("status") or v.get("mode"),
                  "result": res, "source": {k: src.get(k) for k in ("message_id", "channel_id", "item_idx")}, "note": entry.get("note")}
             upd = {"status": new, "updated_at": now_iso(), **({"result": res} if res else {}), **({"completed_date": day} if done else {"cancel_reason": v.get("status")})}
             await db.plans.update_one({"id": open_["id"]}, {"$set": upd, "$push": {"history": h}, "$inc": {"version": 1}})
             await ledger.sync(member["user_id"], "plans", {**open_, **upd}, src)
             return {"collection": "plans", "id": open_["id"], "linked": True}
-        if stop or (t == "stomach_scope" and not v["kind"] == "reported_completed" and v.get("mode") == "Record result"):
-            return {"collection": "structured_entries"}  # nothing open to cancel / a finding with no request: kept as the entry itself
+        if stop or (t == "stomach_scope" and v.get("mode") == "Record result"):
+            return {"collection": "structured_entries"}  # nothing open to cancel / a finding (or pending result) with no request: kept as the entry itself
     if v["kind"] in ("instruction", "reported_completed"):  # shows in Dailies and the Vet / Farrier / Clipper portal for its day
         done = v["kind"] == "reported_completed"
         what = " · ".join(str(x) for k, x in v.items() if k not in ("date", "status", "kind", "note", "mode") and isinstance(x, (str, int, float)) and str(x).strip() and x != "Not specified")
@@ -198,6 +199,7 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
                # work reported done in Chats shows as done in the portal (never a tickable open job)
                "history": [{"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "from": None, "to": "reported_completed", "status_text": v.get("status"),
                             "source": {k: src.get(k) for k in ("message_id", "channel_id", "item_idx")}, "note": entry.get("note")}] if done else [],
+               "ident": {k: v.get(k) for k in IDENT.get(t, ()) if not _blank(v.get(k))} if t in IDENT else None,
                **({"completed_date": day} if done else {})}
         await db.plans.insert_one(doc)
         await ledger.sync(member["user_id"], "plans", doc, src)
@@ -235,6 +237,56 @@ def _race_plan(t: str, name: str, e) -> dict:
     return out
 
 
+# which answers name the piece of work, so a completion / cancellation only ever closes that same work
+IDENT = {"vet_board": ("procedure", "xray_of"), "farrier": ("activity", "feet"), "clipping": ("clip",)}
+INACTIVE = ("departed", "left", "archived")
+_blank = lambda x: x in (None, "", "Not specified")  # noqa: E731
+
+
+def _same_work(t: str, plan: dict, v: dict) -> bool:
+    first = (plan.get("text") or "").split(" · ")[0].strip()
+    if t == "stomach_scope":
+        return plan.get("form") == "stomach_scope" or first.lower() == "stomach scope"
+    keys = IDENT.get(t, ())
+    if not keys:
+        return plan.get("form") in (t, None)
+    pv = plan.get("ident")
+    if pv is None:  # a request from before work identities were stored: its procedure / service is the first part of its text
+        pv = {keys[0]: first.removesuffix(" clip") if t == "clipping" else first}
+    return all(_blank(pv.get(k)) or _blank(v.get(k)) or str(pv[k]).lower() == str(v[k]).lower() for k in keys)
+
+
+def _closes(t: str, v: dict) -> tuple[bool, bool]:
+    """(completes, stops) for an entry. A stomach scope 'Result pending' completes nothing: the request stays open."""
+    done = v["kind"] == "reported_completed" or (t == "stomach_scope" and v.get("mode") == "Record result" and v.get("result") != "Result pending")
+    return done, v.get("status") in ("Cancelled", "Postponed")
+
+
+async def _open_matches(t: str, hid: str, v: dict, day: str, done: bool) -> list[dict]:
+    cat = "vet" if FORMS[t].get("section") == "veterinary" else {"farrier": "farriery", "clipping": "clipping", "chiropractor": "chiropractor", "physio": "physio"}.get(t)
+    if not cat:
+        return []
+    from datetime import timedelta
+    q = {"horse_id": hid, "category": cat, "form": {"$in": [t, None]}, "status": "planned", "withdrawn": {"$ne": True},
+         "planned_date": {"$lte": day} if done else {"$gte": (date.fromisoformat(day) - timedelta(days=30)).isoformat()}}
+    return [p for p in await db.plans.find(q, {"_id": 0}).sort("planned_date", -1).to_list(50) if _same_work(t, p, v)]
+
+
+async def _guard_work(t: str, h: dict, v: dict):
+    """The same rules as the portals, whichever way the work is reported."""
+    done, stop = _closes(t, v)
+    if t == "vet_board" and done and not (v.get("details") or "").strip():
+        import portals
+        if portals._needs_result("vet", {"text": v.get("procedure"), "form": t}, await portals.results_rules()):
+            raise HTTPException(422, f"{h['name']}: {v['procedure']} needs its findings before it can be recorded as completed — type them in Details, or post it as Requested for the vet")
+    if done or stop:
+        day = v.get("date") or local_date(now_iso())
+        n = len(await _open_matches(t, h["id"], v, day, done))
+        if n > 1:  # never guess which one is meant
+            what = v.get("procedure") or v.get("activity") or v.get("clip") or FORMS[t]["label"]
+            raise HTTPException(409, f"{h['name']} has {n} open {what} requests — complete or cancel the right one in the portal (or Dailies) instead")
+
+
 async def _validate(member, body: StructuredIn) -> list[dict]:
     if body.type not in TYPES:
         raise HTTPException(400, "Unknown input type")
@@ -242,7 +294,7 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
         raise HTTPException(422, "Add between 1 and 60 horses")
     f = TYPES[body.type]["fields"]
     ids = [e.horse_id for e in body.entries]
-    horses = {h["id"]: h for h in await find_all("horses", {"id": {"$in": ids}}, proj={"_id": 0, "id": 1, "name": 1, "status": 1})}
+    horses = {h["id"]: h for h in await find_all("horses", {"id": {"$in": ids}}, proj={"_id": 0, "id": 1, "name": 1, "status": 1, "merged_into": 1})}
     allowed = await allowed_horse_ids(member)
     out = []
     if len(set(ids)) != len(ids):
@@ -251,6 +303,8 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
         h = horses.get(e.horse_id)
         if not h or (allowed is not None and h["id"] not in allowed):
             raise HTTPException(422, "Select each horse from the list")  # a typed name never becomes a new horse
+        if h.get("status") in INACTIVE or h.get("merged_into"):  # its history stays; nothing new is instructed or recorded for it here
+            raise HTTPException(422, f"{h['name']} is no longer in the yard register ({'merged' if h.get('merged_into') else h['status']}) — choose a horse in the yard")
         if f == "dates":
             if not e.start_date or not e.last_date:
                 raise HTTPException(422, f"{h['name']}: start and last dates are required")
@@ -297,6 +351,7 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
             raise HTTPException(422, f"{h['name']}: enter a temperature in °C (30–45)")
         if f == "form":
             vals = _form_values(body.type, h["name"], e.values or {})
+            await _guard_work(body.type, h, vals)
             if e.note:
                 vals["note"] = e.note
             out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals, "note": e.note})

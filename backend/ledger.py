@@ -462,15 +462,17 @@ class MergeIn(BaseModel):
 
 
 @router.get("/operations")
-async def list_ops(horse_id: str = "", date: str = "", group: str = "", member: dict = Depends(active_member)):
+async def list_ops(horse_id: str = "", date: str = "", group: str = "", before: str = "", member: dict = Depends(active_member)):
     f = {}
     if horse_id:
         f["horse_ids"] = horse_id
     if date:
         f["occurred_date"] = date
+    if before:  # a long horse history is read a page at a time, newest first
+        f["occurred_date"] = {"$lt": before[:10]}
     if group:
         f["group"] = group
-    return await query(member, f, limit=200)
+    return await query(member, f, limit=200, sort=[("occurred_date", -1), ("updated_at", -1)] if horse_id else None)
 
 
 @router.get("/operations/{op_id}")

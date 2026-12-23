@@ -36,11 +36,11 @@ INDEXES = {
     "service_requests": [I("horse_id", "status")], "audit": [I("at"), I("entity", "entity_id")],
     "mailbox_ingestions": [U("message_id")], "staff_assignments": [I("barn_id", "shift")],
     "import_batches": [U("committed_checksum", partialFilterExpression={"committed_checksum": {"$type": "string"}})],
-    "operations": [U("id"), I("horse_ids", "occurred_date"), I("group", "occurred_date"), I("needs_review")],
+    "operations": [U("id"), I("horse_ids", "occurred_date"), I("group", "occurred_date"), I("needs_review"), I("occurred_date"), I("day_keys"), I("history.at")],
     "processing_jobs": [U("key"), I("status", "run_at"), I("message_id"), I("status", "msg_at"), I("channel_id", "msg_at")], "message_identity": [U("message_id")],
     "replay_items": [U("key"), I("status", "occurred_at"), I("local_date", "group"), I("run_id", "status")], "replay_files": [U("hash")],
     "replay_runs": [I("status")], "processing_recovery_runs": [I("started_at")], "write_journal": [I("status", "at"), I("collection", "record_id")],
-    "plans": [U("id")], "observations": [U("id")], "ai_cache": [U("key")],
+    "plans": [U("id"), I("horse_id", "status", "planned_date"), I("horse_ids")], "observations": [U("id")], "ai_cache": [U("key")],
     "structured_entries": [U("id"), I("message_id")], "system_events": [I("at"), I("type", "at")], "reliability_alerts": [U("key")],
     "client_reports": [U("device_id")],
 }
@@ -81,6 +81,45 @@ async def ensure_indexes():
 
 app = FastAPI(title="YardApp API")
 _hits: dict = defaultdict(list)
+# Per person, not per internet address: a whole yard shares one Wi-Fi address. Sends have their own allowance so background
+# refreshes never use up the room for a message. The per-address ceiling only stops floods (and anyone not signed in).
+LIMITS = {"user": 600, "user_write": 240, "ip_signed_in": 20000, "ip_anon": 600}
+
+
+def _who(request: Request) -> str | None:
+    auth = request.headers.get("authorization") or ""
+    if not auth.lower().startswith("bearer "):
+        return None
+    try:  # the token's subject only picks the counter; the token itself is verified by the route as always
+        import base64
+        import json as _j
+        p = auth.split(" ", 1)[1].split(".")[1]
+        return "u:" + str(_j.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))).get("sub"))[:80]
+    except Exception:
+        return "t:" + str(hash(auth))
+
+
+def _over(key: str, cap: int, now: float) -> bool:
+    _hits[key] = [t for t in _hits[key] if t > now - 60][-cap:]
+    if len(_hits[key]) >= cap:
+        return True
+    _hits[key].append(now)
+    return False
+
+
+def _limit(request: Request, ip: str) -> bool:
+    now = time.time()
+    if len(_hits) > 20000:  # forget idle counters
+        for k in [k for k, v in _hits.items() if not v or v[-1] < now - 60]:
+            _hits.pop(k, None)
+    who = _who(request)
+    if not who:
+        return _over(f"ip:{ip}", LIMITS["ip_anon"], now)
+    if _over(f"ipa:{ip}", LIMITS["ip_signed_in"], now):
+        return True
+    if request.method in ("POST", "PUT", "PATCH", "DELETE"):
+        return _over(f"w:{who}", LIMITS["user_write"], now)
+    return _over(f"r:{who}", LIMITS["user"], now)
 
 
 @app.middleware("http")
@@ -88,11 +127,9 @@ async def request_context(request: Request, call_next):
     rid = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]
     ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "")).split(",")[0]
     if request.url.path.startswith("/api/") and request.method != "OPTIONS":
-        now = time.time()
-        _hits[ip] = [t for t in _hits[ip] if t > now - 60][-600:]
-        if len(_hits[ip]) >= 600:
-            return JSONResponse({"detail": "Rate limit exceeded"}, status_code=429)
-        _hits[ip].append(now)
+        hit = _limit(request, ip)
+        if hit:
+            return JSONResponse({"detail": "Rate limit exceeded", "retry_after": 10}, status_code=429, headers={"Retry-After": "10"})
     t = time.time()
     env = request.headers.get("x-yard-env")
     if env:
