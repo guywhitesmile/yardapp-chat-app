@@ -4,17 +4,20 @@ import asyncio
 import hmac
 import os
 import re
+from datetime import date, timedelta
+from email.utils import parsedate_to_datetime
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from core import db, now_iso, find_all, require_perm, get_config, set_config, log, CURRENT_ENV
+from core import db, now_iso, find_all, require_perm, get_config, set_config, log, CURRENT_ENV, today_local, TZ
 
 router = APIRouter(prefix="/api")
 LOGIN = "https://api.login.wheniwork.com/login"
 API = "https://api.wheniwork.com/2"
 STATUS = "wheniwork_status"
 _tasks: set = set()
+_SHIFTS = None
 
 
 class WIWError(Exception):
@@ -52,6 +55,16 @@ async def fetch_staff() -> list[dict]:
         if ru.status_code != 200:
             raise WIWError(f"When I Work staff list failed (HTTP {ru.status_code})")
         pos = {p["id"]: p.get("name") for p in (rp.json().get("positions") or [])} if rp.status_code == 200 else {}
+        global _SHIFTS
+        _SHIFTS = None
+        try:  # today's and tomorrow's shifts, when the workplace publishes them (read-only)
+            d0 = today_local()
+            d1 = (date.fromisoformat(d0) + timedelta(days=2)).isoformat()
+            rs = await c.get(f"{API}/shifts", headers=H, params={"start": d0, "end": d1})
+            if rs.status_code == 200 and isinstance(rs.json().get("shifts"), list):
+                _SHIFTS = rs.json()["shifts"]
+        except (httpx.HTTPError, ValueError):
+            _SHIFTS = None
         out = []
         for u in ru.json().get("users") or []:
             name = " ".join(x for x in [u.get("first_name"), u.get("last_name")] if x).strip()
@@ -86,6 +99,20 @@ async def sync(trigger: str) -> dict:
         await db.staff_directory.update_many({"source": "wheniwork", "id": {"$nin": seen}, "active": True}, {"$set": {"active": False, "removed_seen_at": started}})
     st = {"last_run_at": started, "last_success_at": started, "trigger": trigger, "error": None,
           "count": sum(1 for s in staff if s["active"]), "linked": await db.staff_directory.count_documents({"source": "wheniwork", "active": True, "user_id": {"$ne": None}})}
+    if _SHIFTS is not None:
+        link = {s["wiw_id"]: (by_email.get(s["email"] or "") or by_phone.get(_digits(s["phone"]))) for s in staff}
+        days = {}
+        for sh in _SHIFTS:
+            d = str(sh.get("start_time") or "")
+            try:
+                d = parsedate_to_datetime(d).astimezone(TZ).date().isoformat() if not d[:4].isdigit() else d[:10]
+            except (TypeError, ValueError):
+                continue
+            days.setdefault(d, set()).add(link.get(sh.get("user_id")))
+        for d, us in days.items():  # each sync's reading is kept; the latest one for a day is the one used
+            await db.wiw_shifts.insert_many([{"date": d, "user_id": u, "synced_at": started} for u in us if u] or [{"date": d, "user_id": None, "synced_at": started}])
+        st["shift_days"] = sorted(days)
+        st["shifts"] = len(_SHIFTS)
     await set_config(STATUS, st, "wheniwork")
     return st
 

@@ -462,17 +462,25 @@ class MergeIn(BaseModel):
 
 
 @router.get("/operations")
-async def list_ops(horse_id: str = "", date: str = "", group: str = "", before: str = "", inclusive: int = 0, member: dict = Depends(active_member)):
+async def list_ops(horse_id: str = "", date: str = "", group: str = "", before: str = "", inclusive: int = 0, cursor: str = "", member: dict = Depends(active_member)):
     f = {}
     if horse_id:
         f["horse_ids"] = horse_id
     if date:
         f["occurred_date"] = date
-    if before:  # a long horse history is read a page at a time, newest first
-        f["occurred_date"] = {"$lte" if inclusive else "$lt": before[:10]}
     if group:
         f["group"] = group
-    return await query(member, f, limit=200, sort=[("occurred_date", -1), ("updated_at", -1)] if horse_id else None)
+    if cursor:  # stable compound cursor "date|id": every record reached exactly once, however many share a date
+        d, _, i = cursor.partition("|")
+        f["$or"] = [{"occurred_date": {"$lt": d[:10]}}, {"occurred_date": d[:10], "id": {"$lt": i}}]
+        return await query(member, f, limit=200, sort=[("occurred_date", -1), ("id", -1)])
+    if before and inclusive:  # older clients: the whole boundary day, then older days, so a busy day is never cut in half
+        day = await query(member, {**f, "occurred_date": before[:10]}, limit=5000, sort=[("updated_at", -1), ("id", -1)])
+        older = await query(member, {**f, "occurred_date": {"$lt": before[:10]}}, limit=200, sort=[("occurred_date", -1), ("updated_at", -1)])
+        return day + older
+    if before:  # a long horse history is read a page at a time, newest first
+        f["occurred_date"] = {"$lt": before[:10]}
+    return await query(member, f, limit=200, sort=[("occurred_date", -1), ("id", -1)] if horse_id else None)
 
 
 @router.get("/operations/{op_id}")
@@ -561,7 +569,7 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     from core import horses_by_id, today_local
     from portals import _day
     date = _day(date)
-    ops = await query(member, {"$or": [{"occurred_date": date}, {"day_keys": date}, {"history.at": {"$regex": f"^{date}"}}]}, limit=1000, sort=[("occurred_date", 1)])
+    ops = await query(member, {"$or": [{"occurred_date": date}, {"day_keys": date}, {"history.at": {"$regex": f"^{date}"}}]}, limit=10000, sort=[("occurred_date", 1)])  # a busy day is never cut short
     # medication courses are shown as the Treatments & Medication checklist (meds.py), not again as rows here
     ins_ids = {l["id"] for o in ops for l in o.get("links") or [] if l.get("collection") == "treatment_instructions"}
     in_checklist, course_note = set(), {}

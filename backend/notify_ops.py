@@ -51,16 +51,38 @@ async def work_requested(message_id: str, member: dict):
         from core import horses_by_id
         new = await find_all("plans", {"source.message_id": message_id, "withdrawn": {"$ne": True}}, limit=200)
         stopped = await find_all("plans", {"history.source.message_id": message_id, "status": "cancelled", "source.message_id": {"$ne": message_id}}, limit=200)
-        hs = await horses_by_id({h for p in new + stopped for h in p.get("horse_ids") or []})
+        changed = [p for p in await find_all("plans", {"history.source.message_id": message_id, "status": "planned", "source.message_id": {"$ne": message_id}, "withdrawn": {"$ne": True}}, limit=200)
+                   if not any((h.get("source") or {}).get("message_id") == message_id and h.get("status_text") == "Result pending" for h in p.get("history") or [])]
+        hs = await horses_by_id({h for p in new + stopped + changed for h in p.get("horse_ids") or []})
         groups = {}
-        for p, verb in [(p, "cancelled" if p.get("status") == "cancelled" else "requested") for p in new if p.get("status") in ("planned", "cancelled")] + [(p, "cancelled") for p in stopped]:
+        for p, verb in [(p, "cancelled" if p.get("status") == "cancelled" else "requested") for p in new if p.get("status") in ("planned", "cancelled")] \
+                + [(p, "cancelled") for p in stopped] + [(p, "changed") for p in changed]:
             if p.get("category") in TEAM:
                 groups.setdefault((p["category"], verb, p.get("planned_date") or today_local()), []).append(
                     f"{', '.join(hs.get(h, {}).get('name', '?') for h in p.get('horse_ids') or [])}: {(p.get('text') or '').split(' · ')[0]}")
         for (cat, verb, day), lines in groups.items():
-            await _send_group(cat, day, f"{WORD[cat].capitalize()} work {verb} for {day}", lines, f"req:{message_id}:{cat}:{verb}", member["user_id"])
+            await _send_group(cat, day, f"{WORD[cat].capitalize()} work {verb} for {day}", lines, f"req:{message_id}:{cat}:{verb}:{day}", member["user_id"])
+        # racing travel asked for in the chat: the drivers hear once per course and day
+        trips = {}
+        for e in await find_all("structured_entries", {"message_id": message_id, "type": "racing", "withdrawn": {"$ne": True}}, limit=100):
+            v = e.get("values") or {}
+            trips.setdefault((v.get("race_date"), v.get("racecourse")), []).append((await horses_by_id([e.get("horse_id")])).get(e.get("horse_id"), {}).get("name", "?"))
+        for (day, course), names in trips.items():
+            if day and course:
+                await _send_group("transport", day, f"Racing travel to {course} on {day}", [", ".join(names)], f"req:{message_id}:transport:{day}:{course}", member["user_id"])
     except Exception as e:
         log.error("work_requested %s: %s", message_id, e)
+
+
+async def trip_requested(trip: dict, member: dict):
+    """A new custom journey: the other drivers are told once (a resend of the same trip is not a new alert)."""
+    try:
+        from core import horses_by_id
+        hs = await horses_by_id(trip.get("horse_ids") or [])
+        await _send_group("transport", trip["date"], f"New trip to {trip.get('destination')} on {trip['date']}",
+                          [", ".join(hs.get(h, {}).get("name", "?") for h in trip.get("horse_ids") or [])], f"trip:{trip['id']}", member["user_id"])
+    except Exception as e:
+        log.error("trip_requested %s: %s", trip.get("id"), e)
 
 
 async def work_changed(op_id: str, action: str, horse_ids: list, member: dict, new_date: str | None):
@@ -109,39 +131,67 @@ def _names(rows: list) -> str:
     return ", ".join(sorted({n for r in rows for n in (r.get("horses") or ([r["horse"]["name"]] if isinstance(r.get("horse"), dict) else [])) if n}))[:160]
 
 
-async def send_reminders(day: str | None = None) -> dict:
-    """16:00: each person gets ONE reminder covering only the work their roles are responsible for; nothing if nothing is open."""
-    day = day or today_local()
-    o = await outstanding(day)
+async def reminder_lines(day: str, o: dict) -> dict:
+    """Who should hear what: each person only about the work their own roles are responsible for (user_id -> (lines, link))."""
     per_user = {}
+
+    def add(u, line, link):
+        lines, links = per_user.setdefault(u, ([], set()))
+        lines.append(line)
+        links.add(link)
     for cat, rows in o["work"].items():
         for u in await team(cat):
-            per_user.setdefault(u, []).append(f"{len(rows)} {WORD[cat]} job{'s' if len(rows) != 1 else ''} open ({_names(rows)})")
+            add(u, f"{len(rows)} {WORD[cat]} job{'s' if len(rows) != 1 else ''} open ({_names(rows)})", _link(cat, day))
     for cat, rows in o["pending"].items():
-        for u in await team(cat):
-            per_user.setdefault(u, []).append(f"results still to add for {_names(rows)}")
+        for u in await team(cat):  # performed, waiting for results: ask for the results, never to repeat the work
+            add(u, f"results to enter for {_names(rows)}", _link(cat, day))
     if o["transport"]:
         for u in await team("transport"):
-            per_user.setdefault(u, []).append(f"{len(o['transport'])} trip{'s' if len(o['transport']) != 1 else ''} not confirmed")
+            add(u, f"{len(o['transport'])} trip{'s' if len(o['transport']) != 1 else ''} not confirmed", _link("transport", day))
     if o["meds"]:
         from core import PERMS
         roles = sorted(PERMS["meds.confirm"])
+        on = await on_shift(day)
         for u in await find_all("users", {"$or": [{"role": {"$in": roles}}, {"extra_roles": {"$in": roles}}], "active": {"$ne": False}}, proj={"_id": 0, "user_id": 1}, limit=500):
-            per_user.setdefault(u["user_id"], []).append(f"{len(o['meds'])} medication dose{'s' if len(o['meds']) != 1 else ''} not confirmed ({_names(o['meds'])})")
+            if on is None or u["user_id"] not in on[1] or u["user_id"] in on[0]:  # with no reliable roster, nobody is assumed off duty
+                add(u["user_id"], f"{len(o['meds'])} medication dose{'s' if len(o['meds']) != 1 else ''} not confirmed ({_names(o['meds'])})", f"/dailies/c/treatments?date={day}")
+    return {u: (lines, next(iter(links)) if len(links) == 1 else f"/dailies?date={day}") for u, (lines, links) in per_user.items()}
+
+
+async def on_shift(day: str):
+    """When I Work shifts for that day: (rostered YardApp users, users linked to When I Work), or None when no shift data was read.
+    Only linked people can be judged off duty; anyone not linked is never assumed absent."""
+    latest = await db.wiw_shifts.find_one({"date": day}, {"_id": 0, "synced_at": 1}, sort=[("synced_at", -1)])
+    if not latest:
+        return None
+    rows = await find_all("wiw_shifts", {"date": day, "synced_at": latest.get("synced_at")}, proj={"_id": 0, "user_id": 1}, limit=2000)
+    linked = {s["user_id"] for s in await find_all("staff_directory", {"source": "wheniwork", "user_id": {"$ne": None}}, proj={"_id": 0, "user_id": 1}, limit=5000)}
+    return {r["user_id"] for r in rows if r.get("user_id")}, linked
+
+
+async def send_reminders(day: str | None = None) -> dict:
+    """16:00: each person gets ONE reminder covering only the work their roles are responsible for; nothing if nothing is open."""
+    day = day or today_local()
+    per_user = await reminder_lines(day, await outstanding(day))
     sent = 0
-    for u, lines in per_user.items():
-        if await notify.notify(u, "Still open today", "; ".join(lines), f"/dailies?date={day}", dedupe_key=f"remind:{day}:{u}", kind="reminder"):
+    for u, (lines, link) in per_user.items():
+        if await notify.notify(u, "Still open today", "; ".join(lines), link, dedupe_key=f"remind:{day}:{u}", kind="reminder"):
             sent += 1
     return {"day": day, "recipients": sent, "people": len(per_user)}
 
 
+def summary_parts(o: dict, ai: int) -> list:
+    return [f"{len(rows)} {WORD[c]} open" for c, rows in o["work"].items()] \
+        + [f"{len(rows)} {WORD[c]} result{'s' if len(rows) != 1 else ''} awaited (work done)" for c, rows in o["pending"].items()] \
+        + ([f"{len(o['meds'])} medication not confirmed"] if o["meds"] else []) \
+        + ([f"{len(o['transport'])} trips not confirmed"] if o["transport"] else []) + ([f"{ai} AI finding{'s' if ai != 1 else ''} to check"] if ai else [])
+
+
 async def send_summary(day: str | None = None) -> dict:
-    """17:30: Henry gets one short summary of today's unresolved exceptions, only if there are any."""
+    """17:30: Henry gets one short summary of today's unresolved exceptions (results awaited listed separately), only if there are any."""
     day = day or today_local()
     o = await outstanding(day)
-    ai = await db.intelligence_suggestions.count_documents({"status": "open", "day": day})
-    parts = [f"{len(rows)} {WORD[c]} open" for c, rows in o["work"].items()] + ([f"{len(o['meds'])} medication not confirmed"] if o["meds"] else []) \
-        + ([f"{len(o['transport'])} trips not confirmed"] if o["transport"] else []) + ([f"{ai} AI finding{'s' if ai != 1 else ''} to check"] if ai else [])
+    parts = summary_parts(o, await db.intelligence_suggestions.count_documents({"status": "open", "day": day}))
     if not parts:
         return {"day": day, "sent": 0, "reason": "nothing outstanding"}
     sent = 0
@@ -152,12 +202,19 @@ async def send_summary(day: str | None = None) -> dict:
 
 
 async def still_relevant(n: dict) -> bool:
-    """Checked again just before a held reminder is pushed: once everything is resolved, it is not sent."""
+    """Checked again just before a held reminder or work alert is pushed: the person must still be active and allowed, and for a
+    reminder THEIR OWN work must still be open that day (another team's open work doesn't count)."""
+    u = await db.users.find_one({"user_id": n.get("user_id")}, {"_id": 0, "active": 1, "role": 1})
+    if not u or u.get("active") is False or u.get("role") in ("pending", None):
+        return False
     if n.get("kind") not in ("reminder", "summary"):
         return True
-    day = (n.get("dedupe_key") or "").split(":")[1] if ":" in (n.get("dedupe_key") or "") else today_local()
+    key = n.get("dedupe_key") or ""
+    day = key.split(":")[1] if key.count(":") >= 1 else today_local()
     o = await outstanding(day)
-    return bool(o["work"] or o["pending"] or o["meds"] or o["transport"])
+    if n["kind"] == "summary":
+        return bool(summary_parts(o, await db.intelligence_suggestions.count_documents({"status": "open", "day": day})))
+    return n.get("user_id") in await reminder_lines(day, o)
 
 
 async def _cron(request: Request, kind: str, fn):
@@ -230,9 +287,14 @@ async def day_attention(date: str = "", member: dict = Depends(active_member)):
                                     "line": (q.get("plain") or {}).get("understood") or q.get("reason") or (q.get("activity") or {}).get("title") or "", "id": str(i)} for i, q in enumerate(qs)]})
     if has_perm(member, "meds.manage"):
         import intelligence
-        covered = {(h, c) for c, rows in o["work"].items() for r in rows for h in r.get("horse_ids") or []} | \
-                  {(h, c) for c, rows in o["pending"].items() for r in rows for h in r.get("horse_ids") or []}
-        ai = [s for s in await intelligence.suggestions("open", day, member) if (s.get("horse_id"), {"veterinary": "vet", "farrier": "farriery"}.get(s["category"], s["category"])) not in covered]
+        listed = [(h, c, r["title"]) for c, rows in list(o["work"].items()) + list(o["pending"].items()) for r in rows for h in r.get("horse_ids") or []]
+        cat = {"veterinary": "vet", "farrier": "farriery"}
+
+        def already_listed(s):  # only the SAME procedure for the same horse counts as already listed (Bloods never hides an X-ray)
+            return any(h == s.get("horse_id") and c == cat.get(s["category"], s["category"])
+                       and intelligence.same_subject({"category": s["category"], "subject": s.get("subject") or s.get("summary") or ""}, {"category": c, "subject": t})
+                       for h, c, t in listed)
+        ai = [s for s in await intelligence.suggestions("open", day, member) if not already_listed(s)]
         if ai:
             cats.append({"key": "ai", "label": "Possible gaps found in the chats (AI)", "tone": "ai", "link": f"/dailies/attention?date={day}",
                          "items": [{"title": s.get("horse_name") or s.get("horse_mention") or "Unknown horse", "line": s["summary"], "id": s["fp"]} for s in ai]})
@@ -243,6 +305,65 @@ async def day_attention(date: str = "", member: dict = Depends(active_member)):
 @router.post("/cron/reminders")
 async def cron_reminders(request: Request):
     return await _cron(request, "reminders", send_reminders)
+
+
+# the platform runs at most five schedules per app, so one 15-minute "yard clock" runs every Dublin-time job that is due, once per day
+CLOCK = [("backup", "03:15"), ("reminders", "16:00"), ("ai_review", "16:30"), ("henry_summary", "17:30"), ("ai_review_final", "21:30")]
+CATCH_UP_MINUTES = 120  # a missed tick still runs the job, but never hours late (an old reminder would only confuse)
+
+
+def due_jobs(now_local) -> list:
+    hm = now_local.strftime("%H:%M")
+    mins = now_local.hour * 60 + now_local.minute
+    return [(k, t) for k, t in CLOCK if t <= hm and mins - (int(t[:2]) * 60 + int(t[3:])) < CATCH_UP_MINUTES]
+
+
+async def run_job(kind: str, day: str):
+    import intelligence
+    import security
+    if kind == "backup":
+        await db.cron_runs.update_one({"run_id": f"clock:{kind}:{day}"}, {"$set": {"kind": "backup", "trigger": "scheduled"}})
+        return await security._scheduled(f"clock:{kind}:{day}", "schedule")
+    if kind == "reminders":
+        return await send_reminders(day)
+    if kind == "henry_summary":
+        return await send_summary(day)
+    s = await intelligence.settings()
+    if s["enabled"]:
+        return await intelligence.run_once("schedule", intelligence.current_slot(s))
+    return {"status": "disabled"}
+
+
+@router.post("/cron/yard-clock")
+async def yard_clock(request: Request):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    expected = os.environ.get("WEBHOOK_CRON_SECRET", "")
+    auth = request.headers.get("authorization", "")
+    if not expected or not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:].encode(), expected.encode()):
+        raise HTTPException(401, "Unauthorised")
+    CURRENT_ENV.set("main")
+    from core import TZ, now_dt
+    now = now_dt().astimezone(TZ)
+    day = now.date().isoformat()
+    await db.clock_state.update_one({"_id": "tick"}, {"$set": {"at": now_iso()}}, upsert=True)  # the health monitor alerts if this stops moving
+    started = []
+    for kind, _t in due_jobs(now):
+        rid = f"clock:{kind}:{day}"
+        r0 = await db.cron_runs.update_one({"run_id": rid}, {"$setOnInsert": {"run_id": rid, "kind": kind, "at": now_iso(), "status": "queued", "trigger": "scheduled"}}, upsert=True)
+        if r0.upserted_id is None:  # already run (or running) today
+            continue
+        started.append(kind)
+
+        async def work(kind=kind, rid=rid):
+            try:
+                r = await run_job(kind, day)
+                if kind != "backup":  # the backup records its own outcome on the same run
+                    await db.cron_runs.update_one({"run_id": rid}, {"$set": {"status": "done", "result": r if isinstance(r, dict) else None, "done_at": now_iso()}})
+            except Exception as e:
+                log.error("yard clock %s: %s", kind, e)
+                await db.cron_runs.update_one({"run_id": rid}, {"$set": {"status": "failed", "error": str(e)[:200]}})
+        asyncio.create_task(work())
+    return {"accepted": True, "started": started}
 
 
 @router.post("/cron/henry-summary")

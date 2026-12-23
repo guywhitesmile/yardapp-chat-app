@@ -24,7 +24,7 @@ INDEXES = {
     "users": [U("user_id")], "horses": [U("id"), I("name"), I("barn_id", "status"), U("external_yardman_id", partialFilterExpression={"external_yardman_id": {"$gt": ""}})],
     "channels": [U("id"), U("dm_key", partialFilterExpression={"dm_key": {"$type": "string"}})], "memberships": [U("channel_id", "user_id"), I("user_id")],
     "messages": [U("id"), I("channel_id", "created_at"), U("author_id", "client_id"), I("job_id")], "attachments": [U("id"), I("hash")],
-    "proposals": [U("message_id"), I("status")], "events": [U("id"), I("horse_ids", "occurred_at"), I("local_date"), I("recorded_at"), U("idem_key", partialFilterExpression={"idem_key": {"$type": "string"}})],
+    "proposals": [U("message_id"), I("status")], "wiw_shifts": [I("date", "synced_at")], "events": [U("id"), I("horse_ids", "occurred_at"), I("local_date"), I("recorded_at"), U("idem_key", partialFilterExpression={"idem_key": {"$type": "string"}})],
     "tasks": [U("id"), I("assignee_id", "status"), I("due_at"), U("occurrence_key", partialFilterExpression={"occurrence_key": {"$type": "string"}})],
     "task_transitions": [I("task_id")], "jobs": [U("dedupe_key"), I("status", "run_at"), I("payload.task_id")],
     "outbox": [I("status", "created_at")], "notifications": [U("dedupe_key"), I("user_id", "created_at")],

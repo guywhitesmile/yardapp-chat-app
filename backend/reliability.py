@@ -18,7 +18,7 @@ REALERT_S = 6 * 3600
 HOST = socket.gethostname()
 LABELS = {"database": "Database", "restarts": "Server restarts", "structured_records": "Horse records from structured messages",
           "notifications": "Message notifications", "message_processing": "Message processing", "phones": "Unsent items on phones",
-          "monitor": "Monitoring itself", "ai_review": "AI review of the chats"}
+          "monitor": "Monitoring itself", "ai_review": "AI review of the chats", "yard_clock": "Scheduled jobs (backup, reminders, AI, summary)"}
 
 
 def ago(seconds: int) -> str:
@@ -127,6 +127,11 @@ async def scheduled_checks() -> dict:
         ok = not missed
         out["ai_review"] = (ok, ("Every review slot in the last 24 h completed" if ok else f"Review not completed for {', '.join(missed)} (Dublin)")
                             + ("" if ok or not lr else f"; last run {lr.get('status')}: {str(lr.get('detail') or '')[:160]}"))
+    tick = await db.clock_state.find_one({"_id": "tick"})
+    if tick:  # once the yard clock has started, a silent clock or a failed job is an alert
+        bad = [r["run_id"] for r in await db.cron_runs.find({"run_id": {"$regex": "^clock:"}, "status": "failed", "at": {"$gte": ago(86400)}}, {"_id": 0, "run_id": 1}).to_list(20)]
+        ok = not _stale(tick["at"], 0.75) and not bad
+        out["yard_clock"] = (ok, "Scheduled jobs running" if ok else ("Scheduler has not ticked for over 45 minutes" if _stale(tick["at"], 0.75) else f"Failed: {', '.join(bad)}"))
     last = await db.cron_runs.find_one({"kind": "backup", "status": {"$in": ["done", "failed"]}}, {"_id": 0}, sort=[("at", -1)])
     good = await db.cron_runs.find_one({"kind": "backup", "status": "done"}, {"_id": 0, "at": 1}, sort=[("at", -1)])
     ok = bool(good) and not _stale(good["at"], 30) and (last or {}).get("status") != "failed"

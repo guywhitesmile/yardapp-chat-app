@@ -1,9 +1,8 @@
 crons:
-  - name: nightly-backup
-    description: "Backs up the replay and main databases at 03:15 Dublin time and verifies the replay backup restores"
-    cron: "15 3 * * *"
-    timezone: "Europe/Dublin"
-    endpoint: "{{BASE_URL}}/api/cron/backup"
+  - name: yard-clock
+    description: "Every 15 min: runs due Dublin jobs once a day - backup 03:15, reminders 16:00, AI 16:30/21:30, summary 17:30"
+    cron: "*/15 * * * *"
+    endpoint: "{{BASE_URL}}/api/cron/yard-clock"
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
@@ -36,38 +35,6 @@ crons:
     cron: "15 5 * * *"
     timezone: "Europe/Dublin"
     endpoint: "{{BASE_URL}}/api/cron/hri-sync"
-    method: POST
-    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
-    enabled: true
-  - name: staff-reminders
-    description: "16:00 Dublin: one reminder per person for the work their roles still have open today"
-    cron: "0 16 * * *"
-    timezone: "Europe/Dublin"
-    endpoint: "{{BASE_URL}}/api/cron/reminders"
-    method: POST
-    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
-    enabled: true
-  - name: henry-summary
-    description: "17:30 Dublin: Henry's summary of today's unresolved exceptions, only when there are any"
-    cron: "30 17 * * *"
-    timezone: "Europe/Dublin"
-    endpoint: "{{BASE_URL}}/api/cron/henry-summary"
-    method: POST
-    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
-    enabled: true
-  - name: ai-review-afternoon
-    description: "Supervised AI review of ordinary chats against the yard records at 16:30 Dublin time, before the evening reminders"
-    cron: "30 16 * * *"
-    timezone: "Europe/Dublin"
-    endpoint: "{{BASE_URL}}/api/cron/intelligence-review"
-    method: POST
-    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
-    enabled: true
-  - name: ai-review-final
-    description: "Final supervised AI review of the day's chats at 21:30 Dublin time"
-    cron: "30 21 * * *"
-    timezone: "Europe/Dublin"
-    endpoint: "{{BASE_URL}}/api/cron/intelligence-review"
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true

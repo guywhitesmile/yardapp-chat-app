@@ -665,7 +665,10 @@ async def custom_trip(body: CustomTripIn, member: dict = Depends(require_perm("p
            "created_by_name": member.get("name"), "driver_name": member.get("name"), "created_at": now_iso(), "updated_at": now_iso(), "miles_one_way": None}
     if body.total_miles is not None:
         doc["driver_miles"] = {"value": round(body.total_miles, 1), "by": member.get("name"), "at": now_iso(), "kind": "total_trip"}
-    await db.transport_trips.update_one({"id": tid}, {"$setOnInsert": doc}, upsert=True)  # a resend (no signal) is the same trip
+    r = await db.transport_trips.update_one({"id": tid}, {"$setOnInsert": doc}, upsert=True)  # a resend (no signal) is the same trip
+    if r.upserted_id is not None:
+        import notify_ops
+        await notify_ops.trip_requested(doc, member)
     return {"date": day, "today": today_local(), "trips": await trips(day)}
 
 

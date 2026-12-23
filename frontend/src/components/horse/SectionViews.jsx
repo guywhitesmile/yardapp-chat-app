@@ -1,6 +1,6 @@
 import { createContext, useContext, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronRight, MessageCircle, FileText } from "lucide-react";
+import { ChevronRight, ChevronDown, MessageCircle, FileText } from "lucide-react";
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import { fmtDT } from "@/lib/api";
 import { shortDate } from "@/components/v3";
@@ -164,11 +164,40 @@ export function Veterinary({ h, ops, hid, onOpen }) {
         {[v.findings, v.results, v.diagnosis].filter(Boolean).map((x, i) => <p key={i} className="text-[14px] text-[#374151]">{x}</p>)}
         <span className="flex items-center gap-3 mt-0.5"><small className="text-[12.5px] text-[#6B7280]">{fmtDT(v.occurred_at)}{v.vet_name ? ` · ${v.vet_name}` : ""}</small><ChatLink to={chatLink(v.source)} /></span>
       </div>))}</>}
-    {ops.length > 0 && <><Sub>From the chats</Sub>{ops.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
+    {ops.length > 0 && <><Sub>From the chats</Sub><OpList ops={ops} hid={hid} onOpen={onOpen} /></>}
     {vac.length > 0 && <><Sub>Vaccinations</Sub>{vac.map((v) => <p key={v.id} className="py-2 border-b border-[#F0F1F3] text-[14.5px]">{v.vaccine || v.product} <small className="text-[#6B7280]">· {shortDate(v.occurred_at)}</small></p>)}</>}
     {docs.length > 0 && <><Sub>Attachments</Sub>{docs.map((d) => <p key={d.id} className="py-2 border-b border-[#F0F1F3] text-[14.5px] flex items-center gap-2"><FileText className="h-4 w-4 text-[#6B7280]" />{d.filename}</p>)}</>}
     {!vet.length && !ops.length && !vac.length && !docs.length && !workFor(h, "veterinary").length && <Empty>Nothing recorded from the chats yet.</Empty>}
   </>);
+}
+
+function YearGroup({ year, list, open: initial, hid, onOpen }) {
+  const [open, setOpen] = useState(initial);
+  const months = list.length > 30;
+  let last = null;
+  return (
+    <div data-testid={`history-year-${year}`}>
+      <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center gap-2 pt-4 pb-1.5 text-left" data-testid={`history-year-${year}-toggle`}>
+        <b className="text-[17px] font-bold text-[#1f3a2e] tnum">{year}</b>
+        <span className="text-[13px] text-[#8a948c]">{list.length} record{list.length === 1 ? "" : "s"}</span>
+        <ChevronDown className={`ml-auto h-4 w-4 text-[#8a948c] transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && list.map((o) => {
+        const m = (o.occurred_date || "").slice(0, 7);
+        const head = months && m !== last ? (last = m) : null;
+        return <div key={o.id}>{head && <p className="pt-2 pb-0.5 text-[12px] font-bold uppercase tracking-[0.05em] text-[#8a948c]">{new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-IE", { month: "long" })}</p>}<OpRow op={o} hid={hid} onOpen={onOpen} /></div>;
+      })}
+    </div>
+  );
+}
+
+// a long history reads by year (with month labels in a busy year), each year foldable, instead of one endless list
+export function OpList({ ops, hid, onOpen }) {
+  const years = {};
+  ops.forEach((o) => { (years[(o.occurred_date || "").slice(0, 4) || "Undated"] ||= []).push(o); });
+  const keys = Object.keys(years).sort().reverse();
+  if (keys.length === 1 && ops.length <= 30) return ops.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />);
+  return keys.map((y) => <YearGroup key={y} year={y} list={years[y]} open hid={hid} onOpen={onOpen} />);
 }
 
 export function Care({ h, ops, hid, onOpen }) {
@@ -186,7 +215,7 @@ export function Care({ h, ops, hid, onOpen }) {
           <Pill k={kindOf(done ? "reported_completed" : "instructed")} />
         </button>);
     })}</>}
-    {rest.length > 0 && <><Sub>From the chats</Sub>{rest.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
+    {rest.length > 0 && <><Sub>From the chats</Sub><OpList ops={rest} hid={hid} onOpen={onOpen} /></>}
     {!svc.length && !rest.length && !workFor(h, "care").length && <Empty>Nothing recorded from the chats yet.</Empty>}
   </>);
 }
@@ -195,7 +224,7 @@ export function Training({ h, ops, hid, onOpen }) {
   const feed = live(h.observations).filter(isFeed);
   return (<>
     {feed.length > 0 && <><Sub>Feeding</Sub>{feed.map((o) => <ObsRow key={o.id} o={o} onOpen={onOpen} />)}</>}
-    {ops.length > 0 && <><Sub>Exercise & trot-ups</Sub>{ops.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
+    {ops.length > 0 && <><Sub>Exercise & trot-ups</Sub><OpList ops={ops} hid={hid} onOpen={onOpen} /></>}
     {!feed.length && !ops.length && <Empty>No feeding, trot-ups, gallops or exercise recorded from the chats yet.</Empty>}
   </>);
 }
@@ -206,7 +235,7 @@ export function Racing({ h, ops, hid, onOpen }) {
     {h.next_race && <div className="rounded-2xl bg-[#F5F3FF] p-3.5 mt-3" data-testid="rec-next-race"><small className="text-[12px] font-semibold text-[#6D28D9]">Next run</small><b className="block text-[16px]">{h.next_race.course || "Race"}</b><small className="text-[13px] text-[#4B5563]">{shortDate(h.next_race.date)} · {h.next_race.status}</small></div>}
     <WorkCards h={h} section="racing" />
     {mv.length > 0 && <><Sub>Travel</Sub>{mv.map((m) => <p key={m.id} className="py-2.5 border-b border-[#F0F1F3] text-[14.5px]">{m.to_label || m.destination || "Movement"} <small className="text-[#6B7280]">· {fmtDT(m.actual_at || m.planned_at)}</small></p>)}</>}
-    {ops.length > 0 && <><Sub>From the chats</Sub>{ops.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
+    {ops.length > 0 && <><Sub>From the chats</Sub><OpList ops={ops} hid={hid} onOpen={onOpen} /></>}
     {!h.next_race && !mv.length && !ops.length && !workFor(h, "racing").length && <Empty>Nothing recorded from the chats yet.</Empty>}
   </>);
 }

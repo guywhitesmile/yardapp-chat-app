@@ -116,17 +116,18 @@ export default function HorseDetail() {
   const [open, setOpen] = useState(null);
   const { data: h, error, loading, reload } = useFetch(`/horses/${id}`, [id], { every: 15000 });
   const { data: rawOps } = useFetch(`/operations?horse_id=${id}`, [id], { every: 15000 });
-  const [older, setOlder] = useState({ id: null, rows: [], more: true, busy: false });  // earlier pages of a long history, loaded on request
+  const [older, setOlder] = useState({ id: null, rows: [], more: true, busy: false, cursor: null });  // earlier pages of a long history, loaded on request
   const all = [...(rawOps || []), ...(older.id === id ? older.rows : [])];
   const canMore = (rawOps || []).length >= 200 && (older.id !== id || older.more);
   const loadOlder = async () => {
-    const oldest = all.map((o) => o.occurred_date).filter(Boolean).sort()[0];
+    const last = (older.id === id && older.cursor) || (() => { const o = (rawOps || [])[(rawOps || []).length - 1]; return o ? `${o.occurred_date}|${o.id}` : null; })();
     setOlder((o) => ({ ...o, busy: true }));
-    try {  // from the oldest day already shown, inclusive: the repeats are dropped below, so nothing on that day is skipped
-      const r = (await api.get("/operations", { params: { horse_id: id, before: oldest, inclusive: 1 } })).data;
+    try {  // stable date|id cursor: each record arrives once, even when hundreds share a day
+      const r = (await api.get("/operations", { params: { horse_id: id, cursor: last } })).data;
       const known = new Set(all.map((o) => o.id));
       const fresh = r.filter((o) => !known.has(o.id));
-      setOlder((o) => ({ id, rows: [...(o.id === id ? o.rows : []), ...fresh], more: fresh.length > 0 && r.length >= 200, busy: false }));
+      const end = r[r.length - 1];
+      setOlder((o) => ({ id, rows: [...(o.id === id ? o.rows : []), ...fresh], more: r.length >= 200, busy: false, cursor: end ? `${end.occurred_date}|${end.id}` : last }));
     } catch { setOlder((o) => ({ ...o, busy: false })); }
   };
   if (loading && !h) return <Spinner />;

@@ -711,3 +711,12 @@
 - Tests: isolated 422 passed / 0 failed (regression + independent matrix, edge cases, 9/9 intelligence); then phase 8/9 + intelligence + shared Wi-Fi 28 passed; 100/200-user capacity all 200s; iteration_54 browser passed (its findings fixed). Real-model eval: 17/17 found, 0 confidential, $0.088.
 
 
+
+## 2026-12-23 — Post-corrections independent audit (base 730f5ec4)
+- Fixed six independent defects: procedure-specific attention suppression (X-ray vs Bloods); date/course in supplier notification dedupe; reminders rebuilt per recipient at send (roles, open work, active only); pending vet results in Henry summary/attention; latest outcome (cancel after reschedule) shown first; stable date|id history cursor.
+- Transport/custom-trip and amendment notifications; When I Work shifts stored (soft, latest sync wins) and used to skip linked off-shift staff.
+- History grouped by year (counts) with month labels.
+- Cron root cause: platform max 5 schedules — now 4 HRI/WIW + one 15-min yard-clock (backup 03:15, reminders 16:00, AI 16:30, summary 17:30, AI 21:30), once per Dublin day, heartbeat health alert.
+- Dailies per-day read ceiling raised 1,000 → 10,000 (newest work was silently dropped on extreme days).
+- Tests (isolated): 444 passed / 0 failed; browser 66/66, 24/24, 21/21, 15/15, 32/32, offline 2/2 + 2/2, outcomes/history 3/3; capacity 100 and 200 users all requests succeeded.
+- Report: /app/audit/FINAL_COMPLETION_REPORT_2026-12-23.md; screenshots: /app/audit/evidence-2026-12-23/.

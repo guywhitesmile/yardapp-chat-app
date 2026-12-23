@@ -67,7 +67,7 @@ if __name__ == "__main__":
         stop()
     elif cmd == "test":
         sys.exit(subprocess.run([sys.executable, "-m", "pytest", "-p", "no:xdist", "-p", "no:cacheprovider", "-c", os.path.join(HERE, "pytest.ini"),
-                                 os.path.join(HERE, "test_journeys.py"), os.path.join(HERE, "test_audit_findings.py"), os.path.join(HERE, "test_t1_adversarial.py"), os.path.join(HERE, "test_phase2.py"), os.path.join(HERE, "test_t1_phase2_adversarial.py"), os.path.join(HERE, "test_phase3.py"), os.path.join(HERE, "test_phase4.py"), os.path.join(HERE, "test_phase5.py"), os.path.join(HERE, "test_phase6.py"), os.path.join(HERE, "test_phase7.py"), os.path.join(HERE, "test_phase8.py"), os.path.join(HERE, "test_phase9.py"), *sys.argv[2:]], env=ENV, cwd=HERE).returncode)
+                                 os.path.join(HERE, "test_journeys.py"), os.path.join(HERE, "test_audit_findings.py"), os.path.join(HERE, "test_t1_adversarial.py"), os.path.join(HERE, "test_phase2.py"), os.path.join(HERE, "test_t1_phase2_adversarial.py"), os.path.join(HERE, "test_phase3.py"), os.path.join(HERE, "test_phase4.py"), os.path.join(HERE, "test_phase5.py"), os.path.join(HERE, "test_phase6.py"), os.path.join(HERE, "test_phase7.py"), os.path.join(HERE, "test_phase8.py"), os.path.join(HERE, "test_phase9.py"), os.path.join(HERE, "test_phase10.py"), *sys.argv[2:]], env=ENV, cwd=HERE).returncode)
     elif cmd == "teardown":
         stop()
         subprocess.run([sys.executable, "-c", "import audit_safety; audit_safety.apply(); import sys; sys.path.insert(0,'../backend'); "
