@@ -4,7 +4,10 @@ FEET = ["N/F", "O/F", "N/H", "O/H", "Both front", "Both hind", "All four"]
 FORMS = {
     "vet_board": {"label": "Vet Board", "section": "veterinary", "aliases": ["vet", "vets", "vet list", "board", "bloods", "x-ray", "xray", "scope", "vaccination", "jab", "antibiotics", "injection", "sedation", "sedate", "duphalyte", "tracheal wash", "tw"],
                   "fields": [
-                      {"k": "procedure", "label": "Procedure / treatment", "kind": "chips", "req": True, "options": ["Stomach scope", "Bloods", "X-ray", "Vaccination", "Antibiotics", "Injection", "Sedation", "Duphalyte", "Tracheal wash", "Other"]},
+                      {"k": "procedure", "label": "Procedure / treatment", "kind": "chips", "req": True, "options": ["Stomach scope", "Bloods", "X-ray", "Vaccination", "Antibiotics", "Injection", "Sedation", "Duphalyte", "Tracheal wash",
+                                                                                                    "Xray back", "Treat back", "Xray + treat back", "Scope", "Heamo - 1 Litre", "Heamo + Duphalyte",
+                                                                                                    "Duphalyte - 500ml", "Duphalyte - 1 Litre", "Duphalyte 1 Litre + Heamo", "Cartrophen", "Other"]},
+                      {"k": "xray_of", "label": "What to X-ray", "placeholder": "What do you want to xray?", "kind": "text", "main": True, "show": {"procedure": ["X-ray"]}},
                       {"k": "status", "label": "Status", "kind": "chips", "req": True, "options": ["Requested", "Completed"]},
                       {"k": "details", "label": "Findings or treatment details", "kind": "text"},
                       {"k": "date", "label": "Date", "kind": "date", "req": True}]},

@@ -117,7 +117,7 @@ export function StructuredBar({ onOpen, open, resume, onDiscard }) {
   );
 }
 
-function rank(horses, q, skip) {
+function rank(horses, q, skip, all) {
   const n = q.trim().toLowerCase();
   if (!n) return [];
   const out = [];
@@ -127,13 +127,15 @@ function rank(horses, q, skip) {
     const score = nm.startsWith(n) ? 0 : nm.split(/\s+/).some((w) => w.startsWith(n)) ? 1 : nm.includes(n) ? 2 : -1;
     if (score >= 0) out.push([score, h]);
   }
-  return out.sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).slice(0, 6).map((x) => x[1]);
+  const sorted = out.sort((a, b) => a[0] - b[0] || a[1].name.localeCompare(b[1].name)).map((x) => x[1]);
+  return all ? sorted : sorted.slice(0, 6);
 }
 
 const Label = ({ children, right }) => <span className="flex items-center justify-between mt-4 mb-1.5 text-[14px] font-semibold text-[#18261e]">{children}{right}</span>;
 
-function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef, seen }) {
-  const list = useMemo(() => rank(horses, draft.hq, skip), [horses, draft.hq, skip]);
+// full: the sheet's search mode — every match, in a list that fills the space above the keyboard and scrolls on its own
+function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef, seen, full, onCancel }) {
+  const list = useMemo(() => rank(horses, draft.hq, skip, full), [horses, draft.hq, skip, full]);
   const last = (h) => seen && <span className="ml-2 text-[12.5px] font-normal text-[#667781]" data-testid={`structured-last-seen-${h.id}`}>{seen[h.id] ? `last seen ${format(parseISO(seen[h.id].date.slice(0, 10)), "dd/MM/yyyy")}` : "No recorded history"}</span>;
   if (draft.horse) return (
     <div className="flex items-center justify-between min-h-[48px] px-3.5 rounded-[12px] border border-[#cfd8cc] bg-white text-[16px]" data-testid="structured-horse-selected">
@@ -142,12 +144,16 @@ function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef, seen }) {
     </div>
   );
   return (
-    <div className="relative">
+    <div className={full ? "flex-1 min-h-0 flex flex-col" : "relative"}>
+      <div className="flex items-center gap-2 shrink-0">
       <input ref={inputRef} value={draft.hq} onChange={(e) => onPick(null, e.target.value)} placeholder="Search horses" autoComplete="off" autoCapitalize="words" enterKeyHint="done"
         onKeyDown={(e) => { if (e.key === "Enter" && list[0]) { e.preventDefault(); onPick(list[0]); } }}
         className={fieldCls} data-testid="structured-horse-input" />
+      {full && <button type="button" onClick={onCancel} className="h-12 px-1 shrink-0 text-[14px] font-semibold" style={{ color: BLUE }} data-testid="structured-horse-cancel">Cancel</button>}
+      </div>
       {draft.hq && (
-        <div className="relative z-30 mt-1 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid="structured-horse-options">
+        <div className={`relative z-30 mt-1.5 bg-white rounded-[12px] border border-[#dfe3da] ${full ? "flex-1 min-h-0 overflow-y-auto overscroll-contain" : "shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden"}`}
+          style={full ? { WebkitOverflowScrolling: "touch" } : undefined} data-testid="structured-horse-options">
           {list.length ? list.map((h) => (
             <button key={h.id} onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h)} className="block w-full text-left px-3.5 py-2.5 text-[16px] font-semibold text-[#18261e] border-b border-[#eef0ea] last:border-0 active:bg-[#e4eae0] hover:bg-[#f1f4ee]"
               data-testid={`structured-horse-option-${h.id}`}>{h.name}{last(h)}</button>
@@ -215,7 +221,7 @@ function Chips({ f, value, onChange }) {
 }
 
 // part "main": required fields and dates; "extra": the optional ones (shown under Add details); none: everything
-export const isExtra = (f) => !f.req && f.kind !== "date";
+export const isExtra = (f) => !f.req && !f.main && f.kind !== "date";
 function FormFields({ t, v, setV, products, compact, part }) {
   const vis = t.form.filter((f) => shown(f, v) && (!part || (part === "extra") === isExtra(f))).sort((a, b) => (b.req ? 1 : 0) - (a.req ? 1 : 0));
   const dates = vis.filter((f) => f.kind === "date");
@@ -225,7 +231,7 @@ function FormFields({ t, v, setV, products, compact, part }) {
         const on = (x) => setV({ ...v, [f.k]: x });
         if (f.kind === "chips") return <Chips key={f.k} f={f} value={v[f.k]} onChange={on} />;
         if (f.kind === "date") return null;
-        const common = { value: v[f.k] ?? "", onChange: (e) => on(e.target.value), placeholder: f.label, className: fieldCls, "data-testid": `structured-field-${f.k}` };
+        const common = { value: v[f.k] ?? "", onChange: (e) => on(e.target.value), placeholder: f.placeholder || f.label, className: fieldCls, "data-testid": `structured-field-${f.k}` };
         const wrap = (el) => <div key={f.k}><Label>{f.label}{f.req ? "" : " (optional)"}</Label>{el}</div>;
         if (f.kind === "number") return wrap(<input {...common} type="text" inputMode="decimal" onChange={(e) => on(e.target.value.replace(/[^0-9.,]/g, ""))} />);
         if (f.kind === "product") return wrap(<><input {...common} list="structured-products" autoCapitalize="words" autoComplete="off" /><datalist id="structured-products">{(products || []).map((p) => <option key={p} value={p} />)}</datalist></>);
@@ -425,6 +431,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
     if (!h) return setD({ hq });
     const next = { ...s, draft: { ...d, horse: h, hq: "" } };
     set(next);
+    if (sheet) { horseRef.current?.blur(); setTimeout(() => { document.activeElement?.blur?.(); bodyRef.current?.scrollTo({ top: 0 }); }, 0); return; }  // the keyboard goes away and the bar returns
     if (t.fields === "dates" || t.fields === "leavers" || t.fields === "racing") setTimeout(() => { document.activeElement?.blur?.(); const b = t.fields === "leavers" ? leftRef.current : dateRef.current; b?.focus(); b?.scrollIntoView({ block: "nearest" }); }, 30);  // the next thing to fill in
     else if (t.fields !== "form") setTimeout(() => (t.fields === "temperature" ? tempRef : noteRef).current?.focus(), 30);
   };
@@ -459,11 +466,14 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
       <span className="text-[15px] text-[#667781]">°C</span>
     </div>
   );
+  const searching = !!sheet && t.fields !== "racing" && !d.horse && !!(d.hq || "").trim();  // typing a horse name in the sheet: the list gets all the room, the action bar steps aside
   const body = (
     <>
-      {t.fields !== "racing" && <EntryList t={t} s={s} set={set} onEdit={edit} />}
-      {t.fields !== "racing" && <><Label>{s.entries.length ? "Next horse" : "Horse"}</Label>
-        <HorsePicker horses={horses} draft={d} seen={prof ? seen || {} : null} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef} /></>}
+      {t.fields !== "racing" && !searching && <EntryList t={t} s={s} set={set} onEdit={edit} />}
+      {t.fields !== "racing" && <><Label>{s.entries.length ? (searching ? `Next horse · ${s.entries.length} added` : "Next horse") : "Horse"}</Label>
+        <HorsePicker full={searching} horses={horses} draft={d} seen={prof ? seen || {} : null} onPick={pick} onClear={() => { setD({ horse: null, hq: "" }); refocus(); }} skip={skip} inputRef={horseRef}
+          onCancel={() => { setD({ hq: "" }); horseRef.current?.blur(); }} /></>}
+      {!searching && <>
       {t.fields === "form" && <FormFields t={t} v={v} setV={(nv) => setD({ v: nv })} products={REG.products} compact={!!maxH || !!sheet} part={sheet ? "main" : undefined} />}
       {t.fields === "dates" && t.key === "peptizole" && <PeptizolePlan d={d} setD={setD} dateRef={dateRef} />}
       {t.key === "antibiotics" && <><Label>Antibiotic</Label><div className="flex gap-2" data-testid="antibiotic-options">
@@ -495,6 +505,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
       {sheet && open && more && !extraFilled && <button type="button" onClick={() => setMore(false)} className="mt-2 h-10 flex items-center gap-2 text-[14px] font-medium text-[#56625a]" data-testid="structured-hide-details"><Minus className="h-4 w-4" />Hide details</button>}
       {draftProblems(s).length > 0 && <p className="mt-3 text-[13px] text-[#b42318]" data-testid="structured-missing-hint">Still needed: {draftProblems(s).join(", ")}</p>}
       {!sheet && t.fields !== "racing" && <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>}
+      </>}
     </>
   );
   if (!sheet) return (
@@ -511,7 +522,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
   return (
     <div className="absolute inset-0 z-[45] flex flex-col justify-end" data-testid="structured-sheet-overlay">
       <button type="button" aria-label="Close" onClick={sheet.onClose} className="absolute inset-0 w-full bg-[#0f1a14]/30 ya-fade-in" data-testid="structured-sheet-backdrop" />
-      <div role="dialog" aria-modal="true" aria-label={t.label} className="relative flex flex-col max-h-[92%] bg-white rounded-t-[24px] shadow-[0_-10px_30px_rgba(15,26,20,0.14)] ya-sheet-up" data-testid="structured-sheet">
+      <div role="dialog" aria-modal="true" aria-label={t.label} className={`relative flex flex-col ${searching ? "h-[calc(100%-8px)]" : "max-h-[92%]"} bg-white rounded-t-[24px] shadow-[0_-10px_30px_rgba(15,26,20,0.14)] ya-sheet-up`} data-testid="structured-sheet">
         <div className="shrink-0 flex items-start justify-between gap-3 px-5 pt-5 pb-3 border-b border-[#eceee8]">
           <div className="min-w-0">
             <h2 className="text-[24px] leading-[29px] font-bold text-[#18261e] truncate" data-testid="structured-type-title">{t.label}</h2>
@@ -519,15 +530,15 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
           </div>
           <button onClick={sheet.onClose} aria-label="Close" className="h-11 w-11 shrink-0 rounded-[12px] bg-[#eef1ea] flex items-center justify-center active:scale-95 transition-transform" data-testid="structured-sheet-close"><X className="h-5 w-5 text-[#18261e]" /></button>
         </div>
-        <div ref={bodyRef} onFocusCapture={follow} className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-6" data-testid="structured-panel">{body}</div>
-        <div className="shrink-0 border-t border-[#eceee8] bg-white px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)] flex gap-2.5" data-testid="structured-sheet-actions">
+        <div ref={bodyRef} onFocusCapture={searching ? undefined : follow} className={`flex-1 min-h-0 px-5 ${searching ? "flex flex-col pb-3 overflow-hidden" : "overflow-y-auto overscroll-contain pb-6"}`} data-testid="structured-panel">{body}</div>
+        {!searching && <div className="shrink-0 border-t border-[#eceee8] bg-white px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)] flex gap-2.5" data-testid="structured-sheet-actions">
           {t.fields !== "racing" && <button onMouseDown={(e) => e.preventDefault()} onClick={() => add()} disabled={!draftValid(s)}
             className="flex-1 min-w-0 h-12 rounded-[12px] border border-[#cfd8cc] bg-white text-[15px] font-semibold text-[#18261e] flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-[0.98] transition-transform" data-testid="structured-add-another">
             <Plus className="h-[18px] w-[18px] shrink-0" strokeWidth={2.5} /><span className="truncate">Add another horse</span></button>}
           <button onMouseDown={(e) => e.preventDefault()} onClick={sheet.onPost} disabled={!ready}
             className="flex-1 min-w-0 h-12 rounded-[12px] bg-[#1f3a2e] text-white text-[15px] font-semibold px-3 disabled:opacity-40 active:scale-[0.98] transition-transform" data-testid="structured-post">
             <span className="block truncate">Post to {sheet.groupName}</span></button>
-        </div>
+        </div>}
       </div>
     </div>
   );

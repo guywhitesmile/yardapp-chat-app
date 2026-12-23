@@ -93,7 +93,7 @@ JOBS = {"vet": ("vet_jobs", "veterinary", None, "Vet"), "farrier": ("farrier_job
         "physio": ("physio_jobs", "services", "physio", "Physio")}
 PROFESSIONS = ("chiropractor", "physio")
 # provisional, to be refined with Henry and the vet: which work needs a written result before it can be completed
-RESULTS_DEFAULT = {"vet": ["Stomach scope", "Bloods", "X-ray", "Tracheal wash"], "chiropractor": False, "physio": False}
+RESULTS_DEFAULT = {"vet": ["Stomach scope", "Bloods", "X-ray", "Tracheal wash", "Xray back", "Xray + treat back", "Scope"], "chiropractor": False, "physio": False}
 
 
 async def results_rules() -> dict:
