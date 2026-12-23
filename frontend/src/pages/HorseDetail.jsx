@@ -122,15 +122,19 @@ export default function HorseDetail() {
   const loadOlder = async () => {
     const oldest = all.map((o) => o.occurred_date).filter(Boolean).sort()[0];
     setOlder((o) => ({ ...o, busy: true }));
-    try {
-      const r = (await api.get("/operations", { params: { horse_id: id, before: oldest } })).data;
-      setOlder((o) => ({ id, rows: [...(o.id === id ? o.rows : []), ...r], more: r.length >= 200, busy: false }));
+    try {  // from the oldest day already shown, inclusive: the repeats are dropped below, so nothing on that day is skipped
+      const r = (await api.get("/operations", { params: { horse_id: id, before: oldest, inclusive: 1 } })).data;
+      const known = new Set(all.map((o) => o.id));
+      const fresh = r.filter((o) => !known.has(o.id));
+      setOlder((o) => ({ id, rows: [...(o.id === id ? o.rows : []), ...fresh], more: fresh.length > 0 && r.length >= 200, busy: false }));
     } catch { setOlder((o) => ({ ...o, busy: false })); }
   };
   if (loading && !h) return <Spinner />;
   if (!h) return <ErrorNote error={error} />;
   const seenIds = new Set();
   const ops = live(all).filter((o) => !o.merged_into && !seenIds.has(o.id) && seenIds.add(o.id)).sort((a, b) => opKey(b).localeCompare(opKey(a)));
+  // a chat entry that already became an activity is shown once, as that activity (with its live status)
+  h._opMsgs = new Set(ops.flatMap((o) => [o.source?.message_id, ...(Array.isArray(o.evidence) ? o.evidence.map((x) => x?.message_id) : [o.evidence?.message_id])]).filter(Boolean));
   const d = sectionData(h, ops);
   const view = sp.get("s");
   const go = (s) => {
@@ -150,7 +154,7 @@ export default function HorseDetail() {
           {s && <span className="h-9 w-9 rounded-[11px] flex items-center justify-center bg-[#e4eae0] shrink-0"><s.icon className="h-[19px] w-[19px] text-[#1f3a2e]" /></span>}{title}
         </h1>}>
         {V ? <HasExtra.Provider value={structFor(h, view).length > 0}><StructRows h={h} section={view} /><V h={h} ops={d.by[view]} hid={id} onOpen={setOpen} /></HasExtra.Provider> : view === "history" ? <History h={h} /> : <Details h={h} me={me} reload={reload} />}
-        {V && canMore && <button type="button" onClick={loadOlder} disabled={older.busy} className="mt-5 w-full h-11 rounded-[12px] border border-[#cfd8cc] bg-white text-[14.5px] font-semibold text-[#18261e] disabled:opacity-50" data-testid="horse-load-earlier">{older.busy ? "Loading…" : "Show earlier records"}</button>}
+        {V && canMore && (d.by[view] || []).length > 0 && <button type="button" onClick={loadOlder} disabled={older.busy} className="mt-5 w-full h-11 rounded-[12px] border border-[#cfd8cc] bg-white text-[14.5px] font-semibold text-[#18261e] disabled:opacity-50" data-testid="horse-load-earlier">{older.busy ? "Loading…" : "Show earlier records"}</button>}
         {sheet}
       </Shell>
     );

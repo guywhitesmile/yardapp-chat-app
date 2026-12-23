@@ -2,7 +2,7 @@ import asyncio
 import time
 import uuid
 import logging
-from collections import defaultdict
+from collections import defaultdict, deque
 from contextlib import suppress
 
 from fastapi import FastAPI, Request
@@ -80,7 +80,7 @@ async def ensure_indexes():
 
 
 app = FastAPI(title="YardApp API")
-_hits: dict = defaultdict(list)
+_hits: dict = defaultdict(deque)
 # Per person, not per internet address: a whole yard shares one Wi-Fi address. Sends have their own allowance so background
 # refreshes never use up the room for a message. The per-address ceiling only stops floods (and anyone not signed in).
 LIMITS = {"user": 600, "user_write": 240, "ip_signed_in": 20000, "ip_anon": 600}
@@ -90,20 +90,19 @@ def _who(request: Request) -> str | None:
     auth = request.headers.get("authorization") or ""
     if not auth.lower().startswith("bearer "):
         return None
-    try:  # the token's subject only picks the counter; the token itself is verified by the route as always
-        import base64
-        import json as _j
-        p = auth.split(" ", 1)[1].split(".")[1]
-        return "u:" + str(_j.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4))).get("sub"))[:80]
-    except Exception:
-        return "t:" + str(hash(auth))
+    from clerk_auth import VERIFIED
+    uid_ = VERIFIED.get(hash(auth[7:]))
+    # a token not yet checked (a fresh one, or a forged one) is counted against its address, never against a named person
+    return f"u:{uid_}" if uid_ else None
 
 
 def _over(key: str, cap: int, now: float) -> bool:
-    _hits[key] = [t for t in _hits[key] if t > now - 60][-cap:]
-    if len(_hits[key]) >= cap:
+    q = _hits[key]  # oldest first; only the last minute is kept
+    while q and q[0] <= now - 60:
+        q.popleft()
+    if len(q) >= cap:
         return True
-    _hits[key].append(now)
+    q.append(now)
     return False
 
 

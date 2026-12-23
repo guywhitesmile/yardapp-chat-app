@@ -572,6 +572,22 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
                          "amount": None, "chargeability": "rule_to_agree", "source": {"collection": JOBS[k][0], "row_id": j["row_id"], "op_id": j.get("op_id")},
                          "review": "The chat message for this was deleted — check before charging" if not op or op.get("withdrawn") else None})
         jobs[k] = rows
+        # work reported done in Chats (no portal tick): the same evidence, from the activity itself
+        import ledger
+        cat = {"vet": "vet"}.get(k, k)
+        ticked = {r["source"]["op_id"] for r in rows}
+        for p in await find_all("plans", {"category": cat, "status": "reported_completed", "completed_date": day}, limit=2000):
+            chat = next((x for x in reversed(p.get("history") or []) if x.get("to") == "reported_completed" and x.get("source")), None)
+            oid = p.get("op_id") or ledger.op_key("plans", p, p.get("source"))
+            if not chat or oid in ticked:
+                continue
+            ow = {h: await owners(h) for h in p.get("horse_ids") or []}
+            hn = await horses_by_id(set(p.get("horse_ids") or []))
+            rows.append({"id": f"{k}:{day}:chat:{p['id']}", "title": p.get("text"), "horses": [hn.get(h, {}).get("name") for h in p.get("horse_ids") or []],
+                         "horse_ids": p.get("horse_ids") or [], "result": p.get("result"), "notes": p.get("notes"), "owners": ow,
+                         "allocation": {h: allocation(o) for h, o in ow.items()}, "by": chat.get("by_name"), "at": chat.get("at"), "amount": None,
+                         "chargeability": "rule_to_agree", "source": {"collection": "plans", "id": p["id"], "row_id": f"chat:{p['id']}", "op_id": oid, "message_id": chat["source"].get("message_id"), "via": "chats"},
+                         "review": "Reported done in Chats (no portal tick) — check before charging"})
     # one item per lorry with at least one horse confirmed as travelled: staff, driver, mileage and weights belong to that trip.
     # A trip with no horse confirmed (staff ticks only, or every horse withdrawn) is not a trip for Accounts.
     trip_rows = []

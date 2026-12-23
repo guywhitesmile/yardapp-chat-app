@@ -33,5 +33,6 @@ app.dependency_overrides[core.resolve_user] = audit_user
 import server  # noqa: E402
 # the request limiter counts per signed-in person; here the person is the test header (real sign-in uses the token's subject)
 server._who = lambda r: ("u:" + r.headers["x-audit-user"]) if r.headers.get("x-audit-user") else None
-server.LIMITS.update(user=10**6, user_write=10**6)  # the suite is one machine firing thousands of calls per person; address ceilings stay as real
+if not os.environ.get("AUDIT_REAL_LIMITS"):  # the load test runs with the real per-person limits
+    server.LIMITS.update(user=10**6, user_write=10**6)  # the suite is one machine firing thousands of calls per person; address ceilings stay as real
 

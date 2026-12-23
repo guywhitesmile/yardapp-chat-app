@@ -106,3 +106,18 @@ def test_shared_wifi_59_people_are_not_rate_limited():
                      json={"text": "AUDIT under load", "client_id": f"aud-load-{uuid.uuid4()}"}, timeout=60).status_code
     assert codes.count(429) == 0, f"{codes.count(429)} of {len(codes)} refused"
     assert sent == 200
+
+
+def test_work_reported_done_in_chats_reaches_accounts_once():
+    from test_journeys import accounts
+    h = _fresh(horse("D", 37))
+    assert _vet(h, "Bloods").status_code == 200
+    assert _vet(h, "Bloods", "Completed", details="AUDIT acct bloods").status_code == 200
+    sec, _ = accounts()
+    rows = [r for r in sec["veterinary"]["jobs"] if h["id"] in r["horse_ids"]]
+    assert len(rows) == 1 and rows[0]["amount"] is None and rows[0]["chargeability"] == "rule_to_agree"  # no invented price
+    assert rows[0]["result"] == "AUDIT acct bloods" and rows[0]["source"]["via"] == "chats"
+    c = _fresh(horse("D", 38))
+    assert structured("demo_trainer", "farrier", [{"horse_id": c["id"], "values": {"activity": "Trim", "status": "Completed", "date": today()}}]).status_code == 200
+    sec, _ = accounts()
+    assert not any(c["id"] in (r.get("horse_ids") or []) for s in sec.values() for r in (s.get("jobs") or []))  # farrier is never charged

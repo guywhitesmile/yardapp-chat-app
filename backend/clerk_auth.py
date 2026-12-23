@@ -15,6 +15,8 @@ from urllib3.util.retry import Retry
 CLERK_FRONTEND_API = "https://frontend-api.clerk.dev"
 CLERK_BACKEND_API = "https://api.clerk.com/v1"
 PROXY_PATH = "/api/__clerk"
+VERIFIED: dict = {}  # token fingerprint -> checked user id (for the request limiter only)
+
 
 # Per-hop headers are never relayed; requests decodes the body, so its encoding goes too.
 _HOP_HEADERS = {
@@ -145,4 +147,7 @@ def require_user(request: Request) -> dict:
     if not token:
         raise HTTPException(status_code=401, detail="Not signed in")
     claims = verify_session_token(token)
+    if len(VERIFIED) > 5000:
+        VERIFIED.clear()
+    VERIFIED[hash(token)] = claims["sub"]  # lets the request limiter count this person by their checked identity
     return {"user_id": claims["sub"], "session_id": claims.get("sid"), "claims": claims}

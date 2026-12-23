@@ -704,6 +704,17 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Status selectors are now preset and live under Add details (vet, farrier, chiro, physio = Requested; clipping = Needs clipping; bandages/other meds/stomach scope); the server fills the default. Retrospective "Completed" entries show as done in the portals.
 - Tests: audit 127 passed; iter50 19 passed; iteration_49 UI (isExtra bug fixed by the tester)
 
+## 2026-12-23 Independent-audit fixes (preview; NOT deployed)
+- Completions and cancellations close only the same procedure, service or clip. Two identical open requests return 409 and are never guessed.
+- Result-required vet work completed from Chats needs findings. Stomach scope "Result pending" keeps the request open.
+- The server refuses new work for departed, archived or merged horses.
+- The request limiter counts each verified person (reads and sends separately) with a per-address flood ceiling. The app retries a 429.
+- Accounts includes work done from Chats. Horse-record duplicate rows are removed. Latest 400 measurements. Long-history paging.
+- Custom trip has searchable horse and staff pickers. Clerk scripts are preloaded. The font no longer blocks rendering. Chat-list polling is 12 s off the list.
+- Tests: audit 141 passed (new test_phase7.py). Load test at 59/100/200 users on one address: 0 refused or lost. iteration_51 browser passed.
+- Report: audit/PRODUCTION_READINESS_2026-12-23.md (lists what was not done)
+
+
 - Next: publish, then check the production crons and backup; device checks; Henry's pricing and ownership decisions
 
 

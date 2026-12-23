@@ -218,7 +218,7 @@ const STRUCT_SECTION = { vet_board: "veterinary", stomach_scope: "veterinary", t
 const KIND_STATE = { instruction: "instructed", reported_completed: "reported_completed", observation: "observed" };
 // chat entries whose work is followed in a portal are shown once, inside that work's card (with its outcome), never as a second "Requested" row
 const worked = (h) => new Set((h.work || []).map((w) => w.message_id).filter(Boolean));
-export const structFor = (h, key) => (h.structured || []).filter((e) => STRUCT_SECTION[e.type] === key && !e.withdrawn && !worked(h).has(e.message_id)
+export const structFor = (h, key) => (h.structured || []).filter((e) => STRUCT_SECTION[e.type] === key && !e.withdrawn && !worked(h).has(e.message_id) && !h._opMsgs?.has(e.message_id)
   && !(["measurements", "treatment_instructions"].includes(e.record?.collection)));
 
 export const workFor = (h, section) => (h.work || []).filter((w) => w.section === section);
