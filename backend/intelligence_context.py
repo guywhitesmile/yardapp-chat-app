@@ -30,10 +30,17 @@ Rules: one item per distinct medication or procedure, even when one message ment
 completion. Combine repeated reports of the same occurrence (cite every source) rather than repeating it. A later completion, cancellation
 or correction of a PRIOR item uses its prior_id. An instruction is never evidence it was done. Never infer ownership, prices, charges,
 doses or administration. Transcripts are reported speech: keep uncertainty. An unreadable attachment cannot establish that anything
-happened. Leave competing horse identities unresolved. Cite only provided message and attachment ids. Keep wording concise."""
+happened. Leave competing horse identities unresolved. Cite only provided message and attachment ids. Keep wording concise.
+Also give each item concern: the kind of oversight it may reveal, one of completed_unconfirmed (talk of work being done), missing_result
+(a vet procedure discussed without findings), cancellation, reschedule, unrecorded_administration (medication said to be given),
+medication_conflict (conflicting or changed medication instructions), missing_charge, possible_duplicate, unrecorded_visit
+(a professional's visit), transport_discrepancy (who or what travelled differs), or other; and suggested_action: one short sentence
+for a person to check (e.g. "Ask the vet to record the scope findings"). You suggest only: you never confirm, complete, cancel or charge."""
 
 CATEGORIES = {"medication", "veterinary", "farrier", "clipping", "chiropractor", "physio", "movement", "temperature", "weight", "bandage", "trot_up", "feeding", "other"}
 STATUSES = {"planned", "reported", "partial", "completed", "on_hold", "cancelled", "not_done", "unresolved"}
+CONCERNS = {"completed_unconfirmed", "missing_result", "cancellation", "reschedule", "unrecorded_administration", "medication_conflict",
+            "missing_charge", "possible_duplicate", "unrecorded_visit", "transport_discrepancy", "other"}
 DATE_FIELDS = {"planned", "actual", "start", "end"}
 IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp"}
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -337,7 +344,8 @@ def validate(result: dict, ctx: dict) -> tuple[list, int]:
                 or local_date(max(ctx["messages"][s]["at"] for s in src))
             good.append({"horse_id": hid, "horse_mention": (it.get("horse_mention") or "")[:160] or None, "category": it["category"], "subject": it["subject"].strip()[:120],
                          "activity": it["activity"].strip(), "status": it["status"], "dates": it.get("dates") or {}, "day": day, "sources": list(dict.fromkeys(src)),
-                         "media": media, "quantities_or_doses": qty, "separate_quote": sep, "prior_id": it.get("prior_id"), "uncertainty": list(dict.fromkeys(unc))})
+                         "media": media, "quantities_or_doses": qty, "separate_quote": sep, "prior_id": it.get("prior_id"), "uncertainty": list(dict.fromkeys(unc)),
+                         "concern": it.get("concern") if it.get("concern") in CONCERNS else "other", "suggested_action": str(it.get("suggested_action") or "")[:200] or None})
         except (ValueError, TypeError, AttributeError, KeyError):
             rejected += 1
     return good, rejected

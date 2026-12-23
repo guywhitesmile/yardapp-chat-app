@@ -3,24 +3,25 @@ voice-note transcripts) compared with what YardApp already records. Structured c
 keeps source-linked SUGGESTIONS for material gaps; it never creates or changes operational records, completions, administrations,
 travel, charges or prices. Off by default; paid AI additionally needs INTELLIGENCE_PAID_AI_APPROVED=1 and a configured Anthropic key."""
 import asyncio
+import hmac
 import os
 import re
-from datetime import date, timedelta
+from datetime import date, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 import intelligence_budget as budget
 import intelligence_context as ctxm
-from core import db, now_dt, now_iso, local_date, find_all, require_perm, has_perm, get_config, set_config, log, _norm, uid
+from core import db, now_dt, now_iso, local_date, find_all, require_perm, has_perm, get_config, set_config, log, _norm, uid, users_by_id
 
 router = APIRouter(prefix="/api")
 DEFAULTS = {"enabled": False, "provider": "none", "frequency_hours": 24, "settle_minutes": 30, "lookback_hours": 48, "max_messages": 400,
-            "model": "claude-sonnet-4-5", "max_output_tokens": ctxm.MAX_OUTPUT_TOKENS, "price_in_per_mtok": 3.0, "price_out_per_mtok": 15.0,
-            "daily_cap_usd": 0.0, "monthly_cap_usd": 0.0}
+            "model": "claude-sonnet-5-6", "max_output_tokens": ctxm.MAX_OUTPUT_TOKENS, "price_in_per_mtok": 2.0, "price_out_per_mtok": 10.0,
+            "daily_cap_usd": 0.0, "monthly_cap_usd": 0.0, "review_times": ["16:30", "21:30"]}
 PROVIDERS = {"anthropic": ctxm.send_anthropic}
 if os.environ.get("INTELLIGENCE_SIMULATED") == "1":  # isolated test environments only: same request path, captured instead of sent
     PROVIDERS["simulated"] = ctxm.send_simulated
@@ -96,8 +97,9 @@ async def records_for(horse_ids: list, scope: dict) -> list:
         out.append({"horse_id": i["horse_id"], "category": "medication", "subject": f"{i.get('product') or ''} {(i.get('course') or {}).get('type') or ''}", "status": st,
                     "from": i.get("start_date") or local_date(i.get("created_at")), "to": i.get("end_date") or i.get("start_date") or local_date(i.get("created_at")), "ref": ("treatment_instructions", i["id"])})
     for a in await find_all("administrations", {"horse_id": {"$in": horse_ids}, "status": {"$in": ["given", "omitted"]}, **nc}, limit=10000):
+        d = a.get("administered_on") or a.get("scheduled_date") or a.get("local_date") or local_date(a.get("due_at") or a.get("created_at"))
         out.append({"horse_id": a["horse_id"], "category": "medication", "subject": f"{a.get('product') or ''} {a.get('medication') or ''}",
-                    "status": "completed" if a["status"] == "given" else "not_done", "from": a["scheduled_date"], "to": a["scheduled_date"], "ref": ("administrations", a["id"])})
+                    "status": "completed" if a["status"] == "given" else "not_done", "from": d, "to": d, "ref": ("administrations", a["id"])})
     for coll, cat in (("vet_jobs", "veterinary"), ("farrier_jobs", "farrier"), ("clipping_jobs", "clipping"), ("chiropractor_jobs", "chiropractor"), ("physio_jobs", "physio")):
         for j in await find_all(coll, {"horse_ids": {"$in": horse_ids}, "done": True}, limit=5000):
             for hid in j.get("horse_ids") or []:
@@ -204,7 +206,8 @@ async def reconcile(findings: list, ctx: dict, run_id: str) -> dict:
                "horse_mention_key": _norm(f["horse_mention"] or ""), "horse_id": f["horse_id"], "horse_status": "resolved" if f["horse_id"] else "unresolved",
                "day": f["day"], "date": f["day"], "dates": f["dates"], "message_ids": f["sources"], "channel_ids": channels, "media": f["media"],
                "quantities_or_doses": f["quantities_or_doses"], "uncertainty": f["uncertainty"], "separate_quote": f["separate_quote"], "status": "open",
-               "run_id": run_id, "created_at": now_iso(), "updated_at": now_iso(), "kind": "missing", "history": [{"at": now_iso(), "run_id": run_id, "change": "created"}]}
+               "run_id": run_id, "created_at": now_iso(), "updated_at": now_iso(), "kind": "missing", "concern": f.get("concern"), "suggested_action": f.get("suggested_action"),
+               "history": [{"at": now_iso(), "run_id": run_id, "change": "created"}]}
         try:
             await db.intelligence_suggestions.insert_one(doc)
             out["kept"] += 1
@@ -239,7 +242,9 @@ async def recheck_open(run_id: str, scope: dict) -> dict:
 
 
 async def settings() -> dict:
-    return {**DEFAULTS, **(await get_config("intelligence", {}) or {})}
+    approved = os.environ.get("INTELLIGENCE_PAID_AI_APPROVED") == "1" and bool(os.environ.get("ANTHROPIC_API_KEY"))
+    base = {**DEFAULTS, "enabled": True, "provider": "anthropic", "daily_cap_usd": 5.0, "monthly_cap_usd": 50.0} if approved else DEFAULTS  # the owner's approved setup
+    return {**base, **(await get_config("intelligence", {}) or {})}
 
 
 def caps(s: dict) -> dict:
@@ -313,16 +318,25 @@ async def loop(stop: asyncio.Event):
     while not stop.is_set():
         try:
             s = await settings()
-            last = await db.intelligence_runs.find_one({"status": "done"}, sort=[("at", -1)])
-            due = not last or last["at"] < (now_dt() - timedelta(hours=float(s["frequency_hours"]))).isoformat()
+            last = await db.intelligence_runs.find_one({}, sort=[("at", -1)])
+            due = _review_due(s, last["at"] if last else None)
             if s["enabled"] and due:
                 await run_once()
         except Exception as e:
             log.error("intelligence loop: %s", e)
         try:
-            await asyncio.wait_for(stop.wait(), timeout=600)
+            await asyncio.wait_for(stop.wait(), timeout=120)
         except asyncio.TimeoutError:
             pass
+
+
+def _review_due(s: dict, last_at: str | None) -> bool:
+    """A review runs once after each configured Dublin time (e.g. 16:30 before the reminders, 21:30 final); a missed one runs on restart."""
+    from core import TZ
+    now = now_dt().astimezone(TZ)
+    passed = [now.replace(hour=int(t[:2]), minute=int(t[3:5]), second=0, microsecond=0) for t in s.get("review_times") or [] if len(t) == 5]
+    passed = [t for t in passed if t <= now]
+    return bool(passed) and (not last_at or last_at < max(passed).astimezone(timezone.utc).isoformat())
 
 
 class SettingsIn(BaseModel):
@@ -338,6 +352,7 @@ class SettingsIn(BaseModel):
     price_out_per_mtok: float = 15.0
     daily_cap_usd: float = 0.0
     monthly_cap_usd: float = 0.0
+    review_times: list[str] = ["16:30", "21:30"]
 
 
 @router.get("/admin/intelligence")
@@ -358,15 +373,43 @@ async def put_settings(body: SettingsIn, member: dict = Depends(require_perm("sy
         raise HTTPException(422, "Choose an approved provider before switching it on")
     if (not 1 <= body.frequency_hours <= 168 or not 0 <= body.settle_minutes <= 720 or not 1 <= body.max_messages <= 2000
             or not 1000 <= body.max_output_tokens <= 32000 or min(body.daily_cap_usd, body.monthly_cap_usd, body.price_in_per_mtok, body.price_out_per_mtok) < 0
-            or body.daily_cap_usd > body.monthly_cap_usd or not re.fullmatch(r"[a-z0-9][a-z0-9.\-]{2,60}", body.model)):
+            or body.daily_cap_usd > body.monthly_cap_usd or not re.fullmatch(r"[a-z0-9][a-z0-9.\-]{2,60}", body.model)
+            or not 1 <= len(body.review_times) <= 24 or not all(re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t) for t in body.review_times)):
         raise HTTPException(422, "Settings out of range")
-    await set_config("intelligence", body.model_dump(), member["user_id"])
+    if body.enabled and body.provider == "anthropic" and not (body.daily_cap_usd > 0 and body.monthly_cap_usd > 0):
+        raise HTTPException(422, "Set a daily and a monthly spending limit before switching paid review on")
+    await set_config("intelligence", {**body.model_dump(), "review_times": sorted(set(body.review_times))}, member["user_id"])
     return await settings()
 
 
 @router.post("/admin/intelligence/run")
 async def run_now(member: dict = Depends(require_perm("system.admin"))):
     return await run_once("manual")
+
+
+@router.post("/cron/intelligence-review")
+async def cron_review(request: Request):
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    expected = os.environ.get("WEBHOOK_CRON_SECRET", "")
+    auth = request.headers.get("authorization", "")
+    if not expected or not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:].encode(), expected.encode()):
+        raise HTTPException(401, "Unauthorised")
+    from core import CURRENT_ENV
+    CURRENT_ENV.set("main")
+    run_id = request.headers.get("x-webhook-id") or uid()
+    if await db.cron_runs.find_one({"run_id": run_id}):
+        return {"duplicate": True}  # a repeated delivery; overlapping runs are also held off by the review lease
+    await db.cron_runs.insert_one({"run_id": run_id, "kind": "intelligence", "at": now_iso(), "status": "queued"})
+
+    async def work():
+        try:
+            r = await run_once("schedule")
+            await db.cron_runs.update_one({"run_id": run_id}, {"$set": {"status": r.get("status"), "done_at": now_iso()}})
+        except Exception as e:
+            log.error("intelligence cron: %s", e)
+            await db.cron_runs.update_one({"run_id": run_id}, {"$set": {"status": "failed", "error": str(e)[:200]}})
+    asyncio.create_task(work())
+    return {"accepted": True}
 
 
 @router.post("/admin/intelligence/release-hold")
@@ -386,9 +429,17 @@ async def _visible(member: dict) -> dict:
 
 
 @router.get("/intelligence/suggestions")
-async def suggestions(status: str = "open", member: dict = Depends(require_perm("meds.manage"))):
-    q = {"$and": [{"status": status}, await _visible(member)]}
-    return await find_all("intelligence_suggestions", q, sort=[("created_at", -1)], limit=200, proj={"_id": 0, "history": 0})
+async def suggestions(status: str = "open", date: str = "", member: dict = Depends(require_perm("meds.manage"))):
+    q = {"$and": [{"status": status}, await _visible(member), *([{"day": date[:10]}] if date else [])]}  # a finding belongs to its operational day
+    out = await find_all("intelligence_suggestions", q, sort=[("created_at", -1)], limit=200, proj={"_id": 0, "history": 0})
+    ids = {m for s in out for m in (s.get("message_ids") or [])[:3]}
+    msgs = {m["id"]: m for m in await find_all("messages", {"id": {"$in": list(ids)}, "deleted": {"$ne": True}}, limit=600,
+                                               proj={"_id": 0, "id": 1, "text": 1, "transcript": 1, "author_name": 1, "author_id": 1, "created_at": 1})}
+    us = await users_by_id({m.get("author_id") for m in msgs.values() if not m.get("author_name")} - {None})
+    for s in out:  # the reviewer can read every source chat (filtered above), so the words the finding rests on are shown with it
+        s["evidence"] = [{"text": (msgs[m].get("text") or msgs[m].get("transcript") or "")[:240], "by": msgs[m].get("author_name") or us.get(msgs[m].get("author_id"), {}).get("name"), "at": msgs[m]["created_at"]}
+                         for m in (s.get("message_ids") or [])[:3] if m in msgs]
+    return out
 
 
 class ReviewIn(BaseModel):

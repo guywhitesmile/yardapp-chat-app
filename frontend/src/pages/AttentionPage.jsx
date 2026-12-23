@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
@@ -46,6 +46,10 @@ const Conflict = ({ x }) => (<div data-testid={`attention-conflict-${x.op.id}`}>
   <p className="text-[13px] text-[#6B7280] mt-1">Open the horse's record to see both messages. Nothing has been changed automatically.</p>
 </div>);
 
+const CONCERN = { completed_unconfirmed: "Done, not confirmed", missing_result: "Result missing", cancellation: "Possible cancellation", reschedule: "Possible reschedule",
+  unrecorded_administration: "Medication given, not confirmed", medication_conflict: "Medication conflict", missing_charge: "Possible missing charge",
+  possible_duplicate: "Possible duplicate", unrecorded_visit: "Visit not recorded", transport_discrepancy: "Transport difference", other: "To check" };
+
 export function Suggestions({ data, reload }) {
   const act = async (fp, action) => { try { await api.post(`/intelligence/suggestions/${fp}/review`, { action }); reload(); } catch (e) { toast.error(errMsg(e)); } };
   if (!data?.length) return null;
@@ -54,8 +58,15 @@ export function Suggestions({ data, reload }) {
       <p className="text-[12px] font-bold uppercase tracking-[0.05em] text-[#6B7280]">From conversations — not yet recorded</p>
       {data.map((s) => (
         <div key={s.fp} className="py-3 border-b border-[#ECEEF0]" data-testid={`intel-suggestion-${s.fp}`}>
+          <p className="text-[12px] font-bold uppercase tracking-[0.04em] text-[#B45309]" data-testid={`intel-concern-${s.fp}`}>{CONCERN[s.concern] || CONCERN.other}</p>
           <p className="text-[15px] font-semibold text-[#18261e]">{s.summary}</p>
-          <p className="text-[13px] text-[#6B7280]">{s.category}{s.horse_id ? "" : ` · horse not identified (“${s.horse_mention || "?"}”)`} · {fmtDT(s.created_at)}</p>
+          <p className="text-[13px] text-[#6B7280]">{s.category}{s.horse_id ? "" : ` · horse not identified (“${s.horse_mention || "?"}”)`} · chat says {s.finding_status} · no matching record yet · {fmtDT(s.created_at)}</p>
+          {s.evidence?.map((e, k) => (
+            <blockquote key={k} className="mt-1.5 pl-2.5 border-l-2 border-[#E5E7EB] text-[13px] text-[#374151]" data-testid={`intel-evidence-${s.fp}-${k}`}>
+              “{e.text}”<span className="text-[#9CA3AF]"> — {e.by || "chat"}, {fmtDT(e.at)}</span>
+            </blockquote>))}
+          {s.suggested_action && <p className="text-[13.5px] text-[#18261e] mt-1" data-testid={`intel-action-${s.fp}`}>Suggested: {s.suggested_action}</p>}
+          {s.horse_id && <Link to={`/horses/${s.horse_id}`} className="text-[13px] font-semibold text-[#1f8a44] mr-4" data-testid={`intel-horse-${s.fp}`}>Horse record ›</Link>}
           {s.channel_ids?.[0] && <Link to={`/chat/${s.channel_ids[0]}?m=${s.message_ids[0]}`} className="text-[13px] font-semibold text-[#1f8a44]" data-testid={`intel-open-${s.fp}`}>Open in chat ›</Link>}
           <div className="flex gap-2 mt-2">
             <button onClick={() => act(s.fp, "recorded_via_form")} className="h-8 px-3 rounded-full bg-[#1f3a2e] text-white text-[13px] font-semibold" data-testid={`intel-recorded-${s.fp}`}>Recorded with the form</button>
@@ -71,7 +82,9 @@ export default function AttentionPage() {
   const { data, loading, reload } = useFetch("/attention");
   const me = useMe();
   const okS = can(me, "meds.manage");
-  const { data: sug, reload: reloadS } = useFetch(okS ? "/intelligence/suggestions" : null, [okS]);
+  const [qp] = useSearchParams();
+  const day = qp.get("date") || "";
+  const { data: sug, reload: reloadS } = useFetch(okS ? `/intelligence/suggestions${day ? `?date=${day}` : ""}` : null, [okS, day]);
   const { data: staff } = useFetch("/staff");
   const [i, setI] = useState(0);
   const items = data || [];

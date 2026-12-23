@@ -214,7 +214,7 @@ async def _uncaptured(member) -> dict:
     if not has_perm(member, "meds.manage"):
         return {"lines": ["You don't have access to review suggestions."], "records": [], "refused": True}
     import intelligence
-    rows = await intelligence.suggestions("open", member)
+    rows = await intelligence.suggestions("open", member=member)
     lines = [f"Reported in conversation, not yet recorded — {r['category']}: {r['summary']}" + ("" if r["horse_id"] else f" (horse not identified: “{r.get('horse_mention') or '?'}”)")
              for r in rows[:SHOW]] or ["No open questions: nothing significant found missing from the structured records."]
     lines += _more(min(SHOW, len(rows)), len(rows), "suggestions")

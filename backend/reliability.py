@@ -18,7 +18,7 @@ REALERT_S = 6 * 3600
 HOST = socket.gethostname()
 LABELS = {"database": "Database", "restarts": "Server restarts", "structured_records": "Horse records from structured messages",
           "notifications": "Message notifications", "message_processing": "Message processing", "phones": "Unsent items on phones",
-          "monitor": "Monitoring itself"}
+          "monitor": "Monitoring itself", "ai_review": "AI review of the chats"}
 
 
 def ago(seconds: int) -> str:
@@ -115,6 +115,13 @@ async def scheduled_checks() -> dict:
         ok = not _stale(v.get("last_success_at"), hours)
         out[key.replace("_status", "")] = (ok, f"{label}: last success {str(v.get('last_success_at') or 'never')[:16].replace('T', ' ')} UTC"
                                            + ("" if ok else f" — overdue{'; last error: ' + str(v.get('error'))[:120] if v.get('error') else ''}"))
+    import intelligence
+    if (await intelligence.settings()).get("enabled"):
+        lr = await db.intelligence_runs.find_one({}, {"_id": 0, "status": 1, "at": 1, "detail": 1}, sort=[("at", -1)])
+        good = await db.intelligence_runs.find_one({"status": "done"}, {"_id": 0, "at": 1}, sort=[("at", -1)])
+        ok = bool(good) and not _stale(good["at"], 30) and (lr or {}).get("status") == "done"
+        out["ai_review"] = (ok, f"Last completed review {str((good or {}).get('at') or 'never')[:16].replace('T', ' ')} UTC"
+                            + ("" if ok else f"; last run {(lr or {}).get('status', 'none')}: {str((lr or {}).get('detail') or '')[:160]}"))
     last = await db.cron_runs.find_one({"kind": "backup", "status": {"$in": ["done", "failed"]}}, {"_id": 0}, sort=[("at", -1)])
     good = await db.cron_runs.find_one({"kind": "backup", "status": "done"}, {"_id": 0, "at": 1}, sort=[("at", -1)])
     ok = bool(good) and not _stale(good["at"], 30) and (last or {}).get("status") != "failed"

@@ -138,6 +138,37 @@ function Audit() {
   return (<Section title="Audit log (latest 300)"><div className="text-xs space-y-0.5 max-h-96 overflow-auto">{(data || []).map((a) => <p key={a.id}>{fmtDT(a.at)} · {a.actor.slice(0, 14)} · {a.action} · {a.entity} {a.entity_id.slice(0, 8)}</p>)}</div></Section>);
 }
 
+// supervised AI review: on/off, spending limits, review times, usage and recent runs (paid processing only within the limits)
+function AiReview() {
+  const { data, reload } = useFetch("/admin/intelligence");
+  const [f, setF] = useState(null);
+  useEffect(() => { if (data && !f) setF({ ...data.settings, times: (data.settings.review_times || []).join(", ") }); }, [data, f]);
+  if (!data || !f) return <Spinner />;
+  const save = async (over = {}) => {
+    const body = { ...f, ...over, review_times: (over.times ?? f.times).split(/[,\s]+/).filter(Boolean), daily_cap_usd: Number(f.daily_cap_usd), monthly_cap_usd: Number(f.monthly_cap_usd) };
+    delete body.times;
+    try { const r = await api.put("/admin/intelligence", body); setF({ ...r.data, times: r.data.review_times.join(", ") }); toast.success("Saved"); reload(); } catch (e) { toast.error(errMsg(e)); }
+  };
+  const run = async () => { try { const r = await api.post("/admin/intelligence/run"); toast.success(`Review: ${r.data.status}`); reload(); } catch (e) { toast.error(errMsg(e)); } };
+  const sp = data.spend || {};
+  const field = (k, label, extra = {}) => <label className="block text-[13px] text-[#56625a]">{label}<input className={inputCls} value={f[k] ?? ""} onChange={(e) => setF({ ...f, [k]: e.target.value })} data-testid={`ai-${k}`} {...extra} /></label>;
+  return (
+    <Section title="AI review (secondary safety net)">
+      <Card className="space-y-3 p-4" data-testid="ai-review-card">
+        <p className="text-[13px] text-[#56625a]">Reads ordinary, non-confidential chats against the records and lists possible gaps in each day's Requires attention. It never confirms, completes, cancels or charges anything.</p>
+        <p className="flex items-center justify-between text-[15px]"><span>Paid review ({f.model})</span>
+          <Btn variant={f.enabled ? "primary" : "outline"} onClick={() => save({ enabled: !f.enabled, provider: f.enabled ? f.provider : "anthropic" })} data-testid="ai-enabled-toggle">{f.enabled ? "On" : "Off"}</Btn></p>
+        <div className="grid grid-cols-2 gap-3">{field("daily_cap_usd", "Daily limit (USD)", { inputMode: "decimal" })}{field("monthly_cap_usd", "Monthly limit (USD)", { inputMode: "decimal" })}</div>
+        {field("times", "Review times, Dublin (e.g. 16:30, 21:30)")}
+        <div className="flex gap-2"><Btn variant="outline" onClick={() => save()} data-testid="ai-save">Save</Btn><Btn variant="outline" onClick={run} disabled={!f.enabled} data-testid="ai-run-now">Run review now</Btn></div>
+        <p className="text-[13px] text-[#56625a]" data-testid="ai-spend">Spent today ${Number(sp.day_usd || sp.today_usd || 0).toFixed(2)} · this month ${Number(sp.month_usd || 0).toFixed(2)} · key {data.anthropic_key_configured ? "set" : "missing"} · {data.open} open findings</p>
+        <div className="text-[13px] space-y-1" data-testid="ai-runs">{(data.runs || []).slice(0, 5).map((r) => <p key={r.id || r.at}>{fmtDT(r.at)} · <b>{r.status}</b>{r.kept != null ? ` · ${r.kept} new, ${r.already_recorded || 0} already recorded` : ""}{r.detail ? ` · ${r.detail}` : ""}</p>)}</div>
+      </Card>
+    </Section>
+  );
+}
+
+
 function Hri() {
   const { data, reload } = useFetch("/admin/hri");
   if (!data) return <Spinner />;
@@ -179,8 +210,8 @@ export default function Admin() {
   return (
     <div className="max-w-[900px] mx-auto pb-safe" data-testid="admin-page">
       <PageHeader title="Administration" subtitle="Technical admin rights do not include owner rates or confidential incidents." />
-      <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{["users", "roles", ...(sys ? ["hri", "staff", "health", "config", "audit", "demo"] : [])].map((k) => <Btn key={k} variant={tab === k ? "primary" : "ghost"} onClick={() => setTab(k)} data-testid={`admin-tab-${k}`}>{k}</Btn>)}</div>
-      {tab === "users" && <Users />}{tab === "roles" && <RoleMatrix />}{tab === "hri" && <Hri />}{tab === "staff" && <Wiw />}{tab === "health" && <><Reliability /><Health /><Processing /></>}{tab === "config" && <Config />}{tab === "audit" && <Audit />}
+      <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{["users", "roles", ...(sys ? ["hri", "staff", "ai", "health", "config", "audit", "demo"] : [])].map((k) => <Btn key={k} variant={tab === k ? "primary" : "ghost"} onClick={() => setTab(k)} data-testid={`admin-tab-${k}`}>{k}</Btn>)}</div>
+      {tab === "users" && <Users />}{tab === "roles" && <RoleMatrix />}{tab === "hri" && <Hri />}{tab === "staff" && <Wiw />}{tab === "ai" && <AiReview />}{tab === "health" && <><Reliability /><Health /><Processing /></>}{tab === "config" && <Config />}{tab === "audit" && <Audit />}
       {tab === "demo" && <Section title="Reset synthetic demo dataset"><Card className="space-y-2"><p className="text-sm">Deletes all operational demo records and recreates the fictional dataset. Your own account is kept.</p>
         <input className={inputCls} placeholder="Type RESET DEMO DATA" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="demo-reset-confirm" />
         <Btn variant="danger" disabled={confirm !== "RESET DEMO DATA"} onClick={async () => { try { await api.post("/admin/demo-reset", { confirm }); toast.success("Demo data reset"); } catch (e) { toast.error(errMsg(e)); } }} data-testid="demo-reset-btn">Reset</Btn></Card></Section>}

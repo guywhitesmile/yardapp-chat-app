@@ -80,7 +80,8 @@ async def blocked(job: dict) -> bool:
 async def claim(worker: str, scan: int = 25) -> dict | None:
     if not (await get_config("ai_processing", {"enabled": False})).get("enabled", False):
         return None  # AI reading switched off by an administrator: messages stay queued (nothing lost) and the app works as normal
-    if (await get_config("intelligence", {}) or {}).get("enabled"):
+    import intelligence
+    if (await intelligence.settings()).get("enabled"):
         return None  # one coordinated intelligence system: while the contextual review runs, per-message extraction never competes with it
     now = now_iso()
     cands = await find_all("processing_jobs", {"$or": [{"status": "queued", "run_at": {"$lte": now}}, {"status": "running", "lease_until": {"$lt": now}}]},

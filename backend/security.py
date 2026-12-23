@@ -292,7 +292,8 @@ async def cron_backup(request: Request):
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     from datetime import datetime, timezone
     auth = request.headers.get("authorization", "")
-    if not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:], os.environ["WEBHOOK_CRON_SECRET"]):
+    secret = os.environ.get("WEBHOOK_CRON_SECRET", "")
+    if not secret or not auth.startswith("Bearer ") or not hmac.compare_digest(auth[7:].encode(), secret.encode()):
         raise HTTPException(401, "Unauthorised")
     run_id = request.headers.get("x-webhook-id") or uid()
     if _main().cron_runs.find_one({"run_id": run_id}):

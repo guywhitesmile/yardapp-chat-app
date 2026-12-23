@@ -39,3 +39,19 @@ crons:
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
+  - name: ai-review-afternoon
+    description: "Supervised AI review of ordinary chats against the yard records at 16:30 Dublin time, before the evening reminders"
+    cron: "30 16 * * *"
+    timezone: "Europe/Dublin"
+    endpoint: "{{BASE_URL}}/api/cron/intelligence-review"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
+  - name: ai-review-final
+    description: "Final supervised AI review of the day's chats at 21:30 Dublin time"
+    cron: "30 21 * * *"
+    timezone: "Europe/Dublin"
+    endpoint: "{{BASE_URL}}/api/cron/intelligence-review"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

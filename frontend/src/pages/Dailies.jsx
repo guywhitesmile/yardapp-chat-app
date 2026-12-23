@@ -57,14 +57,18 @@ export const useDay = () => {
 };
 
 
-function Attention() {
-  const { data } = useFetch("/attention");
-  if (!data?.length) return null;
+function Attention({ date, isToday }) {
+  const me = useMe();
+  const { data: qs } = useFetch(isToday ? "/attention" : null, [isToday]);
+  const { data: ai } = useFetch(can(me, "meds.manage") ? `/intelligence/suggestions?date=${date}` : null, [date]);  // AI findings for this day only
+  const data = [...(qs || []), ...(ai || []).map((s) => ({ plain: { horses: [s.horse_name || s.horse_mention].filter(Boolean) } }))];
+  if (!data.length) return null;
   const names = [...new Set(data.map((x) => x.plain?.horses?.[0] || x.activity?.horse_names?.[0] || "").filter(Boolean))].slice(0, 2);
+  const nq = (qs || []).length, na = (ai || []).length;
   return (
-    <Link to="/dailies/attention" className="flex items-center gap-3 mx-4 mt-3 px-4 py-3 rounded-[16px] bg-[#FEF6E7] active:opacity-90" data-testid="dailies-attention-row">
+    <Link to={`/dailies/attention?date=${date}`} className="flex items-center gap-3 mx-4 mt-3 px-4 py-3 rounded-[16px] bg-[#FEF6E7] active:opacity-90" data-testid="dailies-attention-row">
       <span className="h-2 w-2 rounded-full bg-[#D97706] shrink-0" />
-      <span className="flex-1 text-[15px] min-w-0 truncate"><b className="font-semibold">{data.length} {data.length === 1 ? "question" : "questions"}</b><span className="text-[#56625a]"> · {names.join(", ")}</span></span>
+      <span className="flex-1 text-[15px] min-w-0 truncate"><b className="font-semibold">{[nq && `${nq} ${nq === 1 ? "question" : "questions"}`, na && `${na} to check`].filter(Boolean).join(" · ")}</b><span className="text-[#56625a]"> · {names.join(", ")}</span></span>
       <ChevronRight className="h-[18px] w-[18px] text-[#8a948c]" />
     </Link>
   );
@@ -115,7 +119,7 @@ export default function Dailies() {
       <ErrorNote error={error} />
       {loading && !d ? <Spinner /> : d && <>
         {/* the older Accounts & billing summary card is retired (history stays under You → Accounts & billing); Accounts is You → Accounts */}
-        {date === today && <Attention />}
+        <Attention date={date} isToday={date === today} />
         <div className="mt-2">
           {groups.map(([k, label, Icon]) => (
             <GroupRow key={k} to={`/dailies/c/${k}?date=${date}`} Icon={Icon} title={label} n={count(k)} testid={`diary-cat-${k}`} />
