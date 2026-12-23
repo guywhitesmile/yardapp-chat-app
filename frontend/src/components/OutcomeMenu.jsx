@@ -59,7 +59,7 @@ export function OutcomeMenu({ r, date, onDone, onPending, testid }) {
         <DropdownMenuTrigger onClick={(e) => e.stopPropagation()} className="h-9 w-9 rounded-full grid place-items-center text-[#6b746d] active:bg-[#eef1ea] shrink-0" aria-label="More options" data-testid={`${testid}-menu`}>
           <MoreHorizontal className="h-5 w-5" /></DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          {opts.map((o) => <DropdownMenuItem key={o} onClick={(e) => { e.stopPropagation(); o === "results_pending" ? onPending() : setAct(o); }} data-testid={`${testid}-opt-${o}`}>{LABEL[o]}</DropdownMenuItem>)}
+          {opts.map((o) => <DropdownMenuItem key={o} onClick={(e) => { e.stopPropagation(); o === "results_pending" ? onPending() : setAct(o); }} data-testid={`${testid}-opt-${o}`}>{o === "reopen" && ["cancelled", "confirmed_not_done"].includes(r.state) ? "Undo cancel / reopen" : LABEL[o]}</DropdownMenuItem>)}
         </DropdownMenuContent>
       </DropdownMenu>
       <Dialog open={!!act} onOpenChange={(v) => !v && setAct(null)}>

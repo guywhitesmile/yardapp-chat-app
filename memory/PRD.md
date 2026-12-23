@@ -1,5 +1,5 @@
 # YardApp — PRD, architecture and standing rules
-Last updated: 2026-12-23. Dated history: memory/CHANGELOG.md. Backlog: memory/ROADMAP.md.
+Last updated: 2026-12-23 (final corrections). Dated history: memory/CHANGELOG.md. Backlog: memory/ROADMAP.md.
 
 ## Original problem statement
 "YardApp — full build specification for Emergent, Version 2.0 | 2 December 2026 | Henry de Bromhead Racing" — a complete, integrated, mobile-first operational platform for a professional Irish racing yard of about 200 horses, replacing operational WhatsApp administration. Chats is the default landing screen (white iOS reference: seven exact groups, Ask YardApp or Search, chips, Archived, floating nav Chats/Tasks/Dailies/Horses/You). Feed with intelligent AI capture → human-confirmed records; intelligent tasks and reminders; horse register and history; Dailies with expandable Accounts; treatments, monitoring, vet, feed and exercise; clipping, farrier and chiropractor; racing; travel; staff, health and safety; accounts and billing; invoice inbox; mandatory duplicate prevention; Yardman adapter and migration; data architecture; roles, security and privacy; offline and reliability; acceptance tests 1–14. (The full specification text is held in the conversation and is authoritative.)
@@ -12,6 +12,7 @@ User choices (original build): Chats screen from the uploaded reference; email +
 - FastAPI + React PWA + MongoDB (MONGO_URL / DB_NAME). All routes under /api. Unique indexes give idempotency; `version` fields give optimistic concurrency; durable job worker; audit collection.
 - Structured chat input is authoritative. Dailies, professional portals, horse records and Accounts read the same activity records (`structured.py`, `activities.py`, `ledger.py`, `meds.py`, `portals.py`, `horses.py`).
 - Supervised AI review: `intelligence.py`, `intelligence_context.py`, `intelligence_budget.py`. Anthropic `claude-sonnet-5-6`; confidential/restricted chats removed before the request is built; output validated against evidence; findings only, never actions. Scheduled by `.emergent/crons.yml` (16:30, 21:30 Dublin) and checked by the reliability monitor.
+- Work lifecycle: `outcomes.py` (reschedule / cancel / not done / reopen on the same activity, per horse). Notifications, reminders (16:00), Henry summary (17:30) and the date-only Requires Attention: `notify_ops.py`. Quiet hours 21:00–06:30.
 - Times stored UTC, shown Europe/Dublin. Money is EUR Decimal strings.
 
 ## Roles

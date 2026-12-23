@@ -701,4 +701,13 @@
 - Real-model check on fictional data (audit/intel_eval.py): 7/7 planted discrepancies found, 0 from the confidential chat, a repeated Peptizole report folded into one finding, 22 s, about $0.06 per review.
 - Tests: audit suite 148 passed (new test_phase8.py, 7 tests); iteration_52 and iteration_53 browser and API passed.
 
+## 2026-12-23 Final targeted corrections (preview only, UNPUBLISHED). Report: audit/FINAL_CORRECTIONS_REPORT_2026-12-23.md
+- Owner choices: staff reminders 16:00, Henry summary 17:30, quiet hours 21:00–06:30 for everything, medication reminders to everyone with the confirm-medication right, staff told about the AI review.
+- AI defects A–E fixed (exact-day dose match, clip type, x-ray site/side, "Recorded with the form" checks for a real record and saved records auto-resolve findings, same-status amendments). Busy days drained in batches, backlog kept on a stop, each review slot monitored on its own. Admin shows the allowance left.
+- Stomach scope "Result pending" from Chats shows in the Vet portal, Dailies and horse record.
+- outcomes.py: POST /api/portal/outcome/{op_id} (reschedule / cancel / not done / reopen, per horse, reason required, version/state-checked). Three-dot OutcomeMenu in Dailies and portals.
+- notify_ops.py: combined supplier notifications, 16:00 reminders, 17:30 summary (crons), GET /api/dailies/attention (date-only dropdown), GET /api/portal/changes (2 s change watch).
+- Offline reopen stays signed in. "Not given" requires a reason on the server.
+- Tests: isolated 422 passed / 0 failed (regression + independent matrix, edge cases, 9/9 intelligence); then phase 8/9 + intelligence + shared Wi-Fi 28 passed; 100/200-user capacity all 200s; iteration_54 browser passed (its findings fixed). Real-model eval: 17/17 found, 0 confidential, $0.088.
+
 

@@ -84,7 +84,7 @@ export function Suggestions({ data, reload }) {
 
 export default function AttentionPage() {
   const [qp] = useSearchParams();
-  const day = qp.get("date") || "";
+  const day = qp.get("date") || todayDublin();
   const live = !day || day === todayDublin();  // the open questions are today's; a past day shows only that day's findings
   const { data, loading, reload } = useFetch(live ? "/attention" : null, [live]);
   const me = useMe();

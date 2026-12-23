@@ -199,7 +199,7 @@ async def day_attention(date: str = "", member: dict = Depends(active_member)):
     from core import TZ, now_dt, has_perm
     day = _day(date)
     today = today_local()
-    late = day < today or now_dt().astimezone(TZ).strftime("%H:%M") >= (await cfg())["reminders_at"]
+    late = day < today or (day == today and now_dt().astimezone(TZ).strftime("%H:%M") >= (await cfg())["reminders_at"])  # a future day is never overdue
     o = await outstanding(day, member)
     cats = []
     if o["meds"] and (day < today or late):
@@ -218,10 +218,16 @@ async def day_attention(date: str = "", member: dict = Depends(active_member)):
                      "items": [{"title": t.get("racecourse"), "line": "Horses not ticked as went / didn't go", "id": t.get("id")} for t in o["transport"]]})
     if day == today:
         import activities
-        qs = await activities.attention(member)
+        from core import local_date
+
+        def q_day(q):
+            a = q.get("activity") or {}
+            return a.get("planned_date") or (q.get("op") or {}).get("occurred_date") or local_date((q.get("plain") or {}).get("at") or (q.get("proposal") or {}).get("created_at") or now_dt().isoformat())
+        qs = [q for q in await activities.attention(member) if q_day(q) == day]  # only this day's questions
         if qs:
             cats.append({"key": "questions", "label": "Questions from the chats", "tone": "red", "link": f"/dailies/attention?date={day}",
-                         "items": [{"title": ", ".join((q.get("plain") or {}).get("horses") or []) or "Question", "line": (q.get("plain") or {}).get("understood") or "", "id": str(i)} for i, q in enumerate(qs)]})
+                         "items": [{"title": ", ".join((q.get("plain") or {}).get("horses") or (q.get("activity") or {}).get("horse_names") or []) or "Question",
+                                    "line": (q.get("plain") or {}).get("understood") or q.get("reason") or (q.get("activity") or {}).get("title") or "", "id": str(i)} for i, q in enumerate(qs)]})
     if has_perm(member, "meds.manage"):
         import intelligence
         covered = {(h, c) for c, rows in o["work"].items() for r in rows for h in r.get("horse_ids") or []} | \

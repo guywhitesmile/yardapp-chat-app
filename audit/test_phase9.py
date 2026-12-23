@@ -149,8 +149,10 @@ def test_reminders_go_only_to_the_responsible_team_once_and_summary_only_when_ne
     got = {n["user_id"] for n in DB.notifications.find({"dedupe_key": {"$regex": f"^remind:{day}"}, "body": {"$regex": "farrier"}})}
     assert farriers <= got and r2["recipients"] == 0 and r1["recipients"] >= len(farriers)
     assert not {u["user_id"] for u in DB.users.find({"role": "clipper"})} & got - farriers
+    DB.notifications.delete_many({"dedupe_key": {"$regex": f"^summary:{day}"}})  # the first call may already have sent today's single summary
     s = LOOP.run_until_complete(notify_ops.send_summary(day))
     assert s["sent"] >= 1 and any("farrier" in p for p in s["parts"])
+    assert LOOP.run_until_complete(notify_ops.send_summary(day))["sent"] == 0  # one summary per day, never repeated
 
 
 def test_requires_attention_is_for_the_selected_day_only():

@@ -70,6 +70,8 @@ async def outcome(op_id: str, body: OutcomeIn, member: dict = Depends(active_mem
             raise HTTPException(422, "Choose the new date")
         if new_date < today_local():
             raise HTTPException(422, "The new date can't be in the past")
+        if new_date == (op.get("occurred_date") or ""):
+            raise HTTPException(422, "Choose a different date")
     plans = await _plans_of(op)
     if not plans:
         raise HTTPException(409, "This work can't be changed here")
