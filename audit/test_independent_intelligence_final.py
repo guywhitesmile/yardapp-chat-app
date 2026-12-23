@@ -88,7 +88,7 @@ def test_400_message_cursor_does_not_drop_same_timestamp():
     ch = DB.channels.find_one({'name':'Work'})['id']
     prefix='auditcursor_'+uuid.uuid4().hex
     ts='2026-01-01T10:00:00+00:00'
-    DB.messages.insert_many([{'id':f'{prefix}_{i:04d}','channel_id':ch,'kind':'text','created_at':ts,'text':'AUDIT fixture'} for i in range(421)])
+    DB.messages.insert_many([{'id':f'{prefix}_{i:04d}','channel_id':ch,'kind':'text','created_at':ts,'text':'AUDIT fixture','author_id':'demo_trainer','client_id':f'{prefix}_{i:04d}'} for i in range(421)])
     try:
         scope=LOOP.run_until_complete(c.restricted_scope())
         a,cut=LOOP.run_until_complete(c.eligible_messages('2026-01-01T09:59:59+00:00','2026-01-01T10:00:01+00:00',400,scope))
