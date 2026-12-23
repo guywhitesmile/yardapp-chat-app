@@ -313,7 +313,7 @@ async def edit_transcript(mid: str, body: dict, member: dict = Depends(active_me
     m = await db.messages.find_one({"id": mid, "author_id": member["user_id"]}, {"_id": 0})
     if not m:
         raise HTTPException(404, "Not found")
-    await db.messages.update_one({"id": mid}, {"$set": {"transcript": body.get("transcript", ""), "transcript_edited": True,
+    await db.messages.update_one({"id": mid}, {"$set": {"transcript": body.get("transcript", ""), "transcript_edited": True, "updated_at": now_iso(),  # re-read by intelligence
                                                          "original_transcript": m.get("original_transcript") or m.get("transcript")}})
     if body.get("reanalyse"):
         from jobs import enqueue

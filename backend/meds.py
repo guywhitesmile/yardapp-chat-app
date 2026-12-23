@@ -210,8 +210,8 @@ async def meds_day(date: str = "", member: dict = Depends(active_member)):
     # courses with a confirmation on this day always show (also after an amendment or cancellation), so history is never lost
     on_day = await find_all("administrations", {"scheduled_date": day, "med_key": {"$type": "string"}}, limit=2000)
     extra = {a["instruction_id"] for a in on_day} - {c["id"] for c in cands}
-    if extra:
-        cands += await find_all("treatment_instructions", {"id": {"$in": list(extra)}}, limit=2000)
+    if extra:  # read directly: a withdrawn course's dose given that day stays visible as history (never as due)
+        cands += await db.treatment_instructions.find({"id": {"$in": list(extra)}}, {"_id": 0}).to_list(2000)
     cands = [c for c in cands if allowed is None or c["horse_id"] in allowed]
     hstate = await horse_states({c["horse_id"] for c in cands})
     cands = [c for c in cands if hstate.get(c["horse_id"]) != "gone"]  # a hidden test horse or one merged into another shows on that record only
@@ -319,12 +319,14 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
     ins = await _course(member, body.instruction_id)
     halt = halted_from(ins)
     if ins.get("withdrawn") or (halt and body.date >= halt):  # deleted message or stopped instruction: a tick queued on a phone before that is refused, never recorded
-        raise HTTPException(409, "This instruction was withdrawn — the course no longer exists")
+        raise HTTPException(409, "This instruction was withdrawn — the course no longer exists" if ins.get("withdrawn") or ins.get("status") == "withdrawn"
+                            else f"This course was {ins.get('status')} — nothing more is due")
     if (await horse_states([ins["horse_id"]])).get(ins["horse_id"]) in ("gone", "departed", "left"):
         raise HTTPException(409, "This horse is no longer in the yard register — nothing more is due on this course")
     _d(body.date)
     if ins["course"]["status"] != "scheduled" or not (ins["start_date"] <= body.date <= last_scheduled(ins)):
-        raise HTTPException(409, "This horse is no longer scheduled for that day — the course was changed or cancelled")
+        raise HTTPException(409, "This course was cancelled — nothing more is due" if ins["course"]["status"] == "cancelled"
+                            else "This horse is no longer scheduled for that day — the course was changed or cancelled")
     if body.date > today_local():
         raise HTTPException(422, "A dose can only be confirmed on or after its day")
     doses = ins["course"].get("doses") or 1

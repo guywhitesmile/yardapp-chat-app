@@ -687,3 +687,16 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Tested: iteration_47 (all 17 categories open in the sheet; 96%). The on-screen keyboard still needs a check on a real phone.
 
 
+## 2026-12-23 Final acceptance (preview; NOT deployed)
+- Audit fixes:
+  - courses on archived or merged horses are out of Dailies and the Vet Portal
+  - stopped or withdrawn courses are not due, and doses already given are kept
+  - role protection uses secondary roles
+  - cached screens are dropped when permissions shrink (60 s check)
+  - the intelligence checkpoint is a time|id cursor
+  - the restore check uses one holding collection
+- Tests: audit 126 passed (new audit/test_phase6.py); backend iter45/46/48: 40 passed; browser iteration_48 all workflows PASS
+- Report: audit/FINAL_ACCEPTANCE_REPORT_2026-12-23.md
+- Next: publish, then check the production crons and backup; device checks; Henry's pricing and ownership decisions
+
+
