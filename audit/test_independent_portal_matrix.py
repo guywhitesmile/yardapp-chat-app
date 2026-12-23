@@ -101,9 +101,9 @@ def test_instruction_to_supplier_to_both_dailies_horse_and_accounts(form,values)
     kwargs={'notes':note,**({'result':result} if result else {})}
     json_ok(tick(p,u,r,**kwargs))
     assert json_ok(tick(p,u,r,**kwargs)).get('repeat')
-    r2,=rows(p,u,h['id']); assert r2['done'] and r2['row_id']==r['row_id']
+    r2,=rows(p,u,h['id']); assert r2['done'] and r2['row_id']==r['row_id'] and r2['done']['done_by']==u
     for viewer in (TRAINER,STAFF):
-        done=dailyrow(viewer,r)['portal_done']; assert done['done_by']==u and done['notes']==note
+        done=dailyrow(viewer,r)['portal_done']; assert done['by']==DB.users.find_one({'user_id':u})['name'] and done['notes']==note
         if result: assert done['result']==result
     work=[w for w in detail(h)['work'] if w['op_id']==r['op_id']]
     assert len(work)==1 and work[0]['status']=='done' and work[0]['notes']==note
@@ -118,13 +118,13 @@ def test_instruction_to_supplier_to_both_dailies_horse_and_accounts(form,values)
 @pytest.mark.parametrize('proc',['Bloods','X-ray','Stomach scope'])
 def test_retrospective_completion_does_not_close_a_different_procedure(proc):
     h=new_horse(); other='X-ray' if proc!='X-ray' else 'Bloods'
-    post('vet_board',h,{'procedure':proc,'status':'Requested'})
+    post('vet_board',h,{'procedure':proc,'status':'Requested','date':(date.fromisoformat(today())-timedelta(days=1)).isoformat()})
     post('vet_board',h,{'procedure':other,'status':'Requested'})
     post('vet_board',h,{'procedure':proc,'status':'Completed','details':'AUDIT result'})
-    rs=rows('vet','audit_visiting_vet',h['id'])
-    expected=next(r for r in rs if r['procedure']==proc)
-    unrelated=next(r for r in rs if r['procedure']==other)
-    assert expected['done'] and not unrelated['done']
+    plans=list(DB.plans.find({'horse_id':h['id'],'form':'vet_board'}))
+    expected=next(r for r in plans if r['text'].split(' · ')[0]==proc)
+    unrelated=next(r for r in plans if r['text'].split(' · ')[0]==other)
+    assert expected['status']=='reported_completed' and unrelated['status']=='planned',[(r['text'],r['status']) for r in plans]
 
 
 def test_scope_result_pending_is_not_completed():
@@ -184,8 +184,8 @@ def test_monitoring_chat_to_horse_and_dailies(form,card,payload):
     if form!='bandages' or e['values']['status'] in ('Instruction','Applied','Changed'):
         # Leavers may be surfaced with oats, depending on category naming.
         for viewer in (TRAINER,STAFF):
-            cards=daily(viewer)['cards']
-            candidates=cards.get(card,[])+ (cards.get('oats_left',[]) if form=='leavers' else [])
+            d=daily(viewer);cards=d['cards']
+            candidates=d.get('leavers',[]) if form=='leavers' else cards.get(card,[])
             assert any(r.get('horse',{}).get('id')==h['id'] for r in candidates),(form,viewer,cards.keys())
     secs,_=accounts()
     assert not any(r.get('horse',{}).get('id')==h['id'] for s in secs.values() for r in s.get('horses',[]))
