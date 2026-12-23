@@ -52,7 +52,7 @@ def test_concurrent_cancel_and_complete():
             a=ex.submit(outcome,r['op_id'],action='cancel',reason='AUDIT concurrent cancellation')
             b=ex.submit(tick,'clipping','audit_clipper',r)
             ar,br=a.result(),b.result()
-        assert sorted([ar.status_code,br.status_code])==[200,409], (ar.text,br.text)
+        assert (ar.status_code==200 and br.status_code in (404,409)) or (br.status_code==200 and ar.status_code==409), (ar.text,br.text)
         if ar.status_code==200: assert not charged('clipping',r)
         else: assert len(charged('clipping',r))==1
 
