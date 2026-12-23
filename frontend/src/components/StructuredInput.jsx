@@ -124,7 +124,7 @@ function rank(horses, q, skip) {
 
 function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef, seen }) {
   const list = useMemo(() => rank(horses, draft.hq, skip), [horses, draft.hq, skip]);
-  const last = (h) => seen && <span className="ml-2 text-[12.5px] font-normal text-[#667781]" data-testid={`structured-last-seen-${h.id}`}>{seen[h.id] ? `last seen ${seen[h.id].date}` : "No recorded history"}</span>;
+  const last = (h) => seen && <span className="ml-2 text-[12.5px] font-normal text-[#667781]" data-testid={`structured-last-seen-${h.id}`}>{seen[h.id] ? `last seen ${new Date(seen[h.id].date.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short", year: "numeric" })}` : "No recorded history"}</span>;
   if (draft.horse) return (
     <div className="flex items-center justify-between h-9 px-3 rounded-lg bg-[#e4eae0] text-[15px]" data-testid="structured-horse-selected">
       <span className="font-medium truncate">{draft.horse.name}{last(draft.horse)}</span>

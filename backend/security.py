@@ -3,8 +3,6 @@ Sign-off needs every automated check passing, every manual item confirmed by a n
 import asyncio
 import hmac
 import os
-import subprocess
-import tempfile
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pymongo import MongoClient
@@ -48,33 +46,65 @@ def _main():
 
 
 def _dump(dbname: str) -> bytes:
-    with tempfile.NamedTemporaryFile(suffix=".gz") as f:
-        subprocess.run(["mongodump", f"--uri={os.environ['MONGO_URL']}", f"--db={dbname}", f"--archive={f.name}", "--gzip"], check=True,
-                       capture_output=True, timeout=600)
-        return open(f.name, "rb").read()
+    """Whole-database copy in pure Python (the live server has no mongodump): a gzip stream of BSON records, one per document,
+    each tagged with its collection, plus one marker record per collection so empty collections are kept too."""
+    import gzip
+    import io
+    import bson
+    buf = io.BytesIO()
+    src = _sync[dbname]
+    counts = {}
+    with gzip.GzipFile(fileobj=buf, mode="wb") as gz:
+        for c in sorted(src.list_collection_names()):
+            gz.write(bson.encode({"__c": c, "__new": True}))
+            counts[c] = 0
+            for d in src[c].find({}):
+                gz.write(bson.encode({"__c": c, "d": d}))
+                counts[c] += 1
+    return buf.getvalue(), counts
+
+
+def _restore_into(raw: bytes, tgt) -> None:
+    import gzip
+    import io
+    import bson
+    batch: dict = {}
+    empty = set()
+    for rec in bson.decode_file_iter(gzip.GzipFile(fileobj=io.BytesIO(raw))):
+        c = rec["__c"]
+        if rec.get("__new"):
+            empty.add(c)
+            continue
+        empty.discard(c)
+        batch.setdefault(c, []).append(rec["d"])
+        if len(batch[c]) >= 500:
+            tgt[c].insert_many(batch.pop(c), ordered=False, bypass_document_validation=True)
+    for c, docs in batch.items():
+        tgt[c].insert_many(docs, ordered=False, bypass_document_validation=True)
+    for c in empty - set(tgt.list_collection_names()):
+        tgt.create_collection(c)
 
 
 async def backup(env: str, by: str) -> dict:
     name = ENVS[env]
-    raw = await asyncio.to_thread(_dump, name)
-    rec = {"id": uid(), "env": env, "database": name, "at": real_now_iso(), "by": by, "size": len(raw),
+    raw, counts = await asyncio.to_thread(_dump, name)
+    rec = {"id": uid(), "env": env, "database": name, "at": real_now_iso(), "by": by, "size": len(raw), "format": "yardapp-bson-gz-1",
            "path": await put_bytes(f"backups/{name}/{uid()}.archive.gz", raw, "application/gzip"),
-           "collections": {c: _sync[name][c].estimated_document_count() for c in _sync[name].list_collection_names()}}
+           "collections": counts}
     _main().backups.insert_one({**rec})
     log.info("backup %s %s bytes", name, len(raw))
     return {k: v for k, v in rec.items() if k != "path"}
 
 
 def _restore_check(raw: bytes, src: str) -> dict:
-    """Restores into <db>_restorecheck (that throwaway namespace only) and compares document counts."""
+    """Restores into the separate database <db>_restorecheck (that throwaway copy only, emptied first) and counts what came back.
+    The live database is never written."""
     tgt = f"{src}_restorecheck"
-    with tempfile.NamedTemporaryFile(suffix=".gz") as f:
-        f.write(raw)
-        f.flush()
-        r = subprocess.run(["mongorestore", f"--uri={os.environ['MONGO_URL']}", f"--archive={f.name}", "--gzip", f"--nsFrom={src}.*", f"--nsTo={tgt}.*",
-                            "--drop", "--bypassDocumentValidation"], capture_output=True, text=True, timeout=600)
-        if r.returncode:
-            raise RuntimeError("mongorestore failed: " + (r.stderr or "")[-400:])
+    if tgt == src or not tgt.endswith("_restorecheck"):
+        raise RuntimeError("refused: restore target must be the separate _restorecheck database")
+    for c in _sync[tgt].list_collection_names():  # empty the throwaway restore-check copy only
+        _sync[tgt][c].delete_many({})
+    _restore_into(raw, _sync[tgt])
     return {c: _sync[tgt][c].count_documents({}) for c in _sync[tgt].list_collection_names()}
 
 
@@ -231,19 +261,27 @@ async def api_restore_test(body: dict, member: dict = Depends(admin)):
 
 
 async def _scheduled(run_id: str, by: str = "schedule"):
-    try:
-        for env in ("replay", "main"):
+    """The live database first, then the replay copy if this server has one. Each is backed up and restore-checked on its own, so
+    one failing never stops the other; any failure is recorded on the run and raised by the reliability monitor."""
+    errors, done = [], []
+    for env in ("main", "replay"):
+        if env == "replay" and not _sync[ENVS["replay"]].list_collection_names():
+            continue
+        try:
             b = await backup(env, by)
-            if env == "replay":
-                try:
-                    await restore_test(b["id"], by)
-                except Exception as e:  # one retry; a second failure is recorded and shown on the checkpoint
-                    log.warning("restore test retry after: %s", e)
-                    await restore_test(b["id"], by)
-        _main().cron_runs.update_one({"run_id": run_id}, {"$set": {"status": "done", "finished_at": real_now_iso()}})
-    except Exception as e:
-        log.error("scheduled backup failed: %s", e)
-        _main().cron_runs.update_one({"run_id": run_id}, {"$set": {"status": "failed", "error": str(e)[-500:]}})
+            try:
+                t = await restore_test(b["id"], by)
+            except Exception as e:  # one retry; a second failure is recorded
+                log.warning("restore test retry after: %s", e)
+                t = await restore_test(b["id"], by)
+            if not t["passed"]:
+                raise RuntimeError(f"restore check differences: {str(t['differences'])[:300]}")
+            done.append({"env": env, "backup_id": b["id"], "size": b["size"], "restore_test": t["id"]})
+        except Exception as e:
+            log.error("scheduled backup of %s failed: %s", env, e)
+            errors.append(f"{env}: {str(e)[-300:]}")
+    _main().cron_runs.update_one({"run_id": run_id}, {"$set": {"status": "failed" if errors else "done", "error": "; ".join(errors) or None,
+                                                              "finished_at": real_now_iso(), "results": done}})
 
 
 def scheduled_window(at_utc) -> bool:

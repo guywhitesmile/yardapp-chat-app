@@ -132,7 +132,8 @@ async def backfill():
 def _adm_view(a: dict | None) -> dict | None:
     if not a:
         return None
-    return {"id": a["id"], "status": a["status"], "administered_at": a.get("administered_at"), "recorded_at": a.get("recorded_at"),
+    return {"id": a["id"], "status": a["status"], "administered_at": a.get("administered_at"), "administered_on": a.get("administered_on") or a.get("scheduled_date"),
+            "time_known": bool(a.get("administered_at")), "recorded_at": a.get("recorded_at"),
             "by": a.get("administered_by"), "by_name": a.get("confirmed_by_name"), "reason": a.get("reason"), "tubes": a.get("tubes")}
 
 
@@ -314,9 +315,11 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
                                                               **({"product": ins["product"]} if other else {})})
     if others:
         raise HTTPException(409, "Two instructions overlap for this horse — ask the trainer, vet or barn manager to cancel one first")
-    at = body.administered_at or now_iso()
-    p = parse_dt(at)
-    if not p or p > now_dt() + timedelta(minutes=5):
+    # when it was given vs when it was entered: a dose ticked later for an earlier day gets that day, never the recording time
+    late = not body.administered_at and body.date < today_local()
+    at = body.administered_at or (None if late else now_iso())
+    p = parse_dt(at) if at else None
+    if at and (not p or p > now_dt() + timedelta(minutes=5) or p.astimezone(TZ).strftime("%Y-%m-%d") > body.date):
         raise HTTPException(422, "Administration time is not valid")
     label = label_of(ins)
     tubes = body.tubes if body.status == "given" and not COURSES[ins["course"]["type"]].get("no_tubes") else None  # antibiotics and other medication aren't given in tubes
@@ -339,7 +342,7 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
     doc = base_doc(member["user_id"], instruction_id=ins["id"], horse_id=ins["horse_id"], product=label, medication=ins["course"]["type"],
                    planned_dose=str(tubes) if tubes else "", unit=(" tube" if tubes == 1 else " tubes") if tubes else "", route="",
                    tubes=tubes, due_at=f"{body.date}T12:00:00+00:00", local_date=body.date, scheduled_date=body.date,
-                   status="given" if body.status == "given" else "omitted", administered_at=at, administered_by=member["user_id"],
+                   status="given" if body.status == "given" else "omitted", administered_at=at, administered_on=body.date, time_known=bool(at), administered_by=member["user_id"],
                    confirmed_by_name=member.get("name"), recorded_at=now_iso(), reason=body.reason, client_id=body.client_id,
                    occurrence_key=f"med:{ins['id']}:{body.date}:{uid()}", med_key=med_key, dose=body.dose, source=src,
                    effects="pending", doses_per_day=doses, day_no=(_d(body.date) - _d(ins['start_date'])).days + 1, course_days=_days(ins['start_date'], ins['end_date']))
@@ -360,14 +363,16 @@ async def _adm_effects(doc: dict):
     tubes, doses, by = doc.get("tubes"), doc.get("doses_per_day") or 1, doc.get("confirmed_by_name")
     what = (f"given ({tubes_txt(tubes)})" if tubes else "given") if doc["status"] == "given" else "not given"
     part = f" (dose {doc['dose']} of {doses})" if doses > 1 else ""
-    await record_event(doc["administered_by"], f"administration.{doc['status']}", [doc["horse_id"]], doc["administered_at"],
-                       f"{doc['product']} {what}{part} — confirmed by {by} (day {doc.get('day_no')} of {doc.get('course_days')})",
+    when = doc.get("administered_at") or f"{doc.get('administered_on') or doc['scheduled_date']}T12:00:00+00:00"  # time not given: placed on its day
+    late = "" if doc.get("administered_at") else f" — given on {doc.get('administered_on') or doc['scheduled_date']}, time not recorded, entered {str(doc.get('recorded_at'))[:16].replace('T', ' ')} UTC"
+    await record_event(doc["administered_by"], f"administration.{doc['status']}", [doc["horse_id"]], when,
+                       f"{doc['product']} {what}{part} — confirmed by {by} (day {doc.get('day_no')} of {doc.get('course_days')}){late}",
                        ref={"collection": "administrations", "id": doc["id"]}, source=doc.get("source"), status="confirmed" if doc["status"] == "given" else "observed",
                        idem_key=f"adm|{doc['id']}")
     if ins.get("op_id"):
         await db.operations.update_one({"id": ins["op_id"], "history.administration.id": {"$ne": doc["id"]}},
                                        {"$addToSet": {"links": {"collection": "administrations", "id": doc["id"], "role": "administration"}},
-                                        "$push": {"history": {"at": doc["administered_at"], "processed_at": now_iso(), "by": doc["administered_by"],
+                                        "$push": {"history": {"at": when, "processed_at": now_iso(), "by": doc["administered_by"],
                                                               "administration": {"id": doc["id"], "status": doc["status"], "date": doc["scheduled_date"]}}}})
     if not await db.audit.find_one({"action": "medication.confirm", "entity_id": doc["id"]}, {"_id": 1}):
         await audit(doc["administered_by"], "medication.confirm", "administration", doc["id"], {"instruction_id": doc["instruction_id"], "date": doc["scheduled_date"], "status": doc["status"]})

@@ -34,6 +34,7 @@ async def refresh(trigger: str, day_from: str, day_to: str) -> dict:
             log.warning("HRI results failed: %s", msg)
             return {"error": msg}
         yard = await _yard_horses()
+        gone = await _yard_horses(departed=True)  # a horse that ran here and has since left keeps its result
         n = 0
         for m in meetings:
             if not m["date"] or not m["racecourse"]:
@@ -44,7 +45,7 @@ async def refresh(trigger: str, day_from: str, day_to: str) -> dict:
             await db.hri_result_meetings.update_one({"key": f"{m['date']}|{course}"}, {"$set": {"date": m["date"], "racecourse": course, "complete": complete, "fetched_at": started}}, upsert=True)
             for r in m["races"]:
                 for x in r["runners"]:
-                    h = yard.get(x["horse_name"].casefold()) or yard.get(_key(x["horse_name"]))
+                    h = yard.get(x["horse_name"].casefold()) or yard.get(_key(x["horse_name"])) or gone.get(x["horse_name"].casefold()) or gone.get(_key(x["horse_name"]))
                     if not h and TRAINER not in (x.get("trainer") or "").casefold():
                         continue
                     k = f"{m['date']}|{course}|{_key(x['horse_name'])}"

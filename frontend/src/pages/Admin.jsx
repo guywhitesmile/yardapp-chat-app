@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
 import { PageHeader, Spinner, Section, Btn, Card, inputCls } from "@/components/Shell";
+import { useMe, can } from "@/App";
 
 function Groups({ u }) {
   const { data, reload } = useFetch("/admin/channels");
@@ -16,22 +17,69 @@ function Groups({ u }) {
 
 function Users() {
   const { data, reload } = useFetch("/users");
+  const chans = useFetch("/admin/channels").data || [];
   const focus = useSearchParams()[0].get("user");  // opened from a "waiting for approval" notification
   const [open, setOpen] = useState(focus);
+  const [show, setShow] = useState("all");
+  const [sel, setSel] = useState([]);
+  const [bulk, setBulk] = useState({ role: "yard_staff", add_channels: [] });
   useEffect(() => {
     if (data && focus) document.querySelector(`[data-testid="user-row-${focus}"]`)?.scrollIntoView({ block: "center" });
   }, [data, focus]);
   const set = async (u, body, path = "") => { try { path ? await api.patch(`/users/${u}/role`, body) : await api.patch(`/users/${u}`, body); toast.success("Saved"); reload(); } catch (e) { toast.error(errMsg(e)); } };
   if (!data) return <Spinner />;
-  return (<Section title="People & roles">{data.users.map((u) => (
+  const st = (u) => (u.active === false ? "revoked" : u.role === "pending" ? "pending" : "active");
+  const people = data.users.filter((u) => show === "all" || st(u) === show);
+  const runBulk = async () => {
+    try { const r = (await api.post("/users/bulk", { user_ids: sel, ...bulk })).data; toast.success(`${r.done.length} updated${r.refused.length ? `, ${r.refused.length} refused: ${r.refused[0].reason}` : ""}`); setSel([]); reload(); } catch (e) { toast.error(errMsg(e)); }
+  };
+  const STATUS = { pending: ["Awaiting approval", "bg-[#FFF7ED] text-[#9A3412]"], active: ["Active", "bg-[#E7F6EC] text-[#166534]"], revoked: ["Revoked", "bg-[#FEF2F2] text-[#B91C1C]"] };
+  return (<Section title="Personnel">
+    <div className="flex gap-2 flex-wrap mb-2">{[["all", "Everyone"], ["pending", "Awaiting approval"], ["active", "Active"], ["revoked", "Revoked"]].map(([k, l]) => (
+      <Btn key={k} variant={show === k ? "primary" : "ghost"} onClick={() => { setShow(k); setSel([]); }} data-testid={`people-filter-${k}`}>{l} ({k === "all" ? data.users.length : data.users.filter((u) => st(u) === k).length})</Btn>))}</div>
+    {sel.length > 0 && <Card className="mb-2 space-y-2" data-testid="bulk-bar">
+      <b className="text-sm">{sel.length} selected — approve / assign role</b>
+      <select className={inputCls} value={bulk.role} onChange={(e) => setBulk({ ...bulk, role: e.target.value })} data-testid="bulk-role">{data.roles.filter((r) => r.key !== "pending").map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">{chans.map((c) => <label key={c.id} className="text-xs flex gap-1 items-center"><input type="checkbox" checked={bulk.add_channels.includes(c.id)}
+        onChange={(e) => setBulk({ ...bulk, add_channels: e.target.checked ? [...bulk.add_channels, c.id] : bulk.add_channels.filter((x) => x !== c.id) })} data-testid={`bulk-group-${c.id}`} />{c.name}</label>)}</div>
+      <Btn onClick={runBulk} data-testid="bulk-apply">Apply to {sel.length}</Btn>
+    </Card>}
+    {people.map((u) => (
     <div key={u.user_id} className={`py-2 border-b text-sm flex flex-wrap items-center gap-2 ${u.user_id === focus ? "bg-[#e8efe9] -mx-2 px-2 rounded-lg ring-2 ring-[#1f3a2e]" : ""}`} data-testid={`user-row-${u.user_id}`}>
-      <span className="flex-1 min-w-[160px]"><b>{u.name}</b> {u.demo && <span className="text-[10px] text-[#92400e]">DEMO</span>}<br /><span className="text-xs text-[#6b7280]">{[u.email, u.phone].filter(Boolean).join(" · ") || "no login"}</span></span>
+      <input type="checkbox" checked={sel.includes(u.user_id)} onChange={(e) => setSel(e.target.checked ? [...sel, u.user_id] : sel.filter((x) => x !== u.user_id))} data-testid={`user-select-${u.user_id}`} />
+      <span className="flex-1 min-w-[160px]"><b>{u.name}</b> {u.demo && <span className="text-[10px] text-[#92400e]">DEMO</span>}
+        <span className={`ml-1 text-[10.5px] font-semibold px-1.5 py-0.5 rounded-full ${STATUS[st(u)][1]}`} data-testid={`user-status-${u.user_id}`}>{STATUS[st(u)][0]}</span><br />
+        <span className="text-xs text-[#6b7280]">{[u.phone, u.email].filter(Boolean).join(" · ") || "no login"}{u.created_at ? ` · registered ${fmtDT(u.created_at)}` : ""}</span></span>
       <select className={`${inputCls} w-44`} value={u.role} onChange={(e) => set(u.user_id, { role: e.target.value }, "role")} data-testid={`user-role-${u.user_id}`}>{data.roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}</select>
       <label className="text-xs flex gap-1"><input type="checkbox" checked={!!u.incident_access} onChange={(e) => set(u.user_id, { incident_access: e.target.checked })} />incidents</label>
-      <Btn variant="ghost" onClick={() => setOpen(open === u.user_id ? null : u.user_id)} data-testid={`user-groups-btn-${u.user_id}`}>Groups</Btn>
+      <Btn variant="ghost" onClick={() => setOpen(open === u.user_id ? null : u.user_id)} data-testid={`user-groups-btn-${u.user_id}`}>Groups & roles</Btn>
       <Btn variant={u.active === false ? "primary" : "danger"} onClick={() => set(u.user_id, { active: u.active === false })} data-testid={`user-active-${u.user_id}`}>{u.active === false ? "Restore" : "Revoke"}</Btn>
-      {open === u.user_id && <Groups u={u} />}
-    </div>))}<p className="text-xs text-[#6b7280] mt-2">New sign-ups wait as “Awaiting approval” until given a role. Invite people from Manage → Users & Auth.</p></Section>);
+      {open === u.user_id && <><Groups u={u} />
+        <div className="w-full flex flex-wrap gap-x-4 gap-y-1 pl-1 pb-1" data-testid={`user-extra-${u.user_id}`}><span className="text-xs font-semibold">Also:</span>{data.roles.filter((r) => !["pending", u.role].includes(r.key)).map((r) => (
+          <label key={r.key} className="text-xs flex gap-1 items-center"><input type="checkbox" checked={(u.extra_roles || []).includes(r.key)}
+            onChange={(e) => set(u.user_id, { role: u.role, extra_roles: e.target.checked ? [...(u.extra_roles || []), r.key] : (u.extra_roles || []).filter((x) => x !== r.key) }, "role")} data-testid={`user-extra-${u.user_id}-${r.key}`} />{r.label}</label>))}</div></>}
+    </div>))}<p className="text-xs text-[#6b7280] mt-2">New staff register with their mobile number and full name, then wait here as “Awaiting approval” until given a role and chat groups.</p></Section>);
+}
+
+function RoleMatrix() {
+  const { data, reload } = useFetch("/admin/role-matrix");
+  const [grid, setGrid] = useState(null);
+  useEffect(() => { if (data) setGrid(data.grid); }, [data]);
+  if (!data || !grid) return <Spinner />;
+  const locked = (p, r) => data.locked.some(([lp, lr]) => lp === p && lr === r) || (p === "system.admin");
+  const flip = (p, r) => setGrid({ ...grid, [p]: grid[p].includes(r) ? grid[p].filter((x) => x !== r) : [...grid[p], r] });
+  const save = async () => { try { await api.put("/admin/role-matrix", { grid }); toast.success("Role permissions saved — everyone with these roles is updated"); reload(); } catch (e) { toast.error(errMsg(e)); } };
+  return (<Section title="Role permissions">
+    <div className="overflow-auto ya-scroll max-h-[70vh] border rounded-lg" data-testid="role-matrix">
+      <table className="text-[11.5px] border-collapse"><thead><tr><th className="sticky left-0 top-0 z-20 bg-white p-1.5 text-left">Role</th>
+        {data.perms.map((p) => <th key={p.key} className="sticky top-0 z-10 bg-white p-1 font-medium align-bottom"><span className="block w-[74px] leading-tight">{p.label}</span></th>)}</tr></thead>
+        <tbody>{data.roles.map((r) => (<tr key={r.key} className="border-t"><th className="sticky left-0 bg-white p-1.5 text-left whitespace-nowrap font-semibold">{r.label}</th>
+          {data.perms.map((p) => <td key={p.key} className="text-center p-1"><input type="checkbox" disabled={!data.editable || locked(p.key, r.key)} checked={grid[p.key].includes(r.key)}
+            onChange={() => flip(p.key, r.key)} data-testid={`matrix-${r.key}-${p.key}`} /></td>)}</tr>))}</tbody></table>
+    </div>
+    {data.editable && <div className="flex gap-2 mt-2"><Btn onClick={save} data-testid="matrix-save">Save</Btn><Btn variant="ghost" onClick={() => setGrid(data.grid)} data-testid="matrix-reset">Undo changes</Btn></div>}
+    <p className="text-xs text-[#6b7280] mt-2">Changes apply to everyone holding the role. Chat-group membership and confidential chats are controlled separately. System administration and personnel access for the trainer and administrators can't be removed.</p>
+  </Section>);
 }
 
 function Health() {
@@ -124,13 +172,15 @@ function Wiw() {
 }
 
 export default function Admin() {
+  const me = useMe();
+  const sys = can(me, "system.admin");
   const [tab, setTab] = useState("users");
   const [confirm, setConfirm] = useState("");
   return (
     <div className="max-w-[900px] mx-auto pb-safe" data-testid="admin-page">
       <PageHeader title="Administration" subtitle="Technical admin rights do not include owner rates or confidential incidents." />
-      <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{["users", "hri", "staff", "health", "config", "audit", "demo"].map((k) => <Btn key={k} variant={tab === k ? "primary" : "ghost"} onClick={() => setTab(k)} data-testid={`admin-tab-${k}`}>{k}</Btn>)}</div>
-      {tab === "users" && <Users />}{tab === "hri" && <Hri />}{tab === "staff" && <Wiw />}{tab === "health" && <><Reliability /><Health /><Processing /></>}{tab === "config" && <Config />}{tab === "audit" && <Audit />}
+      <div className="flex gap-2 px-4 pt-3 overflow-x-auto ya-scroll">{["users", "roles", ...(sys ? ["hri", "staff", "health", "config", "audit", "demo"] : [])].map((k) => <Btn key={k} variant={tab === k ? "primary" : "ghost"} onClick={() => setTab(k)} data-testid={`admin-tab-${k}`}>{k}</Btn>)}</div>
+      {tab === "users" && <Users />}{tab === "roles" && <RoleMatrix />}{tab === "hri" && <Hri />}{tab === "staff" && <Wiw />}{tab === "health" && <><Reliability /><Health /><Processing /></>}{tab === "config" && <Config />}{tab === "audit" && <Audit />}
       {tab === "demo" && <Section title="Reset synthetic demo dataset"><Card className="space-y-2"><p className="text-sm">Deletes all operational demo records and recreates the fictional dataset. Your own account is kept.</p>
         <input className={inputCls} placeholder="Type RESET DEMO DATA" value={confirm} onChange={(e) => setConfirm(e.target.value)} data-testid="demo-reset-confirm" />
         <Btn variant="danger" disabled={confirm !== "RESET DEMO DATA"} onClick={async () => { try { await api.post("/admin/demo-reset", { confirm }); toast.success("Demo data reset"); } catch (e) { toast.error(errMsg(e)); } }} data-testid="demo-reset-btn">Reset</Btn></Card></Section>}

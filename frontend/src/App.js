@@ -147,6 +147,8 @@ function Signed() {
     });
     loadMe();
     setSnapOwner(me?.user_id);
+    const onRevoked = () => { setSnapOwner(null); setMe(null); setErr("Your access to YardApp has been removed. Speak to Henry or an administrator."); };
+    window.addEventListener("ya:revoked", onRevoked);
     // keep the saved Chats list fresh on every page, so the next open already shows the latest messages
     const syncChats = () => {
       if (isPortal()) return;  // vets and drivers have no chats or yard Dailies
@@ -155,12 +157,19 @@ function Signed() {
     };
     const poll = setInterval(() => { if (document.visibilityState === "visible") syncChats(); }, 4000);
     // today's Dailies kept ready too, so the Dailies tab opens with every number already there
-    const warm = setTimeout(() => { if (!isPortal()) warmDay(); }, 1500);
+    const warm = setTimeout(() => {
+      if (isPortal()) return;
+      warmDay();
+      // the horse list for structured input, kept ready on the phone for instant and offline horse choice
+      api.get("/horses", { params: { status: "active" } }).then((r) => writeCache("/horses?status=active", r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {});
+    }, 1500);
     const warmPoll = setInterval(() => { if (document.visibilityState === "visible" && !isPortal()) warmDay(); }, 30000);
     unlockSound();
     const stopSnap = startSnapshots();
+    const onShow = () => { if (document.visibilityState === "visible") loadMe(); };  // role changes and revoked access are picked up on return
     document.addEventListener("visibilitychange", syncChats);
-    return () => { stopSnap(); clearTimeout(timer); clearTimeout(warm); clearInterval(warmPoll); clearInterval(poll); document.removeEventListener("visibilitychange", syncChats); };
+    document.addEventListener("visibilitychange", onShow);
+    return () => { stopSnap(); clearTimeout(timer); clearTimeout(warm); clearInterval(warmPoll); clearInterval(poll); document.removeEventListener("visibilitychange", syncChats); document.removeEventListener("visibilitychange", onShow); window.removeEventListener("ya:revoked", onRevoked); };
   }, [clerk]);
   useReliableSending(me);
   // waiting for approval: keep checking, so the moment an administrator sets a role the app opens by itself

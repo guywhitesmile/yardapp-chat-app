@@ -250,10 +250,13 @@ function NewTrip({ date, setDay }) {
   const horses = useFetch(open ? "/portal/horses" : null, [open]);
   const staff = useFetch(open ? "/portal/staff" : null, [open]);
   const toggle = (k, id) => setF((x) => ({ ...x, [k]: x[k].includes(id) ? x[k].filter((y) => y !== id) : [...x[k], id] }));
+  const cid = useRef(`trip-${crypto.randomUUID()}`);  // the same trip if saving is retried after losing signal
   const save = async () => {
     try {
-      const res = (await api.post("/portal/transport/custom", { ...f, date: tripDate, client_id: `trip-${crypto.randomUUID()}`, total_miles: f.total_miles ? parseFloat(f.total_miles) : null })).data;
+      const res = (await api.post("/portal/transport/custom", { ...f, date: tripDate, client_id: cid.current, total_miles: f.total_miles ? parseFloat(f.total_miles) : null })).data;
+      cid.current = `trip-${crypto.randomUUID()}`;
       if (tripDate === date) setDay(res); else toast.success(`Trip added for ${tripDate}`);
+      setTripDate(date);  // the next trip starts on the day being viewed again
       setOpen(false); setF({ destination: "", horse_ids: [], staff_ids: [], notes: "", total_miles: "" });
     } catch (e) { toast.error(errMsg(e)); }
   };

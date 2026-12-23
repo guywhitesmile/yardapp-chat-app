@@ -259,6 +259,7 @@ async def _tick(kind: str, body: VetDoneIn, member: dict):
             await _tick_effects(kind, row["done"])
         if row["done"].get("via") == "chats":
             raise HTTPException(409, "Already completed in Chats")
+        await _clash(kind, row, row["done"], body, member)
         return {"ok": True, "repeat": True}
     if row["state"] == "cancelled":
         raise HTTPException(409, "This request was cancelled")
@@ -288,11 +289,31 @@ async def _tick(kind: str, body: VetDoneIn, member: dict):
     try:  # only one tick wins when two phones tick at the same moment (unique date + row)
         r = await db[coll].update_one({"date": day, "row_id": body.row_id, "done": {"$ne": True}}, {"$set": doc}, upsert=True)
     except DuplicateKeyError:
-        return {"ok": True, "repeat": True}
-    if not (r.modified_count or r.upserted_id):
+        r = None
+    if not (r and (r.modified_count or r.upserted_id)):
+        await _clash(kind, row, await db[coll].find_one({"date": day, "row_id": body.row_id}, {"_id": 0}) or {}, body, member)
         return {"ok": True, "repeat": True}
     await _tick_effects(kind, doc)
+    if await db.operations.find_one({"id": row["op_id"], "withdrawn": True}, {"_id": 1}):
+        # the instruction was deleted while this was being saved: the professional's findings are kept and shown on the horse, never lost
+        await db[coll].update_one({"date": day, "row_id": body.row_id}, {"$set": {"instruction_withdrawn": True}})
+        await record_event(member["user_id"], f"{kind}.findings_kept", row["horse_ids"], now_iso(),
+                           f"{row['title']}: {word} by {member.get('name')} after the instruction was withdrawn" + (f" — result: {result}" if result else "") + (f" — notes: {notes}" if notes else ""),
+                           ref={"collection": coll, "id": f"{day}|{body.row_id}"}, status="observed", idem_key=f"kept|{coll}|{day}|{body.row_id}")
+        raise HTTPException(409, "This instruction was withdrawn while you were saving — your findings were kept on the horse's record")
     return {"ok": True}
+
+
+async def _clash(kind: str, row: dict, existing: dict, body, member: dict):
+    """A second, different result for work already completed is refused and kept on the horse record, never silently dropped."""
+    new = (body.result or "").strip()
+    if not new or new == (existing.get("result") or "").strip():
+        return
+    await record_event(member["user_id"], f"{kind}.result_conflict", row["horse_ids"], now_iso(),
+                       f"{row['title']}: a different result from {member.get('name')} was not applied — {new[:500]}",
+                       ref={"collection": JOBS[kind][0], "id": f"{row.get('row_id')}"}, status="observed", idem_key=f"clash|{kind}|{row.get('row_id')}|{member['user_id']}|{new[:80]}")
+    raise HTTPException(409, f"Already completed by {existing.get('done_by_name') or 'someone else'}" + (f" with result: {existing['result'][:200]}" if existing.get("result") else "")
+                        + " — your text was kept on the horse's record; untick to correct")
 
 
 async def recover_effects(stale_s: int = 60) -> int:

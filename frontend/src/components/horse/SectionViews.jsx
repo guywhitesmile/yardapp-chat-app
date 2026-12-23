@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, useContext, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, MessageCircle, FileText } from "lucide-react";
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
@@ -53,16 +53,18 @@ function CourseLog({ c, id }) {
         const [l, cls] = DAY[d.state] || [d.state, ""];
         return (<span key={d.date} className="flex justify-between gap-2 text-[12.5px] py-[1px]" data-testid={`course-day-${id}-${d.date}`}>
           <span className="text-[#4B5563] tnum">{dm(d.date)}{d.outside_schedule ? " (outside current dates)" : ""}</span>
-          <span className={`font-semibold ${cls} text-right`}>{l}{d.adm?.tubes ? ` · ${d.adm.tubes} tube${d.adm.tubes === 1 ? "" : "s"}` : ""}{d.adm ? ` · ${d.adm.by_name} ${fmtTime(d.adm.administered_at)}` : ""}</span>
+          <span className={`font-semibold ${cls} text-right`}>{l}{d.adm?.tubes ? ` · ${d.adm.tubes} tube${d.adm.tubes === 1 ? "" : "s"}` : ""}{d.adm ? ` · ${d.adm.by_name} ${d.adm.administered_at ? fmtTime(d.adm.administered_at) : "(time not recorded)"}` : ""}</span>
         </span>);
       })}
     </span>
   );
 }
 
-function MedRow({ t, onOpen }) {
+function MedRow({ t, onOpen, past }) {
+  const [open, setOpen] = useState(!past);
   const reported = t.status === "draft";
-  const pill = t.course_log ? COURSE_PILL[t.course_log.status] : null;
+  const ended = t.course_log?.status === "scheduled" && t.end_date && t.end_date.slice(0, 10) < new Date().toISOString().slice(0, 10);
+  const pill = t.course_log ? (ended ? { label: "Course finished", cls: "bg-[#F3F4F6] text-[#374151]" } : COURSE_PILL[t.course_log.status]) : null;
   return (
     <button onClick={() => t.op_id && onOpen(t.op_id)} className="w-full text-left py-3 border-b border-[#F0F1F3]" data-testid={`rec-med-${t.id}`}>
       <span className="flex items-center justify-between gap-2"><b className="text-[15.5px]">{t.product}</b><Pill k={pill || (reported ? { label: "Instruction · reported", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" } : { label: (t.status || "").replaceAll("_", " ") || "Recorded", cls: "bg-[#EEF2FF] text-[#3730A3]" })} /></span>
@@ -72,7 +74,9 @@ function MedRow({ t, onOpen }) {
       </span>
       {[t.dose && `${t.dose}${t.unit || ""}`, t.route, t.frequency, t.notes].filter(Boolean).length > 0 && <small className="block mt-1 text-[13px] text-[#4B5563]">{[t.dose && `${t.dose}${t.unit || ""}`, t.route, t.frequency, t.notes].filter(Boolean).join(" · ")}</small>}
       <span className="block mt-1"><ChatLink to={chatLink(t.source)} /></span>
-      {t.course_log && <CourseLog c={t.course_log} id={t.id} />}
+      {t.course_log && (open ? <CourseLog c={t.course_log} id={t.id} />
+        : <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setOpen(true); }} className="block mt-1.5 text-[12.5px] font-semibold text-[#1f3a2e]" data-testid={`course-expand-${t.id}`}>
+          {t.course_log.given}/{t.course_log.total} doses confirmed · show each day</span>)}
     </button>
   );
 }
@@ -84,7 +88,7 @@ export function Medication({ h, ops, hid, onOpen }) {
     <Sub>Current</Sub>{g.current.length ? g.current.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} />) : <Empty>Nothing running from the records.</Empty>}
     {g.upcoming.length > 0 && <><Sub>Upcoming</Sub>{g.upcoming.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} />)}</>}
     {other.length > 0 && <><Sub>Other medication messages</Sub>{other.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
-    {g.previous.length > 0 && <><Sub>Previous</Sub>{g.previous.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} />)}</>}
+    {g.previous.length > 0 && <><Sub>Previous courses</Sub>{g.previous.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} past />)}</>}
     <p className="text-[12px] text-[#9CA3AF] mt-4">Medication from the chats is a reported instruction or period, not confirmation that a dose was given.</p>
   </>);
 }
@@ -126,30 +130,30 @@ function Readings({ title, data, unit, onOpen, testid }) {
   </>);
 }
 
+const isFeed = (o) => o.category === "feeding" || /oats|feed|ate|eating/i.test(o.text || "");
+const ObsRow = ({ o, onOpen }) => (
+  <button onClick={() => o.op_id && onOpen(o.op_id)} className="w-full text-left py-2.5 border-b border-[#F0F1F3]" data-testid={`rec-obs-${o.id}`}>
+    <span className="block text-[15px]">{o.text}</span>
+    <span className="flex items-center gap-3 mt-0.5"><small className="text-[12.5px] text-[#6B7280]">{fmtDT(o.occurred_at)}</small><ChatLink to={chatLink(o.source)} /></span>
+  </button>);
+
 export function Health({ h, ops, hid, onOpen }) {
-  const obs = live(h.observations);
-  const feed = obs.filter((o) => o.category === "feeding" || /oats|feed|ate|eating/i.test(o.text || ""));
-  const otherObs = obs.filter((o) => !feed.includes(o));
+  const otherObs = live(h.observations).filter((o) => !isFeed(o));  // feeding lives under Exercise & Feeding, as in Dailies
   const rest = ops.filter((o) => !(o.links || []).some((l) => ["measurements", "observations"].includes(l.collection)));
-  const obsRow = (o) => (
-    <button key={o.id} onClick={() => o.op_id && onOpen(o.op_id)} className="w-full text-left py-2.5 border-b border-[#F0F1F3]" data-testid={`rec-obs-${o.id}`}>
-      <span className="block text-[15px]">{o.text}</span>
-      <span className="flex items-center gap-3 mt-0.5"><small className="text-[12.5px] text-[#6B7280]">{fmtDT(o.occurred_at)}</small><ChatLink to={chatLink(o.source)} /></span>
-    </button>);
   const temps = series(live(h.measurements), "temperature"), weights = series(live(h.measurements), "weight");
   return (<>
     <Readings title="Temperatures" data={temps} unit="°" onOpen={onOpen} testid="rec-temp" />
     <Readings title="Weights" data={weights} unit=" kg" onOpen={onOpen} testid="rec-weight" />
-    {feed.length > 0 && <><Sub>Feeding</Sub>{feed.map(obsRow)}</>}
-    {otherObs.length > 0 && <><Sub>Observations</Sub>{otherObs.map(obsRow)}</>}
+    {otherObs.length > 0 && <><Sub>Observations</Sub>{otherObs.map((o) => <ObsRow key={o.id} o={o} onOpen={onOpen} />)}</>}
     {rest.length > 0 && <><Sub>Other monitoring</Sub>{rest.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
-    {!temps.length && !weights.length && !obs.length && !rest.length && <Empty>Nothing recorded from the chats yet.</Empty>}
+    {!temps.length && !weights.length && !otherObs.length && !rest.length && <Empty>Nothing recorded from the chats yet.</Empty>}
   </>);
 }
 
 export function Veterinary({ h, ops, hid, onOpen }) {
   const vet = live(h.vet), vac = live(h.vaccinations), docs = h.documents || [];
   return (<>
+    <WorkCards h={h} section="veterinary" />
     {vet.length > 0 && <><Sub>Procedures & findings</Sub>{vet.map((v) => (
       <div key={v.id} className="py-2.5 border-b border-[#F0F1F3]" data-testid={`rec-vet-${v.id}`}>
         <b className="text-[15px]">{v.procedure || v.reason || v.title || "Vet visit"}</b>
@@ -159,7 +163,7 @@ export function Veterinary({ h, ops, hid, onOpen }) {
     {ops.length > 0 && <><Sub>From the chats</Sub>{ops.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
     {vac.length > 0 && <><Sub>Vaccinations</Sub>{vac.map((v) => <p key={v.id} className="py-2 border-b border-[#F0F1F3] text-[14.5px]">{v.vaccine || v.product} <small className="text-[#6B7280]">· {shortDate(v.occurred_at)}</small></p>)}</>}
     {docs.length > 0 && <><Sub>Attachments</Sub>{docs.map((d) => <p key={d.id} className="py-2 border-b border-[#F0F1F3] text-[14.5px] flex items-center gap-2"><FileText className="h-4 w-4 text-[#6B7280]" />{d.filename}</p>)}</>}
-    {!vet.length && !ops.length && !vac.length && !docs.length && <Empty>Nothing recorded from the chats yet.</Empty>}
+    {!vet.length && !ops.length && !vac.length && !docs.length && !workFor(h, "veterinary").length && <Empty>Nothing recorded from the chats yet.</Empty>}
   </>);
 }
 
@@ -168,6 +172,7 @@ export function Care({ h, ops, hid, onOpen }) {
   const rest = ops.filter((o) => !(o.links || []).some((l) => l.collection === "service_requests"));
   const SVC = { clipping: "Clipping", farrier: "Farrier", chiropractor: "Chiropractor", dressing: "Dressing" };
   return (<>
+    <WorkCards h={h} section="care" />
     {svc.length > 0 && <><Sub>Services</Sub>{svc.map((s) => {
       const done = ["completed", "done"].includes(s.status);
       return (
@@ -178,31 +183,92 @@ export function Care({ h, ops, hid, onOpen }) {
         </button>);
     })}</>}
     {rest.length > 0 && <><Sub>From the chats</Sub>{rest.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
-    {!svc.length && !rest.length && <Empty>Nothing recorded from the chats yet.</Empty>}
+    {!svc.length && !rest.length && !workFor(h, "care").length && <Empty>Nothing recorded from the chats yet.</Empty>}
   </>);
 }
 
-export function Training({ ops, hid, onOpen }) {
-  return ops.length ? ops.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />) : <Empty>No trot-ups, gallops or exercise recorded from the chats yet.</Empty>;
+export function Training({ h, ops, hid, onOpen }) {
+  const feed = live(h.observations).filter(isFeed);
+  return (<>
+    {feed.length > 0 && <><Sub>Feeding</Sub>{feed.map((o) => <ObsRow key={o.id} o={o} onOpen={onOpen} />)}</>}
+    {ops.length > 0 && <><Sub>Exercise & trot-ups</Sub>{ops.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
+    {!feed.length && !ops.length && <Empty>No feeding, trot-ups, gallops or exercise recorded from the chats yet.</Empty>}
+  </>);
 }
 
 export function Racing({ h, ops, hid, onOpen }) {
   const mv = live(h.movements);
   return (<>
     {h.next_race && <div className="rounded-2xl bg-[#F5F3FF] p-3.5 mt-3" data-testid="rec-next-race"><small className="text-[12px] font-semibold text-[#6D28D9]">Next run</small><b className="block text-[16px]">{h.next_race.course || "Race"}</b><small className="text-[13px] text-[#4B5563]">{shortDate(h.next_race.date)} · {h.next_race.status}</small></div>}
+    <WorkCards h={h} section="racing" />
     {mv.length > 0 && <><Sub>Travel</Sub>{mv.map((m) => <p key={m.id} className="py-2.5 border-b border-[#F0F1F3] text-[14.5px]">{m.to_label || m.destination || "Movement"} <small className="text-[#6B7280]">· {fmtDT(m.actual_at || m.planned_at)}</small></p>)}</>}
     {ops.length > 0 && <><Sub>From the chats</Sub>{ops.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
-    {!h.next_race && !mv.length && !ops.length && <Empty>Nothing recorded from the chats yet.</Empty>}
+    {!h.next_race && !mv.length && !ops.length && !workFor(h, "racing").length && <Empty>Nothing recorded from the chats yet.</Empty>}
   </>);
 }
 
 export const VIEWS = { medication: Medication, veterinary: Veterinary, health: Health, training: Training, care: Care, racing: Racing };
 
 // Chat categories kept as their own record (vet board, trot-ups, clipping...). Weights and other medication show in the graph / medication lists instead, so never twice.
-const STRUCT_SECTION = { vet_board: "veterinary", stomach_scope: "veterinary", trot_up: "training", weights: "health", bandages: "care", clipping: "care", farrier: "care", other_medication: "medication" };
+const STRUCT_SECTION = { vet_board: "veterinary", stomach_scope: "veterinary", trot_up: "training", weights: "health", bandages: "care", clipping: "care", farrier: "care", chiropractor: "care", physio: "care", other_medication: "medication" };
 const KIND_STATE = { instruction: "instructed", reported_completed: "reported_completed", observation: "observed" };
-export const structFor = (h, key) => (h.structured || []).filter((e) => STRUCT_SECTION[e.type] === key && !e.withdrawn
+// chat entries whose work is followed in a portal are shown once, inside that work's card (with its outcome), never as a second "Requested" row
+const worked = (h) => new Set((h.work || []).map((w) => w.message_id).filter(Boolean));
+export const structFor = (h, key) => (h.structured || []).filter((e) => STRUCT_SECTION[e.type] === key && !e.withdrawn && !worked(h).has(e.message_id)
   && !(["measurements", "treatment_instructions"].includes(e.record?.collection)));
+
+export const workFor = (h, section) => (h.work || []).filter((w) => w.section === section);
+const WORK_LABEL = { vet: "Veterinary work", farrier: "Farrier", clipping: "Clipping", chiropractor: "Chiropractor", physio: "Physio", racing_trip: "Race meetings & journeys", custom_trip: "Other journeys", race_result: "Race results" };
+const WORK_PILL = {
+  done: { label: "Done", cls: "bg-[#E7F6EC] text-[#166534]" }, results_pending: { label: "Results pending", cls: "bg-[#FFF7ED] text-[#9A3412]" },
+  requested: { label: "Requested", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" }, unticked: { label: "Un-ticked", cls: "bg-[#F3F4F6] text-[#374151]" },
+  travelled: { label: "Travelled", cls: "bg-[#E7F6EC] text-[#166534]" }, did_not_travel: { label: "Did not travel", cls: "bg-[#FEF2F2] text-[#B91C1C]" },
+  planned: { label: "Planned", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" }, result: { label: "Ran", cls: "bg-[#F5F3FF] text-[#6D28D9]" },
+};
+
+function WorkCard({ w, h }) {
+  const [open, setOpen] = useState(false);
+  const st = (h.structured || []).find((e) => e.message_id && e.message_id === w.message_id);
+  const t = st && typeDef(st.type);
+  const instr = st ? [t ? formSummary(t, st.values || {}) : "", st.values?.note].filter(Boolean).join(" · ") : "";
+  const extra = [w.weight_kg != null && `Racing weight ${w.weight_kg} kg`, w.standard_miles && `Standard ${w.standard_miles} mi each way`, w.miles && `Driver recorded ${w.miles} mi`].filter(Boolean);
+  return (
+    <button onClick={() => setOpen((o) => !o)} className="w-full text-left py-3 border-b border-[#F0F1F3] flex items-start gap-3" data-testid={`rec-work-${w.kind}-${w.date}`}>
+      <span className="flex-1 min-w-0">
+        <b className="block text-[15px] leading-snug">{w.title || WORK_LABEL[w.kind]}</b>
+        {w.result && <span className="block text-[14px] text-[#18261e]" data-testid="rec-work-result">{w.kind.endsWith("trip") || w.kind === "race_result" ? `Result: ${w.result}` : `Findings: ${w.result}`}</span>}
+        {w.notes && <span className="block text-[13.5px] text-[#374151]">Notes: {w.notes}</span>}
+        {w.instruction_withdrawn && <span className="block text-[12.5px] text-[#9A3412]">Recorded after the instruction was withdrawn</span>}
+        <small className="block text-[12.5px] text-[#6B7280] mt-0.5">{shortDate(w.date)}{w.by ? ` · ${w.by}` : ""}{w.at ? ` · ${fmtDT(w.at)}` : ""}</small>
+        {open && <span className="block mt-1.5 text-[13px] text-[#4B5563] space-y-0.5" data-testid="rec-work-detail">
+          {instr && <span className="block">Instruction: {instr}{st.sender_name ? ` — ${st.sender_name}` : ""}</span>}
+          {extra.map((x) => <span key={x} className="block">{x}</span>)}
+          {w.completed && <span className="block">Trip completed — {w.completed.by}</span>}
+          {st && <ChatLink to={chatLink(st)} />}
+        </span>}
+      </span>
+      <Pill k={WORK_PILL[w.status] || WORK_PILL.requested} />
+    </button>);
+}
+
+// one card per visit / procedure / journey, newest first; earlier ones fold away
+function WorkCards({ h, section }) {
+  const [all, setAll] = useState({});
+  const items = workFor(h, section);
+  if (!items.length) return null;
+  const kinds = [...new Set(items.map((w) => w.kind))];
+  return kinds.map((k) => {
+    const xs = items.filter((w) => w.kind === k), seen = xs.find((w) => w.status === "done");
+    const shown = all[k] ? xs : xs.slice(0, 3);
+    return (
+      <div key={k} data-testid={`rec-work-group-${k}`}>
+        <Sub>{WORK_LABEL[k]}{["chiropractor", "physio"].includes(k) && seen ? ` · last seen ${shortDate(seen.date)}` : ""}</Sub>
+        {shown.map((w, i) => <WorkCard key={`${w.date}-${w.title}-${i}`} w={w} h={h} />)}
+        {xs.length > 3 && <button onClick={() => setAll((a) => ({ ...a, [k]: !a[k] }))} className="text-[13px] font-semibold text-[#1f3a2e] py-2" data-testid={`rec-work-more-${k}`}>
+          {all[k] ? "Show fewer" : `Show ${xs.length - 3} earlier`}</button>}
+      </div>);
+  });
+}
 
 export function StructRows({ h, section }) {
   const rows = structFor(h, section);

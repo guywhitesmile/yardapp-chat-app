@@ -32,7 +32,7 @@ crons:
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
   - name: hri-morning-sync
-    description: "Refreshes every horse in care from HRI at 05:15 Dublin time (does nothing until enabled in admin)"
+    description: "Refreshes every horse in care and its owners from HRI at 05:15 Dublin time (runs whenever HRI access is authorised)"
     cron: "15 5 * * *"
     timezone: "Europe/Dublin"
     endpoint: "{{BASE_URL}}/api/cron/hri-sync"

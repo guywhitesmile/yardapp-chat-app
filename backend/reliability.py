@@ -87,6 +87,39 @@ async def checks() -> dict:
     stuck = await find_all("client_reports", {"oldest_unsent_at": {"$lt": ago(STUCK_S)}, "reported_at": {"$gt": ago(600)}}, limit=20)
     out["phones"] = (not stuck, "; ".join(f"{s.get('user_name') or 'A phone'}: {s.get('unsent', 0)} item(s) unsent since {s['oldest_unsent_at'][:16].replace('T', ' ')} UTC" for s in stuck)
                      if stuck else "No phone has items stuck")
+    out.update(await scheduled_checks())
+    return out
+
+
+def _stale(at: str | None, hours: float) -> bool:
+    from datetime import datetime, timedelta, timezone
+    try:
+        return not at or datetime.fromisoformat(at) < datetime.now(timezone.utc) - timedelta(hours=hours)
+    except ValueError:
+        return True
+
+
+async def scheduled_checks() -> dict:
+    """The nightly and daily background jobs: each must have succeeded recently, or the administrator is told (once, then on recovery)."""
+    out = {}
+    hs = await db.hri_settings.find_one({"_id": "app"}, {"_id": 0}) or {}
+    if hs.get("hri_authorised"):
+        ok = not _stale(hs.get("last_success_at"), 30)
+        out["hri_horse_sync"] = (ok, f"Last successful HRI horse sync {str(hs.get('last_success_at') or 'never')[:16].replace('T', ' ')} UTC"
+                                 + ("" if ok else f" — overdue{'; last error: ' + str(hs.get('last_error'))[:120] if hs.get('last_error') else ''}"))
+    for key, label, hours in (("hri_declarations_status", "HRI declarations", 30), ("hri_results_status", "HRI race results", 30),
+                              ("wheniwork_status", "When I Work staff", 30)):
+        v = (await db.config.find_one({"key": key}, {"_id": 0}) or {}).get("value")
+        if v is None:
+            continue  # never set up on this server
+        ok = not _stale(v.get("last_success_at"), hours)
+        out[key.replace("_status", "")] = (ok, f"{label}: last success {str(v.get('last_success_at') or 'never')[:16].replace('T', ' ')} UTC"
+                                           + ("" if ok else f" — overdue{'; last error: ' + str(v.get('error'))[:120] if v.get('error') else ''}"))
+    last = await db.cron_runs.find_one({"kind": "backup", "status": {"$in": ["done", "failed"]}}, {"_id": 0}, sort=[("at", -1)])
+    good = await db.cron_runs.find_one({"kind": "backup", "status": "done"}, {"_id": 0, "at": 1}, sort=[("at", -1)])
+    ok = bool(good) and not _stale(good["at"], 30) and (last or {}).get("status") != "failed"
+    out["backup"] = (ok, f"Last good backup {str((good or {}).get('at') or 'never')[:16].replace('T', ' ')} UTC"
+                     + ("" if ok else f"; last run {(last or {}).get('status', 'none')}: {str((last or {}).get('error') or '')[:160]}"))
     return out
 
 

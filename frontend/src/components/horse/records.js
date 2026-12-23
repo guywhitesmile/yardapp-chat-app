@@ -1,21 +1,22 @@
-import { Pill, Stethoscope, HeartPulse, Footprints, Scissors, Truck } from "lucide-react";
+import { Pill, Stethoscope, Thermometer, Footprints, Scissors, Truck } from "lucide-react";
 
 // The six horse record sections. Every operation from the chats (structured or AI-read) lands in one by its category.
+// the same names, order and icons as the Dailies groups: Dailies shows a day across horses, the horse record the same records across days
 export const SECTIONS = [
-  { key: "medication", label: "Medication", icon: Pill, ink: "#4F46E5", tint: "#EEF2FF" },
-  { key: "veterinary", label: "Veterinary", icon: Stethoscope, ink: "#0E7490", tint: "#ECFEFF" },
-  { key: "health", label: "Health & Monitoring", icon: HeartPulse, ink: "#BE123C", tint: "#FFF1F2" },
-  { key: "training", label: "Training & Exercise", icon: Footprints, ink: "#15803D", tint: "#F0FDF4" },
-  { key: "care", label: "Horse Care", icon: Scissors, ink: "#B45309", tint: "#FFFBEB" },
-  { key: "racing", label: "Racing & Travel", icon: Truck, ink: "#6D28D9", tint: "#F5F3FF" },
+  { key: "medication", label: "Treatments & Medication", dailies: "treatments", icon: Pill, ink: "#4F46E5", tint: "#EEF2FF" },
+  { key: "veterinary", label: "Veterinary", dailies: "veterinary", icon: Stethoscope, ink: "#0E7490", tint: "#ECFEFF" },
+  { key: "health", label: "Horse Monitoring", dailies: "monitoring", icon: Thermometer, ink: "#BE123C", tint: "#FFF1F2" },
+  { key: "training", label: "Exercise & Feeding", dailies: "exercise_feeding", icon: Footprints, ink: "#15803D", tint: "#F0FDF4" },
+  { key: "care", label: "Horse Services", dailies: "services", icon: Scissors, ink: "#B45309", tint: "#FFFBEB" },
+  { key: "racing", label: "Racing / Transport", dailies: "racing_movements", icon: Truck, ink: "#6D28D9", tint: "#F5F3FF" },
 ];
 export const SECTION = Object.fromEntries(SECTIONS.map((s) => [s.key, s]));
 
 const CAT = {
   treatments: "medication", medication: "medication", vet: "veterinary", vaccination: "veterinary",
-  monitoring: "health", observation: "health", feed: "health", feeding: "health", weight: "health", temperature: "health",
-  exercise: "training", training: "training", gallops: "training", trot_up: "training",
-  clipping: "care", farriery: "care", farrier: "care", chiropractor: "care", dressing: "care", care: "care",
+  monitoring: "health", observation: "health", weight: "health", temperature: "health",
+  feed: "training", feeding: "training", exercise: "training", training: "training", gallops: "training", trot_up: "training",
+  clipping: "care", farriery: "care", farrier: "care", chiropractor: "care", physio: "care", dressing: "care", care: "care",
   movements: "racing", racing_travel: "racing", racing: "racing", travel: "racing",
 };
 const GROUP = { vet_treatments: "veterinary", veterinary: "veterinary", treatments: "medication", monitoring: "health", exercise_feeding: "training", services: "care", racing_movements: "racing" };

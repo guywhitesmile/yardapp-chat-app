@@ -18,10 +18,12 @@ function Summary({ h }) {
   const ms = live(h.measurements), t = series(ms, "temperature").pop(), w = series(ms, "weight").pop();
   const feed = live(h.observations).find((o) => o.category === "feeding" || /oats|feed/i.test(o.text || ""));
   const med = medGroups(live(h.treatments)).current;
+  const given = (h.administrations || []).filter((a) => a.status === "given").sort((a, b) => (b.administered_on || b.local_date || "").localeCompare(a.administered_on || a.local_date || ""))[0];
   const cards = [
     t && ["temperature", "Temperature", `${t.v.toFixed(1)}°C`, fmtDT(t.at)],
     w && ["weight", "Weight", `${w.v} kg`, fmtDT(w.at)],
     med.length && ["medication", "Medication", med.length === 1 ? med[0].product : `${med.length} running`, med.length === 1 ? (med[0].end_date ? `last day ${dm(med[0].end_date)}` : `from ${dm(med[0].start_date)}`) : med.map((m) => m.product).join(", ")],
+    given && ["last-dose", "Last dose given", given.product, `${dm(given.administered_on || given.local_date)} · ${given.confirmed_by_name || ""}`],
     feed && ["feeding", "Feeding", feed.text.replace(/ — .*/, ""), fmtDT(feed.occurred_at)],
   ].filter(Boolean);
   if (!cards.length) return null;
@@ -46,20 +48,22 @@ function sectionData(h, ops) {
     if (st && (!op || (st.reported_at || "") >= (op.reported_at || ""))) { const t = typeDef(st.type); return `${st.type === "vet_board" ? st.values?.procedure : st.type_label}${t ? ` · ${formSummary(t, st.values || {})}` : ""}`; }
     return op?.title;
   };
+  const work = (k) => (h.work || []).filter((x) => x.section === k);
+  const wl = (k) => { const x = work(k)[0]; return x ? `${x.title || ""} · ${({ done: "done", results_pending: "results pending", travelled: "travelled", requested: "requested" })[x.status] || x.status.replaceAll("_", " ")} ${dm(x.date)}` : null; };
   return {
     by,
     n: {
       medication: live(h.treatments).length + by.medication.filter((o) => !(o.links || []).some((l) => l.collection === "treatment_instructions")).length + structFor(h, "medication").length,
       health: live(h.measurements).length + live(h.observations).length + by.health.filter((o) => !(o.links || []).some((l) => ["measurements", "observations"].includes(l.collection))).length + structFor(h, "health").length,
-      veterinary: live(h.vet).length + by.veterinary.length + structFor(h, "veterinary").length, training: by.training.length + structFor(h, "training").length,
-      care: live(h.services).length + by.care.filter((o) => !(o.links || []).some((l) => l.collection === "service_requests")).length + structFor(h, "care").length,
-      racing: by.racing.length + live(h.movements).length + (h.next_race ? 1 : 0),
+      veterinary: live(h.vet).length + by.veterinary.length + structFor(h, "veterinary").length + work("veterinary").length, training: by.training.length + structFor(h, "training").length,
+      care: live(h.services).length + by.care.filter((o) => !(o.links || []).some((l) => l.collection === "service_requests")).length + structFor(h, "care").length + work("care").length,
+      racing: by.racing.length + live(h.movements).length + (h.next_race ? 1 : 0) + work("racing").length,
     },
     latest: {
       medication: med.current[0] ? `${med.current[0].product}${med.current[0].end_date ? ` · last day ${dm(med.current[0].end_date)}` : ` · from ${dm(med.current[0].start_date)}`}` : med.upcoming[0] ? `Upcoming: ${med.upcoming[0].product} from ${dm(med.upcoming[0].start_date)}` : latestOp("medication"),
       health: temps.length ? `${temps[temps.length - 1].v.toFixed(1)}° · ${fmtDT(temps[temps.length - 1].at)}` : latestOp("health"),
-      veterinary: latestOp("veterinary"), training: latestOp("training"), care: latestOp("care"),
-      racing: h.next_race ? `Next run ${h.next_race.course || ""} · ${shortDate(h.next_race.date)}` : latestOp("racing"),
+      veterinary: wl("veterinary") || latestOp("veterinary"), training: latestOp("training"), care: wl("care") || latestOp("care"),
+      racing: h.next_race ? `Next run ${h.next_race.course || ""} · ${shortDate(h.next_race.date)}` : wl("racing") || latestOp("racing"),
     },
   };
 }

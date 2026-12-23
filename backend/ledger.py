@@ -85,6 +85,8 @@ def _timing(collection: str, r: dict, state: str, source: dict) -> dict:
         pf = r.get("planned_for") or r.get("requested_for") or ""
         d = r.get("planned_date") or (local_date(pf) if ("+" in pf or pf.endswith("Z")) else pf[:10] or None)
         return {"occurred_at": None, "occurred_date": d or (local_date(source["at"]) if source.get("at") else None), "occurred_precision": "date"}
+    if r.get("administered_on") and not r.get("administered_at"):  # dose entered later with no time: its day, never the entry time
+        return {"occurred_at": None, "occurred_date": r["administered_on"], "occurred_precision": "date"}
     occ = r.get("completed_at") or r.get("administered_at") or r.get("occurred_at") or r.get("recorded_at")
     if state in ("planned", "rescheduled", "instructed"):
         occ = r.get("planned_for") or r.get("requested_for")

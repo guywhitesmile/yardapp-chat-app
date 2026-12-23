@@ -254,13 +254,13 @@ async def update_versioned(coll: str, doc_id: str, expected_version: int | None,
 
 
 # ---------------- roles & permissions ----------------
-ROLES = ["admin", "trainer", "accounts", "barn_manager", "racing_office", "vet", "hs_manager", "yard_staff", "visiting_vet", "farrier", "clipper", "driver", "chiropractor", "physio", "pending"]
+ROLES = ["admin", "trainer", "accounts", "barn_manager", "racing_office", "vet", "hs_manager", "yard_staff", "medication_staff", "visiting_vet", "farrier", "clipper", "driver", "chiropractor", "physio", "pending"]
 DEFAULT_ROLE = "pending"
 RETIRED_ROLES: dict = {}
 RANK = {r: len(ROLES) - i for i, r in enumerate(ROLES)}
 ROLE_LABELS = {"admin": "System administrator", "trainer": "Trainer", "accounts": "Accounts", "barn_manager": "Barn manager",
                "racing_office": "Racing office", "vet": "Veterinary-authorised", "hs_manager": "Health & safety manager",
-               "yard_staff": "Yard staff", "visiting_vet": "Vet (portal)", "farrier": "Farrier (portal)", "clipper": "Clipper (portal)", "driver": "Lorry driver", "chiropractor": "Chiropractor (portal)", "physio": "Physio (portal)", "pending": "Awaiting approval"}
+               "yard_staff": "Yard staff", "medication_staff": "Medication staff", "visiting_vet": "Vet (portal)", "farrier": "Farrier (portal)", "clipper": "Clipper (portal)", "driver": "Lorry driver", "chiropractor": "Chiropractor (portal)", "physio": "Physio (portal)", "pending": "Awaiting approval"}
 # vets and lorry drivers only ever see their own portal: every other part of the API is closed to them
 PORTAL_ROLES = {"visiting_vet": "vet", "farrier": "farrier", "clipper": "clipping", "driver": "transport", "chiropractor": "chiropractor", "physio": "physio"}
 PORTAL_PATHS = ("/api/portal/", "/api/push/", "/api/reliability/")
@@ -302,6 +302,41 @@ PERMS = {
     "portal.physio": {"physio", "admin", "trainer", "barn_manager"},
     "import.visits": {"admin", "trainer"},
 }
+for _s in PERMS.values():  # medication staff: everything yard staff can do (their core job is confirming doses)
+    if "yard_staff" in _s:
+        _s.add("medication_staff")
+PERMS["users.manage"].add("trainer")  # Henry approves staff, assigns roles below his own and manages chat groups
+DEFAULT_PERMS = {p: set(r) for p, r in PERMS.items()}
+# always kept, whatever the matrix says, so the yard can never lock itself out
+LOCKED = {("system.admin", "admin"), ("users.manage", "admin"), ("users.manage", "trainer")}
+PERM_LABELS = {
+    "chat.use": "Use Chats", "horses.read_all": "See all horses", "horses.manage": "Edit horse register", "horses.merge_approve": "Approve horse merges",
+    "treat.record": "Issue treatment instructions", "treat.authorise": "Authorise treatments", "meds.manage": "Amend / cancel medication courses",
+    "meds.confirm": "Confirm medication given", "monitor.record": "Record temps / weights / trot-ups", "vet.edit": "Edit vet records",
+    "racing.read": "See racing", "racing.manage": "Manage racing", "travel.manage": "Manage transport", "travel.bookings": "Travel bookings",
+    "services.manage": "Manage services", "tasks.manage_all": "Manage all tasks", "staff.manage": "Manage staff roster",
+    "incidents.report": "Report incidents", "incidents.manage": "Manage incidents", "import.roster": "Import roster", "import.visits": "Import past visits",
+    "portal.vet": "Vet portal", "portal.farrier": "Farrier portal", "portal.clipping": "Clipping portal", "portal.chiropractor": "Chiropractor portal",
+    "portal.physio": "Physio portal", "portal.transport": "Transport portal", "accounts.view": "See Accounts", "accounts.daily": "Accounts by day",
+    "accounts.decide": "Accounts decisions", "accounts.manage": "Manage Accounts", "rates.view": "See prices", "users.manage": "Manage personnel",
+    "system.admin": "System administration",
+}
+_matrix_at = 0.0
+
+
+def apply_matrix(overrides: dict | None) -> None:
+    """The Role Permissions Matrix: saved choices replace the defaults per permission; locked cells always stay on."""
+    for p in PERMS:
+        PERMS[p] = (set((overrides or {}).get(p, DEFAULT_PERMS[p])) & (set(ROLES) - {"pending"})) | {r for (lp, r) in LOCKED if lp == p}
+
+
+async def refresh_matrix(force: bool = False) -> None:
+    import time
+    global _matrix_at
+    if force or time.time() - _matrix_at > 20:
+        _matrix_at = time.time()
+        doc = await db.config.find_one({"key": "role_perms"}, {"_id": 0})
+        apply_matrix((doc or {}).get("value"))
 
 ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"
 IN_ENV = {"env": {"$in": [ENV, None]}}
@@ -312,10 +347,14 @@ def effective_role(role) -> str:
     return role if role in ROLES else DEFAULT_ROLE
 
 
+def member_roles(member: dict) -> set:
+    return {member["role"], *[effective_role(r) for r in (member.get("extra_roles") or []) if r != "pending"]}
+
+
 def has_perm(member: dict, perm: str) -> bool:
     if perm == "incidents.manage" and member.get("incident_access"):
         return True
-    return member["role"] in PERMS.get(perm, set()) or perm in (member.get("grants") or [])
+    return bool(member_roles(member) & PERMS.get(perm, set())) or perm in (member.get("grants") or [])
 
 
 def _clerk_user(user_id: str) -> dict:
@@ -399,7 +438,11 @@ async def get_member_by_user(user_id: str) -> dict | None:
 async def active_member(request: Request, member: dict = Depends(current_member)) -> dict:
     if member["role"] == "pending":
         raise HTTPException(403, "Your account is awaiting approval by an administrator")
-    if member["role"] in PORTAL_ROLES and request.url.path not in PORTAL_EXACT and not request.url.path.startswith(PORTAL_PATHS):
+    qb = request.headers.get("x-queued-by")
+    if qb and qb != member["user_id"]:  # something saved on this phone by another person is never sent under this person's name
+        raise HTTPException(409, "Saved on this phone by another person — not sent under your name")
+    await refresh_matrix()
+    if (member_roles(member) <= set(PORTAL_ROLES)) and request.url.path not in PORTAL_EXACT and not request.url.path.startswith(PORTAL_PATHS):
         raise HTTPException(403, "Not available in your portal")
     return member
 

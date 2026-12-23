@@ -45,6 +45,45 @@ async def list_horses(q: str = "", barn: str = "", status: str = "active", membe
     return rows
 
 
+WORK_KINDS = {"vet": ("vet_jobs", "veterinary"), "farrier": ("farrier_jobs", "care"), "clipping": ("clipping_jobs", "care"),
+              "chiropractor": ("chiropractor_jobs", "care"), "physio": ("physio_jobs", "care")}
+
+
+async def horse_work(hid: str) -> list:
+    """The horse's professional work and journeys, read from the same portal ticks and trips the portals and Dailies use
+    (never copied): what was asked, its outcome, who did it and when. Race results are attached to their meeting."""
+    out = []
+    for kind, (coll, section) in WORK_KINDS.items():
+        for j in await find_all(coll, {"horse_ids": hid}, sort=[("date", -1)], limit=200):
+            status = ("done" if j.get("done") else "results_pending" if j.get("pending") else "unticked" if j.get("undone_at") else "requested")
+            out.append({"kind": kind, "section": section, "date": j["date"], "title": j.get("title"), "status": status, "result": j.get("result"),
+                        "notes": j.get("notes"), "by": j.get("done_by_name") or j.get("pending_by_name") or j.get("undone_by_name"),
+                        "at": j.get("done_at") or j.get("pending_at") or j.get("undone_at"), "op_id": j.get("op_id"),
+                        "instruction_withdrawn": bool(j.get("instruction_withdrawn"))})
+    def _mid(ev):
+        ev = ev if isinstance(ev, list) else [ev or {}]
+        return next((e.get("message_id") for e in ev if isinstance(e, dict) and e.get("message_id")), None)
+    msg = {o["id"]: _mid(o.get("evidence")) for o in await find_all("operations", {"id": {"$in": [w["op_id"] for w in out if w.get("op_id")]}},
+                                                                     proj={"_id": 0, "id": 1, "evidence": 1}, limit=2000)}
+    for w in out:
+        w["message_id"] = msg.get(w.get("op_id"))
+    res = {(r["date"], r.get("racecourse")): r for r in await find_all("hri_results", {"horse_id": hid}, limit=300)}
+    trips = await find_all("transport_trips", {"$or": [{f"horses.{hid}": {"$exists": True}}, {"horse_ids": hid}], "withdrawn": {"$ne": True}},
+                           sort=[("date", -1)], limit=300)
+    for t in trips:
+        hx = (t.get("horses") or {}).get(hid) or {}
+        r = res.pop((t["date"], t.get("racecourse")), None)
+        out.append({"kind": "custom_trip" if t.get("kind") == "custom" else "racing_trip", "section": "racing", "date": t["date"],
+                    "title": t.get("destination") or t.get("racecourse"), "status": "travelled" if hx.get("went") else "did_not_travel" if hx.get("went") is False else "planned",
+                    "by": hx.get("by") or t.get("driver_name"), "at": hx.get("at"), "weight_kg": hx.get("weight_kg"),
+                    "miles": (t.get("driver_miles") or {}).get("value"), "standard_miles": t.get("miles_one_way"), "notes": t.get("notes"),
+                    "completed": t.get("completed"), "result": (f"{r.get('place') or ('Non-runner' if r.get('non_runner') else '')} — {r.get('race_name') or ''}".strip(" —") if r else None)})
+    for (d, course), r in res.items():  # ran with no recorded lorry trip (e.g. before transport was used)
+        out.append({"kind": "race_result", "section": "racing", "date": d, "title": course, "status": "result",
+                    "result": f"{r.get('place') or ('Non-runner' if r.get('non_runner') else '')} — {r.get('race_name') or ''}".strip(" —")})
+    return sorted(out, key=lambda x: (x["date"], x.get("at") or ""), reverse=True)
+
+
 @router.get("/horses/{hid}")
 async def horse_detail(hid: str, type: str = "", frm: str = "", to: str = "", member: dict = Depends(active_member)):
     h = strip_owner(member, await get_scoped(member, hid))
@@ -88,6 +127,7 @@ async def horse_detail(hid: str, type: str = "", frm: str = "", to: str = "", me
     h["next_race"] = {"date": nxt[0][0], "course": races[nxt[0][1]["race_id"]].get("course"), "status": nxt[0][1].get("status")} if nxt else None
     h["plans"] = await find_all("plans", {"horse_id": hid}, sort=[("occurred_at", -1)])
     h["documents"] = await find_all("attachments", {"horse_ids": hid}, proj={"_id": 0, "path": 0})
+    h["work"] = await horse_work(hid)
     h["assigned_staff"] = await find_all("staff_assignments", {"barn_id": h.get("barn_id"), "end_date": None})
     us = await users_by_id({a["user_id"] for a in h["assigned_staff"]})
     for a in h["assigned_staff"]:

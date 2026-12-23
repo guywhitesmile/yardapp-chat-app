@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core import (db, now_iso, find_all, current_member, require_perm, has_perm, audit, ROLES, RANK, ROLE_LABELS, IN_ENV, effective_role, PORTAL_ROLES,
-                  get_config, set_config, PERMS, uid, tasks_enabled)
+                  get_config, set_config, PERMS, uid, tasks_enabled, member_roles, DEFAULT_PERMS, LOCKED, PERM_LABELS, refresh_matrix)
 from notify import DEFAULT_NOTIFY
 
 router = APIRouter(prefix="/api")
@@ -11,8 +11,9 @@ router = APIRouter(prefix="/api")
 @router.get("/me")
 async def me(member: dict = Depends(current_member)):
     perms = [p for p in PERMS if has_perm(member, p)] if member["role"] != "pending" else []
+    portals = [PORTAL_ROLES[r] for r in sorted(member_roles(member)) if r in PORTAL_ROLES] if member["role"] != "pending" else []
     return {**member, "role_label": ROLE_LABELS[member["role"]], "perms": perms, "demo_environment": True,
-            "features": {"tasks": tasks_enabled()}, "portal": PORTAL_ROLES.get(member["role"]),
+            "features": {"tasks": tasks_enabled()}, "portal": PORTAL_ROLES.get(member["role"]), "portals": portals,
             "view_as_roles": [{"role": r, "label": ROLE_LABELS[r]} for r in ROLES if r != "pending"] if member.get("preview_auto") else []}
 
 
@@ -57,26 +58,100 @@ async def list_users(admin: dict = Depends(require_perm("users.manage"))):
 
 class RoleIn(BaseModel):
     role: str
+    extra_roles: list[str] | None = None
+
+
+async def _apply_role(admin: dict, user_id: str, role: str, extra: list[str] | None) -> dict:
+    allowed = {r for r in ROLES if r != "pending" and RANK[r] <= RANK[admin["role"]]}
+    if role not in ROLES or (role != "pending" and role not in allowed) or any(r not in allowed for r in extra or []):
+        raise HTTPException(403, "You can only give roles up to your own")
+    if user_id == admin["user_id"]:
+        raise HTTPException(403, "Nobody can change their own role")
+    target = await db.users.find_one({"user_id": user_id, **IN_ENV}, {"_id": 0})
+    if target is None:
+        raise HTTPException(404, "Not found")
+    if RANK[effective_role(target.get("role"))] > RANK[admin["role"]]:
+        raise HTTPException(403, "Not allowed")
+    if (effective_role(target.get("role")) == "admin" and role != "admin"
+            and await db.users.count_documents({"role": "admin", "active": {"$ne": False}, **IN_ENV}) <= 1):
+        raise HTTPException(409, "Keep at least one admin")
+    ch = {"role": role}
+    if extra is not None:
+        ch["extra_roles"] = sorted({r for r in extra if r != role})
+    if target.get("role") == "pending" and role != "pending":
+        ch.update({"approved_at": now_iso(), "approved_by": admin["user_id"]})
+    await db.users.update_one({"user_id": user_id}, {"$set": ch})
+    await audit(admin["user_id"], "user.role", "user", user_id, {k: str(v) for k, v in ch.items()})
+    return {"user_id": user_id, **ch}
+
+
+class BulkIn(BaseModel):
+    user_ids: list[str]
+    role: str
+    extra_roles: list[str] | None = None
+    add_channels: list[str] = []
+
+
+@router.post("/users/bulk")
+async def bulk_role(body: BulkIn, admin: dict = Depends(require_perm("users.manage"))):
+    """Approve or re-role several people at once; each person is checked and recorded on their own."""
+    done, refused = [], []
+    for u in body.user_ids[:200]:
+        try:
+            await _apply_role(admin, u, body.role, body.extra_roles)
+            for cid in body.add_channels:
+                await db.memberships.update_one({"channel_id": cid, "user_id": u}, {"$setOnInsert": {"id": uid(), "channel_id": cid, "user_id": u, "pinned": False,
+                                                                                       "archived": False, "favorite": False, "last_read_at": None}}, upsert=True)
+            done.append(u)
+        except HTTPException as e:
+            refused.append({"user_id": u, "reason": e.detail})
+    return {"done": done, "refused": refused}
+
+
+@router.get("/admin/role-matrix")
+async def role_matrix(admin: dict = Depends(require_perm("users.manage"))):
+    await refresh_matrix(force=True)
+    roles = [r for r in ROLES if r != "pending"]
+    return {"roles": [{"key": r, "label": ROLE_LABELS[r]} for r in roles],
+            "perms": [{"key": p, "label": PERM_LABELS.get(p, p), "default": sorted(DEFAULT_PERMS[p])} for p in PERMS],
+            "grid": {p: sorted(PERMS[p]) for p in PERMS}, "locked": [list(x) for x in LOCKED],
+            "editable": has_perm(admin, "system.admin") or admin["role"] == "trainer"}
+
+
+@router.put("/admin/role-matrix")
+async def save_role_matrix(body: dict, admin: dict = Depends(require_perm("users.manage"))):
+    if not (has_perm(admin, "system.admin") or admin["role"] == "trainer"):
+        raise HTTPException(403, "Only the trainer or a system administrator can change role permissions")
+    grid = body.get("grid") or {}
+    roles = set(ROLES) - {"pending"}
+    value = {p: sorted(set(grid.get(p, PERMS[p])) & roles) for p in PERMS}
+    for p in ("system.admin",):  # nobody but admins ever gets system administration from the matrix
+        value[p] = ["admin"]
+    await db.config.update_one({"key": "role_perms"}, {"$set": {"key": "role_perms", "value": value, "updated_at": now_iso(), "by": admin["user_id"]}}, upsert=True)
+    await refresh_matrix(force=True)
+    await audit(admin["user_id"], "role_matrix.update", "config", "role_perms", {p: ",".join(v) for p, v in value.items()})
+    return {"grid": {p: sorted(PERMS[p]) for p in PERMS}}
 
 
 @router.patch("/users/{user_id}/role")
 async def set_role(user_id: str, body: RoleIn, admin: dict = Depends(require_perm("users.manage"))):
-    if body.role not in ROLES or RANK[body.role] > RANK[admin["role"]]:
-        raise HTTPException(403, "Not allowed")
-    target = await db.users.find_one({"user_id": user_id, **IN_ENV}, {"_id": 0})
-    if target is None:
-        raise HTTPException(404, "Not found")
-    if (effective_role(target.get("role")) == "admin" and body.role != "admin"
-            and await db.users.count_documents({"role": "admin", **IN_ENV}) <= 1):
-        raise HTTPException(409, "Keep at least one admin")
-    await db.users.update_one({"user_id": user_id}, {"$set": {"role": body.role}})
-    await audit(admin["user_id"], "user.role", "user", user_id, {"role": body.role})
-    return {"user_id": user_id, "role": body.role}
+    return await _apply_role(admin, user_id, body.role, body.extra_roles)
+
 
 
 @router.patch("/users/{user_id}")
 async def update_user(user_id: str, body: dict, admin: dict = Depends(require_perm("users.manage"))):
     ch = {k: body[k] for k in ("active", "incident_access", "barn_ids", "grants", "name") if k in body}
+    if user_id == admin["user_id"] and ("active" in ch or "grants" in ch or "incident_access" in ch):
+        raise HTTPException(403, "Nobody can change their own access")
+    if "grants" in ch and not has_perm(admin, "system.admin"):
+        raise HTTPException(403, "Only a system administrator can give individual permissions")
+    target = await db.users.find_one({"user_id": user_id, **IN_ENV}, {"_id": 0, "role": 1})
+    if target and RANK.get(effective_role(target.get("role")), 0) > RANK[admin["role"]]:
+        raise HTTPException(403, "Not allowed")
+    if (ch.get("active") is False and target and effective_role(target.get("role")) == "admin"
+            and await db.users.count_documents({"role": "admin", "active": {"$ne": False}, **IN_ENV}) <= 1):
+        raise HTTPException(409, "Keep at least one admin")
     if "name" in ch:
         ch["name"] = str(ch["name"]).strip()[:120]
         if not ch["name"]:

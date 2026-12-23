@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from "react-rout
 import { Plus, Camera, Mic, SendHorizontal, Trash2, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip, Search, X, Ban, Forward, Pencil } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache, retryable, readCache, refreshChatsCopy } from "@/lib/api";
+import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache, retryable, readCache, writeCache, refreshChatsCopy } from "@/lib/api";
 import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
 import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked, typeDef, formSummary, useStructuredTypes, scoops, raceLine } from "@/components/StructuredInput";
@@ -492,7 +492,13 @@ export function ChatThreadInner() {
     patchChannelCache(id, d[d.length - 1] || null, { read: true, exact: true });
   }, [msgs.data, id, gone]);
   useEffect(() => { if (sp.get("camera")) setTimeout(() => camRef.current?.click(), 300); }, [sp]);
-  useEffect(() => { if (st.open && !horses.length) { api.get("/horses", { params: { status: "active" } }).then((r) => setHorses(r.data.map((h) => ({ id: h.id, name: h.name })))).catch(() => {}); } }, [st.open]); // eslint-disable-line
+  // the horse list for structured input is kept on the phone, so choosing horses works straight away and with no signal
+  useEffect(() => {
+    if (!st.open) return;
+    const saved = readCache("/horses?status=active")?.data;
+    if (saved && !horses.length) setHorses(saved);
+    api.get("/horses", { params: { status: "active" } }).then((r) => { const hs = r.data.map((h) => ({ id: h.id, name: h.name })); setHorses(hs); writeCache("/horses?status=active", hs); }).catch(() => {});
+  }, [st.open]); // eslint-disable-line
   const dragY = useRef(0);
   const hideKeyboard = () => { const a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) a.blur(); };  // tap or drag down on the chat closes the keyboard, like WhatsApp
   const latest = msgs.data || [];

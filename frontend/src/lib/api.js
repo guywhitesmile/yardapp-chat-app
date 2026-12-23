@@ -40,6 +40,12 @@ api.interceptors.response.use(undefined, async (e) => {
     const t = await tokenGetter({ skipCache: true });
     if (t) { cfg.headers.Authorization = `Bearer ${t}`; return api(cfg); }
   }
+  if (e.response?.status === 403 && e.response.data?.detail === "Account revoked") {
+    // access removed: nothing saved on this phone for this person is shown again (queued items stay, never sent)
+    forgetScreens();
+    Object.keys(localStorage).filter((k) => k.startsWith("ya_draft")).forEach((k) => localStorage.removeItem(k));
+    window.dispatchEvent(new Event("ya:revoked"));
+  }
   throw e;
 });
 
@@ -133,9 +139,10 @@ export const outbox = {
   blocked: (item) => blocker(item),
   // one attempt for one item; returns the saved message, or throws the server's refusal
   async send(item) {
+    const by = { headers: { "X-Queued-By": item.user_id || "" }, timeout: 30000 };
     if (item.type === "med") {  // a Dailies medication tick: same queue, kept on the phone until the server has it
-      try { await api.post("/meds/confirm", item.payload, { timeout: 30000 }); } catch (e) {
-        if (e.response?.status !== 409) throw e;
+      try { await api.post("/meds/confirm", item.payload, by); } catch (e) {
+        if (e.response?.status !== 409 || /another person/.test(errMsg(e))) throw e;
         window.dispatchEvent(new CustomEvent("ya:med", { detail: { clash: errMsg(e), item } }));  // someone else already recorded it: theirs stands
       }
       // the day's fresh list is saved before the waiting tick is dropped, so no number ever steps back in between
@@ -147,8 +154,8 @@ export const outbox = {
     }
     const at = { client_created_at: item.created_at };
     const r = item.type === "structured"
-      ? await api.post(`/channels/${item.channel_id}/structured`, { client_id: item.client_id, ...item.payload, ...at }, { timeout: 30000 })
-      : await api.post(`/channels/${item.channel_id}/messages`, { text: item.text, client_id: item.client_id, reply_to: item.reply_to, ...at }, { timeout: 30000 });
+      ? await api.post(`/channels/${item.channel_id}/structured`, { client_id: item.client_id, ...item.payload, ...at }, by)
+      : await api.post(`/channels/${item.channel_id}/messages`, { text: item.text, client_id: item.client_id, reply_to: item.reply_to, ...at }, by);
     window.dispatchEvent(new CustomEvent("ya:sent", { detail: r.data }));  // the chat shows the saved copy before the waiting one goes, so nothing blinks
     outbox.remove(item.client_id);
     return r.data;
@@ -160,9 +167,10 @@ export const outbox = {
     if (!flushing) flushing = (async () => {
       const held = new Set();  // a chat whose earlier message is still waiting: later ones wait behind it, so the order never changes
       for (const item of outbox.all()) {
-        if (item.failed || (item.user_id && owner && item.user_id !== owner) || held.has(item.channel_id)) continue;
+        if (item.failed || !owner || item.user_id !== owner || held.has(item.channel_id)) continue;  // only ever sent by the person who saved it
         if ((item.next_at || 0) > Date.now() || blocker(item)) { held.add(item.channel_id); continue; }
         try { await outbox.send(item); } catch (e) {
+          if (e.response?.status === 409 && /another person/.test(errMsg(e))) continue;  // signed in as someone else: kept for its owner, never sent as this person
           if (!retryable(e)) { outbox.update(item.client_id, { failed: errMsg(e) }); continue; }  // refused: kept and shown, never dropped silently
           const n = (item.attempts || 0) + 1;
           outbox.update(item.client_id, { attempts: n, next_at: Date.now() + Math.min(30000, 1000 * 2 ** n) });

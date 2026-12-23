@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Search, Plus, ChevronRight, ChevronDown } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -27,7 +27,13 @@ export default function Horses() {
   const [barn, setBarn] = useState("");
   const [status, setStatus] = useState("active");
   const [add, setAdd] = useState(false);
-  const { data, error, loading, reload } = useFetch(`/horses?q=${encodeURIComponent(q)}&barn=${barn}&status=${status}`, [q, barn, status]);
+  const { data: all, error, loading, reload } = useFetch(`/horses?barn=${barn}&status=${status}`, [barn, status]);
+  // searched on the phone from the saved list: instant, works offline, and the list never empties while typing
+  const data = useMemo(() => {
+    const t = q.trim().toLowerCase();
+    if (!all || !t) return all;
+    return all.filter((h) => [h.name, h.stable_name, h.hri_name, ...(h.aliases || [])].some((x) => (x || "").toLowerCase().includes(t)));
+  }, [all, q]);
   return (
     <div className="max-w-[560px] mx-auto pb-safe bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid="horses-page">
       <div className="sticky top-[var(--sat)] z-30 bg-[#1f3a2e] px-4 pt-3 pb-4 text-white" data-testid="horses-header">

@@ -34,9 +34,10 @@ def _key(name: str) -> str:
     return re.sub(r"\s*\([a-z]{2,3}\)\s*$", "", " ".join(str(name).split()).casefold())  # "Matin Midi Et Soir (FR)" matches with or without the country
 
 
-async def _yard_horses() -> dict:
-    """Name -> register horse for matching HRI names. A name shared by two register horses maps to None (never guessed)."""
-    hs = await find_all("horses", {"status": {"$ne": "departed"}}, proj={"_id": 0, "id": 1, "name": 1, "hri_name": 1}, limit=5000)
+async def _yard_horses(departed: bool = False) -> dict:
+    """Name -> register horse for matching HRI names. A name shared by two register horses maps to None (never guessed).
+    departed=True: only horses that have left (used for results, so a recent leaver keeps its race history)."""
+    hs = await find_all("horses", {"status": "departed"} if departed else {"status": {"$ne": "departed"}}, proj={"_id": 0, "id": 1, "name": 1, "hri_name": 1}, limit=5000)
     out, seen = {}, {}
     for h in hs:
         for k in {h["name"].casefold(), _key(h["name"])}:

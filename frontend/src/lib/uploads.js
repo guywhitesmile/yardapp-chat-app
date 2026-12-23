@@ -57,7 +57,7 @@ async function run(job) {
     const files = await Promise.all(job.files.map((f) => shrinkImage(f)));
     const total = files.reduce((a, f) => a + f.size, 0) || 1, done = files.map((_, i) => (job.atts?.[i] ? files[i].size : 0));
     const prog = (i) => (e) => { moved = Date.now(); done[i] = e.loaded; patch(job.client_id, { p: Math.min(0.96, 0.03 + (done.reduce((a, b) => a + b, 0) / total) * 0.93) }); };
-    const opts = (i) => ({ timeout: 0, onUploadProgress: prog(i), signal: ctl.signal });
+    const opts = (i) => ({ timeout: 0, onUploadProgress: prog(i), signal: ctl.signal, headers: { "X-Queued-By": job.user_id || "" } });
     let r;
     if (job.kind === "voice") {
       await waitTurn(job, alive);
@@ -84,7 +84,7 @@ async function run(job) {
       await waitTurn(job, alive);
       if (gone()) return;  // removed by the person while it was going up: never posted
       r = await api.post(`/channels/${job.channel_id}/messages`, { text: job.text, client_id: job.client_id, attachment_ids: atts.map((a) => a.id),
-        kind: job.kind, analyse: cur.analyse ?? true, reply_to: job.reply_to, client_created_at: job.created_at }, { timeout: 30000 });
+        kind: job.kind, analyse: cur.analyse ?? true, reply_to: job.reply_to, client_created_at: job.created_at }, { timeout: 30000, headers: { "X-Queued-By": job.user_id || "" } });
     }
     patch(job.client_id, { p: 1, server_id: r.data.id, running: false });
     forget(job.client_id);
@@ -128,7 +128,7 @@ export async function resumeUploads(user_id) {
   if (resumed) return;
   resumed = true;
   const saved = await store("readonly", (s) => s.getAll()).catch(() => []);
-  const fresh = (saved || []).filter((s) => !jobs.some((j) => j.client_id === s.client_id) && (!s.user_id || !user_id || s.user_id === user_id));
+  const fresh = (saved || []).filter((s) => !jobs.some((j) => j.client_id === s.client_id) && !!user_id && s.user_id === user_id);  // only the person who saved them on this phone
   fresh.forEach((s) => s.items.forEach((it, i) => showLocal(it.id, s.files[i])));
   jobs = [...jobs, ...fresh.map((s) => ({ ...s, p: 0.03, failed: !!s.refused }))]; emit();
   fresh.filter((s) => !s.refused).forEach((s) => run(jobs.find((j) => j.client_id === s.client_id)));
