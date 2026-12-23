@@ -1,0 +1,41 @@
+# Independent post-corrections acceptance review — 23 December 2026
+Source under review: `730f5ec47c11953e72f5cc1e897b4c085923abfe` from `23rd-dec`. Audit-only branch: `audit/post-corrections-2026-12-23`. No application code changes, deployment, paid AI calls or live yard writes. Tests against isolated fictional data and test-only authentication, with real app routes and browser UI.
+
+## Results
+| Suite | Outcome | Run |
+|---|---:|---|
+| Existing regression | 158/158 | [run](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51435485861) |
+| Structured/operational matrix | 239/239 | [run](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51435485861) |
+| Advanced states | 15/15 | [run](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51435485890) |
+| Previously independent AI checks | 9/9 | [run](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51435485977) |
+| Mobile forms, racing and custom trips | 66/66 | [run](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51435485814) |
+| Supplier live views | 15/15 | [run and screenshots](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51435485879) |
+| Focused admin/UI | 24/24 | [run](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51435485884) |
+| Medication and offline | 16 medication and 2 offline checks passed | [run](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51435485806) |
+| 59-user/shared Wi-Fi | 885/885 refreshes, 3/3 sends | [run](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51435485816) |
+| 100/200-user bursts | No lost or duplicate messages in tested bursts, including retries | [run](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51435485837) |
+| New edge cases | 11 passed, 5 failed | [run](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51436275913) |
+| New mobile outcomes/history | 2 passed, 1 failed | [run](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51436156585) |
+| Cold offline reopen | 2/2 | [run](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51436429651) |
+
+Suites overlap; totals are not independent counts. The first new edge-case run had one test expecting 409 instead of the safe observed 404 on concurrent cancellation; amended audit-only expectation permits either safe rejection and tests one outcome, and rerun passed. The other five failures are reproducible.
+
+## Six confirmed defects to correct
+1. P1 — Requires Attention hides a genuine AI finding for an unrecorded X-ray when Bloods for the same horse are already open. Deduplication must be scoped to specific activity/procedure, horse, date and status, not horse/category alone. Test `test_attention_does_not_hide_unrecorded_xray_behind_bloods`.
+2. P1 — Supplier notification dedupe discards the second date when one chat includes two horses requested on different dates. `backend/notify_ops.py` groups by date but the dedupe key omits it. Include date/recipient/activity identity while still deduplicating retries. Test `test_supplier_notification_for_two_dates_is_not_silently_discarded`.
+3. P1 — A previously queued reminder to a farrier remains relevant after all farrier work is resolved, solely because unrelated vet work remains outstanding. Recheck recipient's current role, access, relevant unresolved work and date immediately before sending. Route the notification to the recipient's relevant portal/date. Test `test_held_reminder_does_not_send_to_farrier_after_farrier_work_resolved`. Static review also warrants verifying revoked-recipient suppression.
+4. P1 — Henry's end-of-day summary returns “nothing outstanding” if only vet results are pending. Include outstanding results distinctly from work not performed; notify only the appropriate users. Test `test_pending_only_results_in_henrys_summary`.
+5. P1 — After rescheduling a farrier job then cancelling it, the portal saves successfully (HTTP 200) but Henry's Dailies on the new date fails to show the cancellation reason. The actual mobile test saw the original rescheduling reason on both Dailies within 0.78s, then waited 20s without finding the cancellation reason. `frontend/src/components/OutcomeMenu.jsx` OutcomeNote prioritises moved_from/moved_to before last_outcome. Show the terminal outcome and reason on its affected day, retain rescheduling history, do not overwrite or create new work. Test `audit/independent_outcomes_browser.py`.
+6. P2 — Horse history date-only inclusive pagination repeats the same page when more than 200 records have the same date; some entries cannot be reached. Use stable compound cursor (date/time + unique ID), preserve deterministic ordering and dedupe. Test `test_history_page_boundary_more_than_200_same_day`. Ordinary three-year fixture with 365 inserted entries plus an actual operation passes API and mobile earlier-history navigation. Visual note: show year or year grouping in multi-year history for clarity.
+
+## Workflows and speed
+Existing five professional portals pass through chat to shared Dailies, horse records and Accounts; racing and driver custom trips covered. New lifecycle tests pass per professional reschedule twice, cancel, reopen; completed work correction and re-completion for charge-relevant categories. Past date alert expands and deep-links to specific work, does not automatically show next day. Farrier excluded from owner charges. No prices invented for unset rules. Concurrent cancellation/completion rejects conflicting action safely in tested scenario.
+Supplier completion visible on already-open views in 0.18–2.28 seconds. Medication views observed Henry 4.2s, staff 5.1s, vet 1.2s, horse 5.2s. Cold first chat on local CI 0.409s; cached offline reopen 0.103s; synthetic cold offline queue of mixed text and structured entries persisted exactly once in order. Not comparable with a real phone or public network cold load.
+100-user p95 ms: chat list 742, Dailies 2013, meds 689, send 1315. 200-user: 1069, 2948, 1072, 2214 respectively. No loss in this test, but server/cloud capacity not certified. Full older combined browser journey not rerun; focused current suites used instead.
+Visual review of 25 fictional supplier/Dailies/horse/Accounts screenshots: consistent racing-green/cream treatment, colour-coded sections, compact date controls and completion/result presentation. New attention and history screenshots also reviewed. Multi-year history should show years prominently and long list navigation can improve without redesign. Real iOS keyboard/safe area, Android, SMS and OS push delivery not tested here.
+
+## Remaining real-world checks and explicit scope gaps
+Emergent's final corrections report acknowledges no immediate request notification for transport and no material amendment notification when re-sent from Chats; schedule data not used for medication reminders (all medication-authorised staff). Fix immediate transport notifications and amend notices if part of intended coverage, verify recipient links and reminder targeting, without redesign. Transport normal/custom completion tested; general professional outcome handler excludes transport, so do not equate transport lifecycle coverage with five professional lifecycle tests.
+AI model calls are stubbed; nine former defects pass, not independent proof of live Claude extraction accuracy, cost, scheduling or confidentiality against live data. The live HRI, When I Work, backup, live push delivery and deployment config are not independently replayed in these CI tests. No real device timing, push receipt, SMS enrolment, production backup restore, or actual live racing declaration proven. Keep existing live integrations intact and verify operational health on published version. Treat unagreed prices/owner splits/Yardman allocations as unresolved.
+## Release decision
+Core workflow strong; suitable for controlled pilot only after targeted high-priority corrections and published backup/connection/signed-in real phone checks. Do not rebuild, do not broaden scope. Run the exact failing independent audit scripts unchanged following corrections plus the existing CI suite. Freeze a candidate and proceed with small real-user pilot, then scale based on outcomes; do not claim WhatsApp-level reliability or exhaustive permutations.
