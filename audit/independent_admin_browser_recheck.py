@@ -38,13 +38,20 @@ async def main():
             await t.get_by_test_id('people-filter-active').click();await t.get_by_test_id('user-groups-btn-'+ids[0]).click()
             secondary=t.get_by_test_id('user-extra-'+ids[0]+'-driver')
             if await secondary.count():
-                await secondary.check();await t.wait_for_timeout(1000)
+                async with t.expect_response(lambda r:r.url.endswith('/users/'+ids[0]+'/role') and r.request.method=='PATCH') as change: await secondary.click()
+                changed=await change.value; assert changed.status==200, await changed.text()
+                await t.wait_for_timeout(1000); assert await secondary.is_checked()
                 assert 'driver' in DB.users.find_one({'user_id':ids[0]}).get('extra_roles',[]);record('Trainer assigns secondary role',True)
             else:record('Trainer assigns secondary role',False,'driver checkbox absent')
-            await t.get_by_test_id('user-active-'+ids[0]).click();await t.wait_for_timeout(700)
+            async with t.expect_response(lambda r:r.url.endswith('/users/'+ids[0]) and r.request.method=='PATCH') as change: await t.get_by_test_id('user-active-'+ids[0]).click()
+            changed=await change.value; assert changed.status==200, await changed.text()
+            await t.wait_for_timeout(700)
             assert DB.users.find_one({'user_id':ids[0]})['active']==False
             assert requests.get(BE+'/api/channels',headers={'X-Audit-User':ids[0]}).status_code in (401,403)
-            await t.get_by_test_id('people-filter-revoked').click();await t.get_by_test_id('user-active-'+ids[0]).click();await t.wait_for_timeout(700)
+            await t.get_by_test_id('people-filter-revoked').click()
+            async with t.expect_response(lambda r:r.url.endswith('/users/'+ids[0]) and r.request.method=='PATCH') as change: await t.get_by_test_id('user-active-'+ids[0]).click()
+            changed=await change.value; assert changed.status==200, await changed.text()
+            await t.wait_for_timeout(700)
             assert DB.users.find_one({'user_id':ids[0]})['active']==True
             record('Trainer revoke and restore',True);await tc.close()
         except Exception as e:record('Admin actions',False,repr(e)[:500]);await p.screenshot(path=str(OUT/'admin-error.png'))
