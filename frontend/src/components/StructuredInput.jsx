@@ -222,7 +222,7 @@ function Chips({ f, value, onChange }) {
 
 // part "main": required fields and dates; "extra": the optional ones (shown under Add details); none: everything
 // advanced: preset to the normal answer (e.g. Requested) and only changed under Add details, for work already done
-export const isExtra = (f) => (!f.req || f.advanced) && !f.main && f.kind !== "date";
+export const isExtra = (f) => !!((!f.req || f.advanced) && !f.main && f.kind !== "date");
 function FormFields({ t, v, setV, products, compact, part }) {
   const vis = t.form.filter((f) => shown(f, v) && (!part || (part === "extra") === isExtra(f))).sort((a, b) => (b.req ? 1 : 0) - (a.req ? 1 : 0));
   const dates = vis.filter((f) => f.kind === "date");

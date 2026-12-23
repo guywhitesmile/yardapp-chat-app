@@ -697,6 +697,13 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
   - the restore check uses one holding collection
 - Tests: audit 126 passed (new audit/test_phase6.py); backend iter45/46/48: 40 passed; browser iteration_48 all workflows PASS
 - Report: audit/FINAL_ACCEPTANCE_REPORT_2026-12-23.md
+
+## 2026-12-23 Keyboard, icon, Vet Board options, simpler forms
+- Bottom sheet: while horse search has text, the footer is hidden and all matches scroll in a list filling the space; picking closes the keyboard
+- New app icon (white background); new Vet Board procedures; X-ray detail field; Xray back, Xray + treat back and Scope need results
+- Status selectors are now preset and live under Add details (vet, farrier, chiro, physio = Requested; clipping = Needs clipping; bandages/other meds/stomach scope); the server fills the default. Retrospective "Completed" entries show as done in the portals.
+- Tests: audit 127 passed; iter50 19 passed; iteration_49 UI (isExtra bug fixed by the tester)
+
 - Next: publish, then check the production crons and backup; device checks; Henry's pricing and ownership decisions
 
 

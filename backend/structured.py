@@ -194,7 +194,11 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
             what = " · ".join([f"{v['clip']} clip" if v.get("clip") else "Clipping"] + ([f"Sedation: {v['sedation'].lower()}"] if v.get("sedation") not in (None, "", "Not specified") else []))
         doc = {"id": uid(), "kind": "plans", "subtype": "instruction", "category": cat, "form": t, "horse_ids": [hid], "horse_id": hid, "text": what or FORMS[t]["label"], "notes": entry.get("note"),
                "status": "reported_completed" if done else "planned", "planned_for": day, "planned_date": day, "occurred_date": day, "occurred_precision": "date",
-               "occurred_at": when, "created_at": now_iso(), "updated_at": now_iso(), "created_by": member["user_id"], "version": 1, "source": src, "history": []}
+               "occurred_at": when, "created_at": now_iso(), "updated_at": now_iso(), "created_by": member["user_id"], "version": 1, "source": src,
+               # work reported done in Chats shows as done in the portal (never a tickable open job)
+               "history": [{"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "from": None, "to": "reported_completed", "status_text": v.get("status"),
+                            "source": {k: src.get(k) for k in ("message_id", "channel_id", "item_idx")}, "note": entry.get("note")}] if done else [],
+               **({"completed_date": day} if done else {})}
         await db.plans.insert_one(doc)
         await ledger.sync(member["user_id"], "plans", doc, src)
     return {"collection": "structured_entries"}
