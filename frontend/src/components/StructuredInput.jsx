@@ -65,7 +65,7 @@ export function draftProblems(s) {
 }
 const formValues = (t, v) => Object.fromEntries(t.form.filter((f) => shown(f, v) && v[f.k] !== undefined && v[f.k] !== "").map((f) => [f.k, f.kind === "number" ? parseFloat(String(v[f.k]).replace(",", ".")) : typeof v[f.k] === "string" ? v[f.k].trim() : v[f.k]]));
 export function formSummary(t, v) {
-  const open = (t.form || []).some((f) => f.k === "last" && !f.req) && v.start && !v.last;  // a course with no last day runs until stopped
+  const open = t.key === "other_medication" && v.start && !v.last;  // a course with no last day runs until stopped
   return (t.form || []).filter((f) => shown(f, v) && v[f.k] !== undefined && v[f.k] !== "" && !(f.quiet || []).includes(v[f.k])).map((f) => {
     const x = v[f.k];
     if (f.kind === "date") return `${f.k === "last" ? "to " : ""}${x.slice(8, 10)}/${x.slice(5, 7)}${open && f.k === "start" ? " onwards, until stopped" : ""}`;

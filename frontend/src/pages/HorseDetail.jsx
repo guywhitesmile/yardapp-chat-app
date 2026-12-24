@@ -75,7 +75,7 @@ function sectionData(h, ops) {
 function Recent({ h, ops, hid, onOpen }) {
   const st = SECTIONS.flatMap((s) => structFor(h, s.key)).map((e) => ({ at: e.reported_at || "", e }));
   const items = [...ops.map((o) => ({ at: opKey(o), o })), ...st].sort((a, b) => (b.at > a.at ? 1 : -1)).slice(0, 5);
-  if (!items.length) return <p className="text-[14px] text-[#56625a] py-2">Nothing recorded from the chats yet.</p>;
+  if (!items.length) return <p className="text-[14px] text-[#56625a] py-2" data-testid="horse-recent-empty">Nothing recorded from the chats yet.</p>;
   return <div data-testid="horse-recent">{items.map((x) => (x.o ? <OpRow key={x.o.id} op={x.o} hid={hid} onOpen={onOpen} /> : <StructRow key={x.e.id} e={x.e} />))}</div>;
 }
 

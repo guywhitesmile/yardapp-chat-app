@@ -739,3 +739,12 @@
 - Fixed: account inference only when exactly one account for that owner name; same-day A→B→A resolved via last_seen_at (snapshots don't reorder).
 - MedChecklist follows shared change check (every 15 s + 2 s change signal): vet Treatments updated 10 s after staff dose (browser test).
 - Tests: 454 passed / 0 failed incl. auditor test_independent_hri_accounts.py 4/4. Report: audit/FINAL_ACCEPTANCE_REPORT_2026-12-24.md.
+
+## 2026-12-24 — Independent end-to-end audit corrections (audit/screen-to-screen-2026-12-24)
+- Category mapping: one source (structured_forms section) stamped by record identity (record id, message:item, or the structured entry itself), never by wording; oats, leavers, bandages/poultices, trot-ups now in the same horse section, count and Recent activity. Horse record reads no longer capped at 500.
+- Lifecycle: chat cancellations/postponements write an outcome on the shared work record; horse record shows Cancelled / Postponed with reason and who (not "Not done").
+- Medication: unclear Other Medication frequency → "Needs clarification" card in Dailies (original wording + source link, no dose rows); anyone with meds.manage clarifies (POST /api/meds/courses/{id}/clarify); doses due only from the clarification day; vet portal read-only. Customer rule: Antibiotics and Other Medication may have NO last day (ongoing until stopped or a last day is added via Save new dates); Peptizole/Antepsin still need one.
+- Notifications: racing chat alerts drivers (type going_racing; was "racing"); trip reminder reads list-shaped horses; send-time checks: device belongs to recipient, supplier role still held, request/trip/Going Racing entry still open, chat membership/mute/message deletion; re-registered shared phones cancel the previous person's queued pushes.
+- Structured input: every ordinary field visible in the main sheet; "+ Add note" separate; "More options (work already done)" only for exceptional fields; Left their oats behind records amount (½/1/2/3 scoops, Other, or not known) + optional temperature (also in readings).
+- Tests: full audit run 480 passed / 0 failed (incl. auditor test_independent_supplier_push.py and test_independent_mapping_followup.py; harness fixes: supplier_push saves its fictional trip; order-dependent tests scoped to their own course/messages); iterations 56–58. TEST_ preview data archived (no hard deletes).
+
