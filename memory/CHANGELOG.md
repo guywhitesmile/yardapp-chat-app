@@ -748,3 +748,10 @@
 - Structured input: every ordinary field visible in the main sheet; "+ Add note" separate; "More options (work already done)" only for exceptional fields; Left their oats behind records amount (½/1/2/3 scoops, Other, or not known) + optional temperature (also in readings).
 - Tests: full audit run 480 passed / 0 failed (incl. auditor test_independent_supplier_push.py and test_independent_mapping_followup.py; harness fixes: supplier_push saves its fictional trip; order-dependent tests scoped to their own course/messages); iterations 56–58. TEST_ preview data archived (no hard deletes).
 
+
+## 2026-12-24 — Recheck v2 defects (audit/recheck-2026-12-24-v2), three only
+- Medication awaiting clarification can be cancelled/withdrawn by meds.manage (Dailies "Reason to withdraw" + Withdraw, the course sheet, or Other Medication "Stopped" in chat). Same instruction updated, reason and source kept (history `before: frequency_unclear`), gone from later days, no administration or charge. Also fixed: any cancelled course now shows cancelled (with reason) on the horse overview record (ledger status map lacked "cancelled").
+- Left their oats behind: reopening an entry restores Other and its custom amount, temperature and note per horse.
+- Going Racing: "+ Add note" (one note for the trip, carried on every horse ticked); shown once on the chat card, Transport Dailies and the driver portal.
+- Tests: auditor test_independent_ongoing_courses.py 5/5, independent_new_form_checks.py 25/25, independent_history_and_multihorse.py 3/3; new test_t59_recheck_fixes.py 3/3; full audit run 488 passed / 0 failed; iteration_59 all three pass in preview browser.
+

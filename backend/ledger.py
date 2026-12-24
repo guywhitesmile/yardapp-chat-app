@@ -34,7 +34,7 @@ def derive(collection: str, r: dict) -> str | None:
     if collection in ("observations", "measurements"):
         return "observed"
     if collection == "treatment_instructions":
-        return {"draft": "instructed", "active": "planned", "stopped": "cancelled", "completed": "verified_completed"}.get(s, "instructed")
+        return {"draft": "instructed", "active": "planned", "stopped": "cancelled", "cancelled": "cancelled", "completed": "verified_completed"}.get(s, "instructed")
     return None
 
 

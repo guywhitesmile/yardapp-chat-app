@@ -581,6 +581,8 @@ async def _cancel(member: dict, ins: dict, reason: str):
                        ref={"collection": "treatment_instructions", "id": ins_id}, source=ins.get("source"), status="observed")
     await audit(member["user_id"], "medication.cancel", "treatment_instruction", ins_id, h)
     await _resync(member, ins_id)
+    await db.operations.update_one({"links": {"$elemMatch": {"collection": "treatment_instructions", "id": ins_id}}},  # the horse overview shows who and why too
+                                   {"$push": {"outcomes": {"action": "cancel", "reason": reason, "by_name": member.get("name"), "at": t, "horse_ids": [ins["horse_id"]]}}})
     return {"ok": True}
 
 

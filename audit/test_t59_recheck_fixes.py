@@ -16,6 +16,8 @@ def test_unclear_withdrawn_keeps_reason_and_source_with_no_dose_or_charge():
     for d in (today(), shift(1), shift(3)):
         rows, clar = med_day(h, d)
         assert not rows and not clar
+    op = DB.operations.find_one({'links': {'$elemMatch': {'collection': 'treatment_instructions', 'id': iid}}})
+    assert op['state'] == 'cancelled' and op['outcomes'][-1]['reason'] == 'Vet withdrew it'  # the horse overview agrees
 
 
 def test_unclear_stopped_in_chat_is_withdrawn():

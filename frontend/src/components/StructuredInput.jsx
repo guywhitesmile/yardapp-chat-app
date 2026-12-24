@@ -305,7 +305,7 @@ function RacingTrip({ s, set, dateRef }) {
   const meeting = (decl?.meetings || []).find((m) => m.racecourse === d.course);
   const sel = d.staff || [];
   const names = (ids) => (staff || []).filter((u) => ids.includes(u.user_id)).map((u) => u.name);
-  const trip = (draft) => ({ race_date: draft.rdate, racecourse: draft.course, staff_ids: draft.staff || [], staff_names: draft.staffNames || [], note: draft.note || undefined });
+  const trip = (draft) => ({ race_date: draft.rdate, racecourse: draft.course, staff_ids: draft.staff || [], staff_names: draft.staffNames || [], note: (draft.note || "").trim() || undefined });
   // a new day or racecourse starts the horse list again; staff changes apply to every horse on the trip
   const setTrip = (p, keep) => { const draft = { ...d, ...p }; set({ ...s, draft, entries: keep ? s.entries.map((e) => ({ ...e, ...trip(draft) })) : [] }); };
   const toggleHorse = (h) => {
@@ -464,7 +464,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
   const open = !sheet || more || extraFilled;  // only exceptional options start folded away in the sheet
   const [noteOpen, setNoteOpen] = [!!d.note || !!d.noteOpen, (x) => setD({ noteOpen: x })];
   // racing: one note for the whole trip, carried on every horse already ticked (like staff)
-  const setNote = (x) => (t.fields === "racing" ? set({ ...s, draft: { ...d, note: x }, entries: s.entries.map((e) => ({ ...e, note: x || undefined })) }) : setD({ note: x }));
+  const setNote = (x) => (t.fields === "racing" ? set({ ...s, draft: { ...d, note: x }, entries: s.entries.map((e) => ({ ...e, note: x.trim() || undefined })) }) : setD({ note: x }));
   const tempInput = (
     <div className="flex items-center gap-2">
       <input ref={tempRef} type="text" inputMode="decimal" pattern="[0-9]*[.,]?[0-9]*" value={d.temp} placeholder="e.g. 38.2" enterKeyHint="done"

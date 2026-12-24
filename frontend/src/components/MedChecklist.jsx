@@ -184,7 +184,7 @@ function ClarifyRow({ r, reload }) {
             <option value="">How often?</option>{FREQS.map((x) => <option key={x}>{x}</option>)}</select>
           <input value={dose} onChange={(e) => setDose(e.target.value)} placeholder="Dose (e.g. 10 ml)" className="h-11 min-w-0 rounded-[10px] border border-[#d9ddd3] px-3 text-[15px]" data-testid={`med-clarify-dose-${r.instruction_id}`} />
           <button type="button" disabled={!f || busy} onClick={save} className="col-span-2 h-11 px-4 rounded-[10px] bg-[#1f3a2e] text-white font-semibold disabled:opacity-40" data-testid={`med-clarify-save-${r.instruction_id}`}>Schedule</button>
-          <input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Or withdraw it: reason" className="h-11 min-w-0 rounded-[10px] border border-[#d9ddd3] px-3 text-[15px]" data-testid={`med-clarify-reason-${r.instruction_id}`} />
+          <input value={why} onChange={(e) => setWhy(e.target.value)} placeholder="Reason to withdraw" className="h-11 min-w-0 rounded-[10px] border border-[#d9ddd3] px-3 text-[15px]" data-testid={`med-clarify-reason-${r.instruction_id}`} />
           <button type="button" disabled={!why.trim() || busy} onClick={withdraw} className="h-11 px-3 rounded-[10px] border border-[#B42318] text-[#B42318] font-semibold disabled:opacity-40" data-testid={`med-clarify-withdraw-${r.instruction_id}`}>Withdraw</button>
         </div>) : <small className="block mt-1 text-[12.5px] font-semibold text-[#B45309]">Not scheduled — ask Henry or a manager to confirm how often</small>}
     </div>
