@@ -5,7 +5,7 @@ on:
       - audit/recheck-2026-12-24-v2
     paths:
       - 'audit/test_independent_mapping_followup.py'
-      - '.github/workflows/independent-yardapp-mapping-followup.yml'
+      - '.github/workflows/independent-yardapp-final-backend.yml'
   workflow_dispatch:
 permissions:
   contents: read
