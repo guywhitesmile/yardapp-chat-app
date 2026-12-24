@@ -102,7 +102,7 @@ async def main():
             sel = f'[data-testid="med-status-{id1}"]'
             base_h = await henry.evaluate("(s) => (document.querySelector(s)||{}).innerText||''", sel)
             base_s = await staff.evaluate("(s) => (document.querySelector(s)||{}).innerText||''", sel)
-            vsel = '[data-testid="med-section-peptizole_starters"]'
+            vsel = f'[data-testid="med-row-{id1}"]'
             base_v = await vet.evaluate("(s) => (document.querySelector(s)||{}).innerText||''", vsel)
             rec("A", "A4 row visible before tick (Henry / staff_a / vet read-only)", bool(base_h) and bool(base_s) and h1["name"] in base_v, notes=f"henry='{base_h}' staff='{base_s}' vet has horse={h1['name'] in base_v}")
             staff_can = await staff.locator(f'[data-testid="med-tick-{id1}"]').is_enabled() if await staff.locator(f'[data-testid="med-tick-{id1}"]').count() else None
