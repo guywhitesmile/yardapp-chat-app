@@ -157,10 +157,10 @@ class TestHorseWork:
             assert d.status_code == 200, d.text
         cid = f"TEST_trip-{uuid.uuid4()}"
         t = api("trainer").post("/api/portal/transport/custom", json={"date": TODAY, "destination": "TEST_ Fethard", "horse_ids": [h],
-                                                                     "client_id": cid, "total_miles": 30})
+                                                                     "client_id": cid, "total_km": 30})
         assert t.status_code == 200, t.text
         t2 = api("trainer").post("/api/portal/transport/custom", json={"date": TODAY, "destination": "TEST_ Fethard", "horse_ids": [h],
-                                                                      "client_id": cid, "total_miles": 30})
+                                                                      "client_id": cid, "total_km": 30})
         assert t2.status_code == 200
         det = api("trainer").get(f"/api/horses/{h}").json()
         w = det["work"]
@@ -169,7 +169,7 @@ class TestHorseWork:
         trips = [x for x in w if x["kind"] == "custom_trip" and x["title"] == "TEST_ Fethard"]
         assert len(vets) == 1 and vets[0]["result"] == "TEST_ clear"
         assert len(farr) == 1 and farr[0]["notes"] == "TEST_ tight LF"
-        assert len(trips) == 1 and trips[0]["section"] == "racing" and trips[0]["miles"] == 30
+        assert len(trips) == 1 and trips[0]["section"] == "racing" and trips[0]["km"] == 30
         print("sections:", {x["kind"]: x["section"] for x in w})
 
 

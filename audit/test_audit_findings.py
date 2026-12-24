@@ -165,15 +165,15 @@ def test_confirmed_journey_survives_withdrawn_message_and_mileage_is_kept():
     h = horse("C", 9)  # its own fictional declaration at a course no other test uses
     DB.hri_declarations.insert_one({"key": f"{today()}|Fairyhouse|{h['name'].casefold()}", "date": today(), "racecourse": "Fairyhouse", "race": "1", "off_time": "1:00PM",
                                     "horse_name": h["name"], "horse_id": h["id"], "active": True, "fixture": "audit"})
-    call("demo_trainer", "POST", "/api/accounts/racecourses", json={"name": "Fairyhouse", "miles": 100})
+    call("demo_trainer", "POST", "/api/accounts/racecourses", json={"name": "Fairyhouse", "km": 100})
     decl = {"horse_id": h["id"], "horse_name": h["name"]}
     r = structured("demo_racing", "going_racing", [{"horse_id": decl["horse_id"], "race_date": today(), "racecourse": "Fairyhouse"}], channel="Racing")
     call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": "Fairyhouse", "kind": "horse", "id": decl["horse_id"], "went": True})
-    call("demo_trainer", "POST", "/api/accounts/racecourses", json={"name": "Fairyhouse", "miles": 999})
+    call("demo_trainer", "POST", "/api/accounts/racecourses", json={"name": "Fairyhouse", "km": 999})
     delete("demo_racing", r.json()["id"])
     trips = [x for x in accounts()[0]["racing_transport"]["trips"] if x["racecourse"] == "Fairyhouse"]
     assert trips and decl["horse_name"] in [x["name"] for x in trips[0]["horses"]] and trips[0]["review"]
-    assert trips[0]["miles_return"] == 200  # the distance at the time of travel, not today's setting
+    assert trips[0]["km_return"] == 200  # the distance at the time of travel, not today's setting
 
 
 # ---- Accounts rules

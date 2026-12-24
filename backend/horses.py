@@ -70,13 +70,14 @@ async def horse_work(hid: str) -> list:
     res = {(r["date"], r.get("racecourse")): r for r in await find_all("hri_results", {"horse_id": hid}, limit=300)}
     trips = await find_all("transport_trips", {"$or": [{f"horses.{hid}": {"$exists": True}}, {"horse_ids": hid}], "withdrawn": {"$ne": True}},
                            sort=[("date", -1)], limit=300)
+    import portals
     for t in trips:
         hx = (t.get("horses") or {}).get(hid) or {}
         r = res.pop((t["date"], t.get("racecourse")), None)
         out.append({"kind": "custom_trip" if t.get("kind") == "custom" else "racing_trip", "section": "racing", "date": t["date"],
                     "title": t.get("destination") or t.get("racecourse"), "status": "travelled" if hx.get("went") else "did_not_travel" if hx.get("went") is False else "planned",
                     "by": hx.get("by") or t.get("driver_name"), "at": hx.get("at"), "weight_kg": hx.get("weight_kg"),
-                    "miles": (t.get("driver_miles") or {}).get("value"), "standard_miles": t.get("miles_one_way"), "notes": t.get("notes"),
+                    "km": (portals._driver_km(t) or {}).get("value"), "standard_km": portals._km(t.get("km_one_way"), t.get("miles_one_way")), "notes": t.get("notes"),
                     "completed": t.get("completed"), "result": (f"{r.get('place') or ('Non-runner' if r.get('non_runner') else '')} — {r.get('race_name') or ''}".strip(" —") if r else None)})
     for (d, course), r in res.items():  # ran with no recorded lorry trip (e.g. before transport was used)
         out.append({"kind": "race_result", "section": "racing", "date": d, "title": course, "status": "result",

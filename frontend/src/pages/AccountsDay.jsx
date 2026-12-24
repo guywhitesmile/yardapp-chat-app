@@ -46,19 +46,19 @@ function Treatments({ s }) {
 function Distances({ courses, reload }) {
   const [open, setOpen] = useState(false);
   const save = async (name, raw) => {
-    const miles = raw.trim() ? parseFloat(raw.replace(",", ".")) : null;
-    try { await api.post("/accounts/racecourses", { name, miles }); toast.success(`${name} saved`); reload(); } catch (e) { toast.error(errMsg(e)); }
+    const km = raw.trim() ? parseFloat(raw.replace(",", ".")) : null;
+    try { await api.post("/accounts/racecourses", { name, km }); toast.success(`${name} saved`); reload(); } catch (e) { toast.error(errMsg(e)); }
   };
   return (
     <section className="rounded-[16px] bg-white border border-[#e7e8e1] overflow-hidden" data-testid="acct-distances">
       <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center gap-3 px-4 py-3.5 text-left" data-testid="acct-distances-toggle">
-        <span className="flex-1"><b className="block text-[16px] font-bold">Racecourse distances</b><small className="text-[13px] text-[#6b746d]">Miles one way from the yard · set once</small></span>
+        <span className="flex-1"><b className="block text-[16px] font-bold">Racecourse distances</b><small className="text-[13px] text-[#6b746d]">Kilometres one way from the yard · set once</small></span>
         <ChevronDown className={`h-5 w-5 text-[#8a948c] transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && courses.map((c) => (
         <label key={c.name} className="flex items-center gap-3 px-4 py-2 border-t border-[#f1f2ee]">
           <span className="flex-1 text-[15px]">{c.name}</span>
-          <input defaultValue={c.miles ?? ""} inputMode="decimal" placeholder="miles" onBlur={(e) => e.target.value !== String(c.miles ?? "") && save(c.name, e.target.value)}
+          <input defaultValue={c.km ?? ""} inputMode="decimal" placeholder="km" onBlur={(e) => e.target.value !== String(c.km ?? "") && save(c.name, e.target.value)}
             className="w-[84px] h-9 rounded-[10px] border border-[#cfd8cc] px-2 text-right tnum focus:outline-none focus:border-[#1f3a2e]" data-testid={`acct-miles-${c.name}`} />
         </label>
       ))}

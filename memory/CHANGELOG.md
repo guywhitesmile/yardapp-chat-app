@@ -728,3 +728,8 @@
 - Portals: Vet tabs (Veterinary Work procedure cards with stages; Treatments = MedChecklist read-only via src/onPick), farrier/chiro/physio one card, clipping by clip type, Transport racing/own sections. DropCard exported.
 - Live HRI preview sync OK: Minella Machine → Robcour 18WX1; Akenathon (FR) → Anthony N. Durkan 22FB4.
 - Tests: isolated 449 passed / 0 failed (+test_phase11.py); iteration_55 no UI bugs; backend iter55 10/10 after account-identity fill.
+
+## 2026-12-24 — Distances in kilometres (Ireland)
+- All distances are km: racecourse distances (one way), standard there-and-back, driver's total trip, custom trip form, Dailies, portals, Accounts, horse history.
+- Old entries recorded in miles (racecourse_miles config, driver_miles, miles_one_way) are converted on read (×1.609344, 0.1 km) and left unchanged in the database; driver_km carries entered_miles. New writes: racecourse_km, driver_km, km_one_way, km_history. API fields: km_one_way, km_return, km_set, driver_km, km/standard_km (horse work). Inputs accept km; older app versions sending miles are converted.
+- Tests: isolated 450 passed / 0 failed (test fields updated from miles to km; new legacy-conversion test in test_phase11.py).

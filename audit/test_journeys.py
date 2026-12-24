@@ -238,7 +238,7 @@ def test_going_racing_transport_hri():
     if staff:
         call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": "Leopardstown", "kind": "staff", "id": staff[0]["user_id"], "went": True})
     t = accounts()[0]["racing_transport"]["trips"][0]
-    assert t["racecourse"] == "Leopardstown" and t["miles_return"] == 240 and t["driver"] and t["amount"] is None
+    assert t["racecourse"] == "Leopardstown" and t["km_return"] == 386.2 and t["driver"] and t["amount"] is None  # fixture distance was entered as 120 miles: shown as 193.1 km each way
     w = [x for x in call("demo_trainer", "GET", f"/api/dailies2?date={today()}").json()["cards"]["weights"] if x.get("racing")]
     assert w and w[0]["racecourse"] == "Leopardstown"
 

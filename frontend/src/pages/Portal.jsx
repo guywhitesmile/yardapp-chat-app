@@ -236,8 +236,8 @@ function Trip({ t, date, setTrip, setDay, future }) {
     <section className="rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1]" data-testid={`trip-${t.racecourse}${t.journey > 1 ? `-${t.journey}` : ""}`}>
       <div className="px-4 py-3 text-white" style={{ background: t.kind === "custom" ? "#4b5d3a" : "#2b3d57" }}>
         <h2 className="text-[22px] font-extrabold tracking-[-0.2px]">{t.racecourse}{t.journey > 1 && <span className="text-white/70"> · lorry {t.journey}</span>}{t.kind === "custom" && <span className="text-white/70 text-[14px] font-semibold"> · own trip</span>}</h2>
-        <p className="text-[13.5px] text-white/80" data-testid={`trip-miles-${t.racecourse}`}>{t.kind === "custom" ? "Non-racing journey" : t.miles_return != null ? `${t.miles_return} miles there & back (standard)` : "Distance not set yet"}
-          {t.driver_miles && <span data-testid={`trip-driver-miles-${t.id}`}> · driver: {t.driver_miles.value} miles total</span>}</p>
+        <p className="text-[13.5px] text-white/80" data-testid={`trip-miles-${t.racecourse}`}>{t.kind === "custom" ? "Non-racing journey" : t.km_return != null ? `${t.km_return} km there & back (standard)` : "Distance not set yet"}
+          {t.driver_km && <span data-testid={`trip-driver-miles-${t.id}`}> · driver: {t.driver_km.value} km total</span>}</p>
       </div>
       <p className="flex items-center gap-1.5 px-4 pt-3 pb-1 text-[12px] font-bold uppercase tracking-[0.05em] text-[#6b746d]"><Truck className="h-3.5 w-3.5" />Horses on the lorry · {t.horses.filter((h) => h.went).length}/{t.horses.length}</p>
       {t.horses.map((h) => (
@@ -271,8 +271,8 @@ function TripFoot({ t, date, setDay }) {
   const post = async (url, body) => { try { setDay((await api.post(url, { date, trip_id: t.id, ...body })).data); } catch (e) { toast.error(errMsg(e)); } };
   return (
     <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-t border-[#e7e8e1]">
-      <input value={miles} onChange={(e) => setMiles(e.target.value)} inputMode="decimal" placeholder="Total trip miles" className="w-[130px] h-10 rounded-[10px] border border-[#cfd8cc] px-2 text-[15px]" data-testid={`trip-miles-input-${t.id}`} />
-      <button type="button" onClick={() => { const n = parseFloat(miles); if (n >= 0) post("/portal/transport/miles", { miles: n }); }} className="h-10 px-3 rounded-[10px] border border-[#cfd8cc] text-[13.5px] font-semibold" data-testid={`trip-miles-save-${t.id}`}>Save miles</button>
+      <input value={miles} onChange={(e) => setMiles(e.target.value)} inputMode="decimal" placeholder="Total trip km" className="w-[130px] h-10 rounded-[10px] border border-[#cfd8cc] px-2 text-[15px]" data-testid={`trip-miles-input-${t.id}`} />
+      <button type="button" onClick={() => { const n = parseFloat(miles); if (n >= 0) post("/portal/transport/miles", { km: n }); }} className="h-10 px-3 rounded-[10px] border border-[#cfd8cc] text-[13.5px] font-semibold" data-testid={`trip-miles-save-${t.id}`}>Save km</button>
       {t.kind === "custom" && (t.completed ? <span className="text-[13px] font-semibold text-[#15803D]" data-testid={`trip-completed-${t.id}`}>Completed · {t.completed.by}</span> : <>
         <button type="button" onClick={() => post("/portal/transport/custom/action", { action: "complete" })} className="h-10 px-3 rounded-[10px] bg-[#15803D] text-white text-[13.5px] font-semibold" data-testid={`trip-complete-${t.id}`}>Trip completed</button>
         <button type="button" onClick={() => post("/portal/transport/custom/action", { action: "cancel" })} className="h-10 px-3 text-[13.5px] font-semibold text-[#B42318]" data-testid={`trip-cancel-${t.id}`}>Cancel trip</button></>)}
@@ -301,7 +301,7 @@ function PickSearch({ items, picked, onToggle, placeholder, tid, chip }) {
 // a driver's own non-racing journey (e.g. horses to the veterinary hospital): the same trip record and ticks as racing
 function NewTrip({ date, setDay }) {
   const [open, setOpen] = useState(false);
-  const [f, setF] = useState({ destination: "", horse_ids: [], staff_ids: [], notes: "", total_miles: "" });
+  const [f, setF] = useState({ destination: "", horse_ids: [], staff_ids: [], notes: "", total_km: "" });
   const [tripDate, setTripDate] = useState(date);
   useEffect(() => { setTripDate(date); }, [date]);
   const horses = useFetch(open ? "/portal/horses" : null, [open]);
@@ -310,11 +310,11 @@ function NewTrip({ date, setDay }) {
   const cid = useRef(`trip-${crypto.randomUUID()}`);  // the same trip if saving is retried after losing signal
   const save = async () => {
     try {
-      const res = (await api.post("/portal/transport/custom", { ...f, date: tripDate, client_id: cid.current, total_miles: f.total_miles ? parseFloat(f.total_miles) : null })).data;
+      const res = (await api.post("/portal/transport/custom", { ...f, date: tripDate, client_id: cid.current, total_km: f.total_km ? parseFloat(f.total_km) : null })).data;
       cid.current = `trip-${crypto.randomUUID()}`;
       if (tripDate === date) setDay(res); else toast.success(`Trip added for ${tripDate}`);
       setTripDate(date);  // the next trip starts on the day being viewed again
-      setOpen(false); setF({ destination: "", horse_ids: [], staff_ids: [], notes: "", total_miles: "" });
+      setOpen(false); setF({ destination: "", horse_ids: [], staff_ids: [], notes: "", total_km: "" });
     } catch (e) { toast.error(errMsg(e)); }
   };
   if (!open) return <button type="button" onClick={() => setOpen(true)} className="w-full h-11 rounded-[12px] border-2 border-dashed border-[#c9d4c4] text-[14.5px] font-semibold text-[#374151] flex items-center justify-center gap-2" data-testid="trip-new"><Plus className="h-4 w-4" />Add a non-racing trip</button>;
@@ -327,7 +327,7 @@ function NewTrip({ date, setDay }) {
       <PickSearch items={(horses.data || []).map((h) => ({ id: h.id, name: h.name }))} picked={f.horse_ids} onToggle={(id) => toggle("horse_ids", id)} placeholder="Search horses" tid="trip-new-horse" chip={chip} />
       <p className="text-[12px] font-bold uppercase text-[#6b746d]">Staff (optional)</p>
       <PickSearch items={(staff.data || []).map((s) => ({ id: s.user_id, name: s.name }))} picked={f.staff_ids} onToggle={(id) => toggle("staff_ids", id)} placeholder="Search staff" tid="trip-new-staff" chip={chip} />
-      <input value={f.total_miles} onChange={(e) => setF({ ...f, total_miles: e.target.value })} inputMode="decimal" placeholder="Total trip miles (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-miles" />
+      <input value={f.total_km} onChange={(e) => setF({ ...f, total_km: e.target.value })} inputMode="decimal" placeholder="Total trip km (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-miles" />
       <input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Notes (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-notes" />
       <div className="flex gap-2"><button type="button" onClick={save} disabled={!f.destination.trim() || !f.horse_ids.length} className="flex-1 h-11 rounded-[12px] bg-[#1f3a2e] text-white font-semibold disabled:opacity-50" data-testid="trip-new-save">Add trip</button>
         <button type="button" onClick={() => setOpen(false)} className="h-11 px-4 text-[14px] font-semibold text-[#56625a]">Close</button></div>

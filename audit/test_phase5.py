@@ -127,14 +127,14 @@ def test_horse_record_shows_completed_work_results_and_journeys_once():
     assert len(w) == 1 and w[0]["status"] == "done" and w[0]["notes"] == "AUDIT left fore tight" and w[0]["by"] and w[0]["section"] == "care"
     assert w[0]["message_id"] and any(e["message_id"] == w[0]["message_id"] for e in det["structured"])  # linked to its chat instruction
     t = call("audit_driver", "POST", "/api/portal/transport/custom", json={"date": today(), "destination": "AUDIT Fethard Equine Hospital",
-                                                                           "horse_ids": [h["id"]], "client_id": f"trip-{uuid.uuid4()}", "total_miles": 42})
+                                                                           "horse_ids": [h["id"]], "client_id": f"trip-{uuid.uuid4()}", "total_km": 42})
     assert t.status_code == 200
     trip = next(x for x in t.json()["trips"] if x.get("destination") == "AUDIT Fethard Equine Hospital")
     assert call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "trip_id": trip["id"], "kind": "horse", "id": h["id"], "went": True,
                                                                             "racecourse": trip.get("racecourse")}).status_code in (200, 404, 422)
     det = call("demo_trainer", "GET", f"/api/horses/{h['id']}").json()
     j = [x for x in det["work"] if x["kind"] == "custom_trip"]
-    assert len(j) == 1 and j[0]["section"] == "racing" and j[0]["miles"] == 42
+    assert len(j) == 1 and j[0]["section"] == "racing" and j[0]["km"] == 42
 
 
 def test_hri_result_kept_for_a_horse_that_has_left():

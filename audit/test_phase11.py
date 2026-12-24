@@ -34,7 +34,7 @@ def test_known_hri_owner_shown_on_trip_without_inventing_shares_or_billing():
     h, k = new_horse(), new_horse()
     _obs(h["id"], today(), "AUDIT Robcour", "18WX1")
     _obs(k["id"], D(3), "AUDIT Later Owner", "22FB4")  # only seen after the day of the trip
-    body = {"client_id": f"AUDIT_{uuid.uuid4()}", "date": today(), "destination": "AUDIT Fethard Veterinary Hospital", "horse_ids": [h["id"], k["id"]], "total_miles": 100}
+    body = {"client_id": f"AUDIT_{uuid.uuid4()}", "date": today(), "destination": "AUDIT Fethard Veterinary Hospital", "horse_ids": [h["id"], k["id"]], "total_km": 100}
     t = call(DRIVER, "POST", "/api/portal/transport/custom", json=body).json()
     t = next(x for x in t["trips"] if x.get("destination") == body["destination"])
     for x in (h, k):
@@ -81,3 +81,18 @@ def test_observations_are_never_overwritten():
     for owner in ("AUDIT A", "AUDIT B", "AUDIT A"):
         LOOP.run_until_complete(observe(hid, {"owner": owner, "owner_account": None}, today(), "hri_sync"))
     assert sorted(o["owner_name"] for o in DB.hri_owner_observations.find({"horse_id": hid})) == ["AUDIT A", "AUDIT B"]
+
+
+def test_distances_are_kilometres_and_old_mile_entries_are_converted_not_rewritten():
+    h = new_horse()
+    tid = f"custom|AUDIT_legacy_{uuid.uuid4().hex[:8]}"  # a trip saved before the change, in miles
+    DB.transport_trips.insert_one({"id": tid, "kind": "custom", "date": today(), "racecourse": "AUDIT Legacy Fethard", "destination": "AUDIT Legacy Fethard",
+                                   "horse_ids": [h["id"]], "staff_ids": [], "driver_miles": {"value": 100, "by": "AUDIT", "at": D(0), "kind": "total_trip"}, "miles_one_way": None})
+    t = next(x for x in call(DRIVER, "GET", f"/api/portal/transport?date={today()}").json()["trips"] if x["id"] == tid)
+    assert t["driver_km"]["value"] == 160.9 and t["driver_km"]["entered_miles"] == 100 and "driver_miles" not in t
+    assert DB.transport_trips.find_one({"id": tid})["driver_miles"]["value"] == 100  # the original entry is kept as typed
+    assert call(DRIVER, "POST", "/api/portal/transport/miles", json={"date": today(), "trip_id": tid, "miles": 10}).json()  # an older app version sending miles
+    t = next(x for x in call(DRIVER, "GET", f"/api/portal/transport?date={today()}").json()["trips"] if x["id"] == tid)
+    assert t["driver_km"]["value"] == 16.1
+    r = call("demo_trainer", "POST", "/api/accounts/racecourses", json={"name": "AUDIT Course", "km": 150}).json()
+    assert next(c for c in r if c["name"] == "AUDIT Course")["km"] == 150 and all("miles" not in c for c in r)

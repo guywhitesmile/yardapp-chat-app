@@ -53,6 +53,9 @@ Screenshots (fictional data, 390 px and 360 px wide): `audit/evidence-2026-12-24
 - **Not testable in the preview:** the populated portal layouts, because the preview has no supplier work on those days. They were verified on fictional data in the screenshots.
 - **Unchanged:** scheduled jobs, yard clock, backups, AI reviews and notifications.
 
-## 6. Open points
+## 6. Distances in kilometres (added later the same day)
+All distances are recorded and shown in km: racecourse distances, the standard there-and-back figure, the driver's total trip, the new-trip form, Dailies, portals, Accounts and horse history. Figures entered as miles before the change are converted when read (100 miles → 160.9 km); the original miles entries stay unchanged in the records. An older app version on a phone that still sends miles is converted too. Isolated regression: 450 passed, 0 failed.
+
+## 7. Open points
 - The portals remember the last day viewed, as Henry's Dailies do. A supplier opening the app the next morning may land on the previous day.
 - Physical iPhone and Android checks are still outstanding.

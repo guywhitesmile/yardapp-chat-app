@@ -97,12 +97,12 @@ class TestAccountsTreatments:
 # --- Racecourse distances ---
 class TestRacecourses:
     def test_set_miles(self):
-        r = S.post(f"{ISO}/accounts/racecourses", json={"name": "Fairyhouse", "miles": 40})
-        assert r.status_code == 200 and next(c for c in r.json() if c["name"] == "Fairyhouse")["miles"] == 40
-        assert S.post(f"{ISO}/accounts/racecourses", json={"name": "Fairyhouse", "miles": -3}).status_code == 422
-        assert S.post(f"{ISO}/accounts/racecourses", json={"name": "Fairyhouse", "miles": 5000}).status_code == 422
+        r = S.post(f"{ISO}/accounts/racecourses", json={"name": "Fairyhouse", "km": 40})
+        assert r.status_code == 200 and next(c for c in r.json() if c["name"] == "Fairyhouse")["km"] == 40
+        assert S.post(f"{ISO}/accounts/racecourses", json={"name": "Fairyhouse", "km": -3}).status_code == 422
+        assert S.post(f"{ISO}/accounts/racecourses", json={"name": "Fairyhouse", "km": 5000}).status_code == 422
         role("yard_staff")
-        assert S.post(f"{ISO}/accounts/racecourses", json={"name": "Fairyhouse", "miles": 41}).status_code == 403
+        assert S.post(f"{ISO}/accounts/racecourses", json={"name": "Fairyhouse", "km": 41}).status_code == 403
         role("trainer")
 
 
@@ -126,7 +126,7 @@ class TestGoingRacingTransport:
         m = r.json()
         assert "Staff:" in (m.get("text") or ""), m.get("text")
         t = next(x for x in S.get(f"{ISO}/portal/transport", params={"date": D(0)}).json()["trips"] if x["racecourse"] == "Fairyhouse")
-        assert t["miles_one_way"] == 40 and t["miles_return"] == 80
+        assert t["km_one_way"] == 40 and t["km_return"] == 80
         assert {x["id"] for x in h} <= {x["id"] for x in t["horses"]} and {s["user_id"] for s in st} <= {x["id"] for x in t["staff"]}
         role("driver")
         tk = lambda **k: S.post(f"{ISO}/portal/transport/tick", json={"date": D(0), "racecourse": "Fairyhouse", **k})
@@ -148,7 +148,7 @@ class TestGoingRacingTransport:
         assert any(w["horse"]["id"] == h[0]["id"] and float(w["value"]) == 505.4 and w["racing"] for w in d2["cards"]["weights"])  # racing weights now sit in the Weights card
         a = S.get(f"{ISO}/accounts/day", params={"date": D(0)}).json()
         tr = next(x for x in section(a, "racing_transport")["trips"] if x["racecourse"] == "Fairyhouse")  # racing + transport merged into one section
-        assert tr["miles_return"] == 80 and st[0]["name"] in tr["staff"] and st[1]["name"] not in tr["staff"] and tr["amount"] is None
+        assert tr["km_return"] == 80 and st[0]["name"] in tr["staff"] and st[1]["name"] not in tr["staff"] and tr["amount"] is None
         assert {x["name"] for x in tr["horses"]} == {h[0]["name"], h[1]["name"]}
         hp = S.get(f"{ISO}/horses/{h[0]['id']}").json()
         assert "505.4" in str(hp), "racing weight not in horse profile"

@@ -48,7 +48,7 @@ const Box = ({ label, value, testid }) => (
 
 export function TripCard({ t, i }) {
   const custom = t.kind === "custom";
-  const miles = t.driver_miles ? { v: t.driver_miles.value, s: "Driver-reported total" } : !custom && t.miles_set ? { v: t.miles_return, s: "There & back (standard)" } : null;
+  const dist = t.driver_km ? { v: t.driver_km.value, s: "Driver-reported total" } : !custom && t.km_set ? { v: t.km_return, s: "There & back (standard)" } : null;
   return (
     <article className="px-4 py-4 border-t border-[#eef0ea] first:border-t-0" data-testid={`acct-trip-${i}`}>
       <div className="flex items-start gap-3">
@@ -57,7 +57,7 @@ export function TripCard({ t, i }) {
           <small className="block text-[13.5px] text-[#56625a] mt-0.5">{custom ? "Own trip · Non-racing" : "Racing"}{t.journey > 1 ? ` · Lorry ${t.journey}` : ""}</small>
         </div>
         <div className="shrink-0 rounded-[10px] bg-[#f4f5f0] px-3 py-1.5 text-right" data-testid={`acct-trip-miles-${i}`}>
-          {miles ? <><b className="block text-[17px] font-extrabold tnum text-[#18261e]">{miles.v} miles</b><small className="block text-[11.5px] text-[#6b746d]">{miles.s}</small></>
+          {dist ? <><b className="block text-[17px] font-extrabold tnum text-[#18261e]">{dist.v} km</b><small className="block text-[11.5px] text-[#6b746d]">{dist.s}</small></>
             : <><b className={`block text-[14px] font-bold ${AMBER}`}>Distance not set</b><small className="block text-[11.5px] text-[#6b746d]">Set below</small></>}
         </div>
       </div>

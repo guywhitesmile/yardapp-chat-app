@@ -60,7 +60,7 @@ async def monitoring(day: str, ok, th: float) -> tuple[dict, set]:
 async def racing(day: str) -> list:
     """The day's racing trips from Going Racing, with what the driver recorded and HRI's result for each horse."""
     import portals
-    return [{"id": t["id"], "kind": t.get("kind", "racing"), "driver_miles": t.get("driver_miles"), "completed": t.get("completed"),
-             "racecourse": t["racecourse"], "miles_return": t["miles_return"], "driver": t["driver"], "notes": t["notes"],
+    return [{"id": t["id"], "kind": t.get("kind", "racing"), "driver_km": t.get("driver_km"), "completed": t.get("completed"),
+             "racecourse": t["racecourse"], "km_return": t["km_return"], "driver": t["driver"], "notes": t["notes"],
              "horses": [{"id": h["id"], "name": h["name"], "went": h.get("went"), "weight_kg": h.get("weight_kg"), "hri": h.get("hri")} for h in t["horses"]],
              "staff": [{"id": s["id"], "name": s["name"], "went": s.get("went")} for s in t["staff"]]} for t in await portals.trips(day)]

@@ -11,7 +11,7 @@ from core import db, now_iso, uid, find_all, require_perm, get_config, set_confi
 
 router = APIRouter(prefix="/api")
 
-# every racecourse in Ireland; distances (one way, miles) are set once in Accounts
+# every racecourse in Ireland; distances (one way, km) are set once in Accounts
 # kept for display/evidence; only ESTABLISHED products are owner charges today (antibiotics / other medication: rule to agree)
 ESTABLISHED = {"peptizole", "antepsin"}
 IRISH_COURSES = ["Ballinrobe", "Bellewstown", "Clonmel", "Cork", "Curragh", "Down Royal", "Downpatrick", "Dundalk", "Fairyhouse", "Galway",
@@ -29,10 +29,27 @@ def _day(d: Optional[str]) -> str:
     return d
 
 
+MI_KM = 1.609344
+
+
+def _km(km=None, miles=None):
+    """Distances are kilometres. Figures entered as miles before 2026-12-24 are converted when read; the stored miles stay as entered."""
+    if km is not None:
+        return km
+    return round(miles * MI_KM, 1) if miles is not None else None
+
+
+def _driver_km(st: dict):
+    if st.get("driver_km"):
+        return st["driver_km"]
+    m = st.get("driver_miles")
+    return {**m, "value": _km(miles=m["value"]), "entered_miles": m["value"]} if m else None
+
+
 async def courses() -> list[dict]:
-    miles = await get_config("racecourse_miles", {})
-    extra = [c for c in miles if c not in IRISH_COURSES]
-    return [{"name": c, "miles": miles.get(c)} for c in IRISH_COURSES + sorted(extra)]
+    km, miles = await get_config("racecourse_km", {}), await get_config("racecourse_miles", {})
+    extra = sorted({c for c in [*km, *miles] if c not in IRISH_COURSES})
+    return [{"name": c, "km": km[c] if c in km else _km(miles=miles.get(c))} for c in IRISH_COURSES + extra]
 
 
 async def course_names() -> set:
@@ -72,17 +89,19 @@ async def racing_staff(member: dict = Depends(require_perm("chat.use"))):
 
 class MilesIn(BaseModel):
     name: str
-    miles: Optional[float] = None
+    km: Optional[float] = None
+    miles: Optional[float] = None  # an older app version on a phone may still send miles: converted
 
 
 @router.post("/accounts/racecourses")
 async def set_miles(body: MilesIn, member: dict = Depends(require_perm("accounts.daily"))):
     name = " ".join(body.name.split())[:60]
-    if not name or (body.miles is not None and not 0 < body.miles < 1000):
-        raise HTTPException(422, "Enter the racecourse and a distance in miles (one way)")
-    miles = await get_config("racecourse_miles", {})
-    miles[name] = body.miles
-    await set_config("racecourse_miles", miles, member["user_id"])
+    km = _km(body.km, body.miles)
+    if not name or (km is not None and not 0 < km < 1600):
+        raise HTTPException(422, "Enter the racecourse and a distance in kilometres (one way)")
+    cfg = await get_config("racecourse_km", {})
+    cfg[name] = km
+    await set_config("racecourse_km", cfg, member["user_id"])
     return await courses()
 
 
@@ -418,7 +437,7 @@ async def trips(day: str) -> list[dict]:
     ents = await find_all("structured_entries", {"type": "going_racing", "values.race_date": day, "withdrawn": {"$in": [True, False, None]}}, sort=[("reported_at", 1)], limit=500)
     state = {t["id"]: t for t in await find_all("transport_trips", {"date": day})}
     lorry = {(j["racecourse"], j["horse_id"]): j["journey"] for j in await find_all("transport_journeys", {"date": day})}
-    miles = {c["name"]: c["miles"] for c in await courses()}
+    kms = {c["name"]: c["km"] for c in await courses()}
     out = {}
     for e in ents:
         c = e["values"]["racecourse"]
@@ -428,8 +447,8 @@ async def trips(day: str) -> list[dict]:
         ticked = (st.get("horses") or {}).get(e["horse_id"], {}).get("went") is not None
         if e.get("withdrawn") and not ticked:
             continue  # a withdrawn plan drops off; a journey the driver already confirmed stays (marked for review)
-        snap = st.get("miles_one_way")  # the distance at the time of travel, so later changes don't rewrite old days
-        t = out.setdefault(tid, {"id": tid, "date": day, "racecourse": c, "journey": n, "miles_one_way": snap if snap is not None else miles.get(c), "horses": {}, "staff": {}, "notes": []})
+        snap = _km(st.get("km_one_way"), st.get("miles_one_way"))  # the distance at the time of travel, so later changes don't rewrite old days
+        t = out.setdefault(tid, {"id": tid, "date": day, "racecourse": c, "journey": n, "km_one_way": snap if snap is not None else kms.get(c), "horses": {}, "staff": {}, "notes": []})
         t["horses"].setdefault(e["horse_id"], {"id": e["horse_id"], "name": e["horse_name"], **({"source_withdrawn": True} if e.get("withdrawn") else {})})
         for s in e["values"].get("staff") or []:
             t["staff"].setdefault(s["id"], {"id": s["id"], "name": s["name"]})
@@ -442,7 +461,7 @@ async def trips(day: str) -> list[dict]:
     hn = await horses_by_id({h for t in custom for h in t.get("horse_ids") or []})
     un = {s["user_id"]: {"name": s["name"]} for s in await racing_staff_list()} if custom else {}
     for t in custom:  # a driver's own non-racing journey: same trip record, same ticks, same Dailies / Accounts path
-        out[t["id"]] = {"id": t["id"], "date": day, "racecourse": t["destination"], "destination": t["destination"], "kind": "custom", "journey": 1, "miles_one_way": None,
+        out[t["id"]] = {"id": t["id"], "date": day, "racecourse": t["destination"], "destination": t["destination"], "kind": "custom", "journey": 1, "km_one_way": None,
                         "horses": {h: {"id": h, "name": hn.get(h, {}).get("name", "?")} for h in t.get("horse_ids") or []},
                         "staff": {s: {"id": s, "name": un.get(s, {}).get("name", "?")} for s in t.get("staff_ids") or []},
                         "notes": [t["notes"]] if t.get("notes") else [], "completed": t.get("completed"), "created_by_name": t.get("created_by_name")}
@@ -450,9 +469,9 @@ async def trips(day: str) -> list[dict]:
         st = state.get(t["id"], {})
         hs = [{**h, **(st.get("horses") or {}).get(h["id"], {}), "hri": ran(t["racecourse"], h["name"])} for h in t["horses"].values()]
         sf = [{**s, **(st.get("staff") or {}).get(s["id"], {})} for s in t["staff"].values()]
-        m = t["miles_one_way"]
-        res.append({**t, "kind": t.get("kind", "racing"), "horses": hs, "staff": sf, "miles_return": round(m * 2, 1) if m else None, "driver": st.get("driver_name"), "updated_at": st.get("updated_at"),
-                    "driver_miles": st.get("driver_miles")})
+        m = t["km_one_way"]
+        res.append({**t, "kind": t.get("kind", "racing"), "horses": hs, "staff": sf, "km_return": round(m * 2, 1) if m else None, "driver": st.get("driver_name"), "updated_at": st.get("updated_at"),
+                    "driver_km": _driver_km(st)})
     return sorted(res, key=lambda t: (t.get("kind") == "custom", t["racecourse"], t["journey"]))
 
 
@@ -513,7 +532,7 @@ async def transport_tick(body: TickIn, member: dict = Depends(require_perm("port
         upd[f"{key}.went"] = body.went
     if body.weight_kg is not None:
         upd[f"{key}.weight_kg"] = round(body.weight_kg, 1)  # a weight alone is not taken as proof the horse travelled (Went is ticked separately)
-    op = {"$set": upd, "$setOnInsert": {"miles_one_way": t["miles_one_way"]}}
+    op = {"$set": upd, "$setOnInsert": {"km_one_way": t["km_one_way"]}}
     p = None
     if body.kind == "horse" and (body.went is not None or body.weight_kg is not None):  # owed to the horse's record, cleared only once written
         p = {"token": uid(), "at": now_iso(), "horse_id": body.id, "went": body.went, "weight_kg": round(body.weight_kg, 1) if body.weight_kg is not None else None,
@@ -613,8 +632,8 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
             if h.get("went"):
                 went.append({"id": h["id"], "name": h["name"], "weight_kg": h.get("weight_kg"), "hri": h.get("hri"), **(await own(h["id"]))})
         if went and (t.get("kind") != "custom" or t.get("completed")):  # a custom trip counts once the driver has confirmed it complete
-            trip_rows.append({"id": f"trip:{t['id']}", "racecourse": t["racecourse"], "kind": t.get("kind", "racing"), "journey": t["journey"], "miles_return": t["miles_return"],
-                              "miles_set": t["miles_one_way"] is not None, "driver_miles": t.get("driver_miles"), "driver": t["driver"], "horses": went,
+            trip_rows.append({"id": f"trip:{t['id']}", "racecourse": t["racecourse"], "kind": t.get("kind", "racing"), "journey": t["journey"], "km_return": t["km_return"],
+                              "km_set": t["km_one_way"] is not None, "driver_km": t.get("driver_km"), "driver": t["driver"], "horses": went,
                               "staff": [s["name"] for s in t["staff"] if s.get("went")], "amount": None, "chargeability": "rule_to_agree",
                               "review": "Going Racing message was deleted after the driver confirmed — check" if any(h.get("source_withdrawn") and h.get("went") for h in t["horses"]) else None})
 
@@ -641,7 +660,8 @@ class CustomTripIn(BaseModel):
     horse_ids: list[str]
     staff_ids: list[str] = []
     notes: Optional[str] = None
-    total_miles: Optional[float] = None
+    total_km: Optional[float] = None
+    total_miles: Optional[float] = None  # older app versions: converted
 
 
 @router.post("/portal/transport/custom")
@@ -649,7 +669,8 @@ async def custom_trip(body: CustomTripIn, member: dict = Depends(require_perm("p
     """A planned journey such as horses to Fethard Veterinary Hospital. Travel is still only confirmed by ticking each horse that went."""
     day = _day(body.date)
     dest = " ".join(body.destination.split())[:120]
-    if not dest or not body.horse_ids or len(body.horse_ids) > 30 or not 8 <= len(body.client_id) <= 80 or (body.total_miles is not None and not 0 <= body.total_miles <= 2000):
+    total = _km(body.total_km, body.total_miles)
+    if not dest or not body.horse_ids or len(body.horse_ids) > 30 or not 8 <= len(body.client_id) <= 80 or (total is not None and not 0 <= total <= 3200):
         raise HTTPException(422, "A destination and at least one horse are needed")
     known = await horses_by_id(set(body.horse_ids))
     if set(body.horse_ids) - set(known):
@@ -658,9 +679,9 @@ async def custom_trip(body: CustomTripIn, member: dict = Depends(require_perm("p
     tid = f"custom|{body.client_id}"
     doc = {"id": tid, "kind": "custom", "date": day, "racecourse": dest, "destination": dest, "horse_ids": list(dict.fromkeys(body.horse_ids)),
            "staff_ids": list(dict.fromkeys(body.staff_ids)), "notes": (body.notes or "").strip()[:500] or None, "created_by": member["user_id"],
-           "created_by_name": member.get("name"), "driver_name": member.get("name"), "created_at": now_iso(), "updated_at": now_iso(), "miles_one_way": None}
-    if body.total_miles is not None:
-        doc["driver_miles"] = {"value": round(body.total_miles, 1), "by": member.get("name"), "at": now_iso(), "kind": "total_trip"}
+           "created_by_name": member.get("name"), "driver_name": member.get("name"), "created_at": now_iso(), "updated_at": now_iso(), "km_one_way": None}
+    if total is not None:
+        doc["driver_km"] = {"value": round(total, 1), "by": member.get("name"), "at": now_iso(), "kind": "total_trip"}
     r = await db.transport_trips.update_one({"id": tid}, {"$setOnInsert": doc}, upsert=True)  # a resend (no signal) is the same trip
     if r.upserted_id is not None:
         import notify_ops
@@ -702,20 +723,21 @@ async def custom_trip_action(body: TripActionIn, member: dict = Depends(require_
 class DriverMilesIn(BaseModel):
     date: str
     trip_id: str
-    miles: float
+    km: Optional[float] = None
+    miles: Optional[float] = None  # older app versions: converted
 
 
 @router.post("/portal/transport/miles")
 async def driver_miles(body: DriverMilesIn, member: dict = Depends(require_perm("portal.transport"))):
-    """The driver's actual total trip mileage, kept alongside (never replacing) the standard racecourse distance."""
+    """The driver's actual total trip distance in km, kept alongside (never replacing) the standard racecourse distance."""
     day = _day(body.date)
     t = next((x for x in await trips(day) if x["id"] == body.trip_id), None)
-    if not t or not 0 <= body.miles <= 2000:
-        raise HTTPException(422, "Trip or mileage not valid")
-    await db.transport_trips.update_one({"id": t["id"]}, {"$set": {"driver_miles": {"value": round(body.miles, 1), "by": member.get("name"), "at": now_iso(), "kind": "total_trip"},
-                                                                    "date": day, "racecourse": t["racecourse"], "updated_at": now_iso()},
-                                                           "$setOnInsert": {"miles_one_way": t["miles_one_way"]}, "$push": {"miles_history": {"value": round(body.miles, 1), "by": member.get("name"), "at": now_iso()}}},
-                                        upsert=True)
+    km = _km(body.km, body.miles)
+    if not t or km is None or not 0 <= km <= 3200:
+        raise HTTPException(422, "Trip or distance not valid")
+    v = {"value": round(km, 1), "by": member.get("name"), "at": now_iso()}
+    await db.transport_trips.update_one({"id": t["id"]}, {"$set": {"driver_km": {**v, "kind": "total_trip"}, "date": day, "racecourse": t["racecourse"], "updated_at": now_iso()},
+                                                           "$setOnInsert": {"km_one_way": t["km_one_way"]}, "$push": {"km_history": v}}, upsert=True)
     return {"date": day, "today": today_local(), "trips": await trips(day)}
 
 

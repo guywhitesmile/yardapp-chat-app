@@ -115,7 +115,7 @@ const Went = ({ on }) => <span className={`text-[12px] font-bold ${on ? "text-[#
 function TripCard({ t }) {
   return (
     <DropCard title={t.racecourse} color="#2b3d57" n={t.horses.length} testid={`daily-trip-${t.racecourse}`}>
-      <p className="px-4 py-2 text-[13px] text-[#56625a] bg-[#f3efe4]" data-testid={`daily-trip-info-${t.racecourse}`}>{t.kind === "custom" ? `Own trip${t.completed ? " · completed" : ""}` : t.miles_return != null ? `${t.miles_return} miles there & back (standard)` : "Distance not set yet"}{t.driver_miles ? ` · driver: ${t.driver_miles.value} miles total` : ""} · Driver: {t.driver || "not recorded yet"}</p>
+      <p className="px-4 py-2 text-[13px] text-[#56625a] bg-[#f3efe4]" data-testid={`daily-trip-info-${t.racecourse}`}>{t.kind === "custom" ? `Own trip${t.completed ? " · completed" : ""}` : t.km_return != null ? `${t.km_return} km there & back (standard)` : "Distance not set yet"}{t.driver_km ? ` · driver: ${t.driver_km.value} km total` : ""} · Driver: {t.driver || "not recorded yet"}</p>
       {t.horses.map((h) => (
         <div key={h.id} className="flex items-center gap-3 px-4 py-2.5 border-t border-[#eef0ea]" data-testid={`daily-trip-horse-${h.id}`}>
           <span className="flex-1 min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{h.name}</b>

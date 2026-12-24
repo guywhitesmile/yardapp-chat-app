@@ -264,7 +264,7 @@ function WorkCard({ w, h }) {
   const st = (h.structured || []).find((e) => e.message_id && e.message_id === w.message_id);
   const t = st && typeDef(st.type);
   const instr = st ? [t ? formSummary(t, st.values || {}) : "", st.values?.note].filter(Boolean).join(" · ") : "";
-  const extra = [w.weight_kg != null && `Racing weight ${w.weight_kg} kg`, w.standard_miles && `Standard ${w.standard_miles} mi each way`, w.miles && `Driver recorded ${w.miles} mi`].filter(Boolean);
+  const extra = [w.weight_kg != null && `Racing weight ${w.weight_kg} kg`, w.standard_km && `Standard ${w.standard_km} km each way`, w.km && `Driver recorded ${w.km} km`].filter(Boolean);
   return (
     <button onClick={() => setOpen((o) => !o)} className="w-full text-left py-3 border-b border-[#F0F1F3] flex items-start gap-3" data-testid={`rec-work-${w.kind}-${w.date}`}>
       <span className="flex-1 min-w-0">

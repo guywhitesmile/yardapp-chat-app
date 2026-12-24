@@ -175,11 +175,11 @@ def test_driver_custom_trip_journey():
     h, k = horse("D", 30 + 12), horse("D", 30 + 13)
     staff = call(DRIVER, "GET", "/api/portal/staff").json()
     body = {"client_id": f"AUDIT_{uuid.uuid4()}", "date": today(), "destination": "Fethard Veterinary Hospital", "horse_ids": [h["id"], k["id"]],
-            "staff_ids": [staff[0]["user_id"]], "notes": "AUDIT for scan", "total_miles": 64}
+            "staff_ids": [staff[0]["user_id"]], "notes": "AUDIT for scan", "total_km": 64}
     assert call(DRIVER, "POST", "/api/portal/transport/custom", json=body).status_code == 200
     assert call(DRIVER, "POST", "/api/portal/transport/custom", json=body).status_code == 200  # resent: the same trip
     mine = [t for t in _trips() if t.get("kind") == "custom" and t.get("destination") == "Fethard Veterinary Hospital" and {x["id"] for x in t["horses"]} == {h["id"], k["id"]}]
-    assert len(mine) == 1 and mine[0]["driver_miles"]["value"] == 64
+    assert len(mine) == 1 and mine[0]["driver_km"]["value"] == 64
     t = mine[0]
     tick = lambda kind, i, **kw: call(DRIVER, "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": t["racecourse"], "trip_id": t["id"], "kind": kind, "id": i, **kw})
     assert tick("staff", staff[0]["user_id"], went=True).status_code == 200 and tick("horse", k["id"], weight_kg=480).status_code == 200
@@ -190,7 +190,7 @@ def test_driver_custom_trip_journey():
     assert not [x for x in _acct("racing_transport")["trips"] if x["id"] == f"trip:{t['id']}"]  # not until the trip is completed
     assert act("complete").status_code == 200 and act("complete").status_code == 200
     a = [x for x in _acct("racing_transport")["trips"] if x["id"] == f"trip:{t['id']}"]
-    assert len(a) == 1 and a[0]["kind"] == "custom" and [x["name"] for x in a[0]["horses"]] == [h["name"]] and a[0]["amount"] is None and a[0]["driver_miles"]["value"] == 64
+    assert len(a) == 1 and a[0]["kind"] == "custom" and [x["name"] for x in a[0]["horses"]] == [h["name"]] and a[0]["amount"] is None and a[0]["driver_km"]["value"] == 64
     assert DB.events.count_documents({"type": "transport.travelled", "horse_ids": h["id"], "ref.id": t["id"]}) == 1
     assert DB.events.count_documents({"type": "transport.trip_completed", "ref.id": t["id"]}) == 1
     assert not DB.events.find_one({"type": "transport.travelled", "horse_ids": k["id"], "ref.id": t["id"]})
@@ -216,9 +216,9 @@ def test_driver_mileage_kept_beside_standard_distance():
     declare(h, "Thurles")
     structured("demo_racing", "going_racing", [{"horse_id": h["id"], "race_date": today(), "racecourse": "Thurles"}], channel="Racing")
     t = trip("Thurles")
-    assert call(DRIVER, "POST", "/api/portal/transport/miles", json={"date": today(), "trip_id": t["id"], "miles": 151}).status_code == 200
+    assert call(DRIVER, "POST", "/api/portal/transport/miles", json={"date": today(), "trip_id": t["id"], "km": 151}).status_code == 200
     t2 = next(x for x in _trips() if x["id"] == t["id"])
-    assert t2["driver_miles"]["value"] == 151 and t2["miles_one_way"] == t["miles_one_way"]  # never replaces the standard distance
+    assert t2["driver_km"]["value"] == 151 and t2["km_one_way"] == t["km_one_way"]  # never replaces the standard distance
 
 
 def test_interrupted_vet_result_is_repaired_once():
