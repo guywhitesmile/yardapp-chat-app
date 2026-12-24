@@ -1,0 +1,17 @@
+[
+  {
+    "case": "Custom quantity is visible and editable after reopening entry",
+    "pass": true,
+    "details": ""
+  },
+  {
+    "case": "Two horses preserve different scoop values, temperature and notes",
+    "pass": true,
+    "details": ""
+  },
+  {
+    "case": "Three-year horse history: 1096 individual bandage records accessible including oldest",
+    "pass": true,
+    "details": ""
+  }
+]

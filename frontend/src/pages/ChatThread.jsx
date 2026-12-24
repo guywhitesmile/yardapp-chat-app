@@ -119,14 +119,16 @@ const dayName = (d) => new Date(`${d}T12:00:00`).toLocaleDateString("en-IE", { w
 // Going Racing: one meeting per message — racecourse and day on top, the horses, then the staff going
 function RacingCard({ s }) {
   const v = s.entries[0]?.values || {};
+  const notes = [...new Set(s.entries.map((e) => e.values?.note).filter(Boolean))], shared = notes.length === 1 && s.entries.every((e) => e.values?.note === notes[0]);  // one trip note shows once
   return (
     <div className="text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]" data-testid="msg-structured">
       <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}</p>
       <p className="mt-0.5 text-[15px] font-bold text-[#1f3a2e]" data-testid="msg-racing-meeting">{v.racecourse} · {v.race_date ? dayName(v.race_date) : ""}</p>
       <div className="mt-1.5 border-t border-[#e3e5e8] pt-1.5 space-y-1">
-        {s.entries.map((e) => <div key={e.id} data-testid={`msg-structured-row-${e.horse_id}`}><p className="font-bold">{e.horse_name}</p>{raceLine(e.values) && <p className="text-[13.5px] leading-[18px] text-[#56625a]" data-testid={`msg-racing-race-${e.horse_id}`}>{raceLine(e.values)}</p>}{e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>)}
+        {s.entries.map((e) => <div key={e.id} data-testid={`msg-structured-row-${e.horse_id}`}><p className="font-bold">{e.horse_name}</p>{raceLine(e.values) && <p className="text-[13.5px] leading-[18px] text-[#56625a]" data-testid={`msg-racing-race-${e.horse_id}`}>{raceLine(e.values)}</p>}{!shared && e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>)}
       </div>
       {v.staff?.length > 0 && <p className="mt-2 pt-1.5 border-t border-[#e3e5e8] text-[14px] leading-[19px] text-[#56625a]" data-testid="msg-racing-staff"><b className="text-[#18261e]">Staff:</b> {v.staff.map((x) => x.name).join(", ")}</p>}
+      {shared && <p className="mt-2 pt-1.5 border-t border-[#e3e5e8] text-[14px] leading-[19px] text-[#56625a]" data-testid="msg-racing-note"><b className="text-[#18261e]">Note:</b> {notes[0]}</p>}
     </div>
   );
 }

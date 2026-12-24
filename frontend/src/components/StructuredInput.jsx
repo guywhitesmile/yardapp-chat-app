@@ -305,7 +305,7 @@ function RacingTrip({ s, set, dateRef }) {
   const meeting = (decl?.meetings || []).find((m) => m.racecourse === d.course);
   const sel = d.staff || [];
   const names = (ids) => (staff || []).filter((u) => ids.includes(u.user_id)).map((u) => u.name);
-  const trip = (draft) => ({ race_date: draft.rdate, racecourse: draft.course, staff_ids: draft.staff || [], staff_names: draft.staffNames || [] });
+  const trip = (draft) => ({ race_date: draft.rdate, racecourse: draft.course, staff_ids: draft.staff || [], staff_names: draft.staffNames || [], note: draft.note || undefined });
   // a new day or racecourse starts the horse list again; staff changes apply to every horse on the trip
   const setTrip = (p, keep) => { const draft = { ...d, ...p }; set({ ...s, draft, entries: keep ? s.entries.map((e) => ({ ...e, ...trip(draft) })) : [] }); };
   const toggleHorse = (h) => {
@@ -445,7 +445,8 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
     const e = list[idx];
     set({ ...s, entries: list.filter((_, j) => j !== idx),
       draft: { horse: { id: e.horse_id, name: e.horse_name }, hq: "", start: e.start_date || "", last: e.last_date || "", temp: e.temperature ?? "", note: e.note || "", v: { ...(e.values || {}) }, at: idx,
-        mode: e.race_date ? "race" : "custom", race: e.race_date || "", days: e.days || null, customDays: e.days && ![12, 16].includes(e.days), ant: !!e.antepsin_start, product: e.product, left: e.amount_left,
+        mode: e.race_date ? "race" : "custom", race: e.race_date || "", days: e.days || null, customDays: e.days && ![12, 16].includes(e.days), ant: !!e.antepsin_start, product: e.product,
+        ...(t?.fields === "oats" && e.amount_left && !LEFT.includes(e.amount_left) ? { left: "other", leftOther: e.amount_left } : { left: e.amount_left }),  // a custom amount reopens as Other with its text
         ...(e.racecourse ? { rdate: e.race_date, course: e.racecourse, staff: e.staff_ids, staffNames: e.staff_names } : {}) } });
   };
   const changeType = () => {
@@ -462,6 +463,8 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
   const extraFilled = t.fields === "form" && t.form.some((f) => isExtra(f) && shown(f, v) && v[f.k] && v[f.k] !== f.default);
   const open = !sheet || more || extraFilled;  // only exceptional options start folded away in the sheet
   const [noteOpen, setNoteOpen] = [!!d.note || !!d.noteOpen, (x) => setD({ noteOpen: x })];
+  // racing: one note for the whole trip, carried on every horse already ticked (like staff)
+  const setNote = (x) => (t.fields === "racing" ? set({ ...s, draft: { ...d, note: x }, entries: s.entries.map((e) => ({ ...e, note: x || undefined })) }) : setD({ note: x }));
   const tempInput = (
     <div className="flex items-center gap-2">
       <input ref={tempRef} type="text" inputMode="decimal" pattern="[0-9]*[.,]?[0-9]*" value={d.temp} placeholder="e.g. 38.2" enterKeyHint="done"
@@ -504,9 +507,9 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
         <FormFields t={t} v={v} setV={(nv) => setD({ v: nv })} products={REG.products} compact part="extra" />
       </div> : <button type="button" onClick={() => setMore(true)}
         className="mt-3 h-10 flex items-center gap-2 text-[14px] font-medium text-[#56625a] active:opacity-70" data-testid="structured-add-details"><Plus className="h-4 w-4" />More options (work already done)</button>)}
-      {t.fields !== "racing" && (noteOpen ? <div data-testid="structured-note"><Label>Note (optional)</Label>
-        <input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.key === "oats_left" ? "e.g. picked at evening feed" : "Anything else to note"} autoCapitalize="sentences" enterKeyHint="done"
-          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className={fieldCls} data-testid="structured-note-input" />
+      {(noteOpen ? <div data-testid="structured-note"><Label>{t.fields === "racing" ? "Note for this trip (optional)" : "Note (optional)"}</Label>
+        <input ref={noteRef} value={d.note || ""} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder={t.key === "oats_left" ? "e.g. picked at evening feed" : t.fields === "racing" ? "e.g. leave by 9, bring spare rug" : "Anything else to note"} autoCapitalize="sentences" enterKeyHint="done"
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (t.fields !== "racing") add(); } }} className={fieldCls} data-testid="structured-note-input" />
       </div> : <button type="button" onClick={() => { setNoteOpen(true); setTimeout(() => noteRef.current?.focus(), 60); }}
         className="mt-3 h-10 flex items-center gap-2 text-[15px] font-semibold text-[#18261e] active:opacity-70" data-testid="structured-add-note"><Plus className="h-[18px] w-[18px]" strokeWidth={2.5} />Add note</button>)}
       {sheet && open && more && !extraFilled && <button type="button" onClick={() => setMore(false)} className="mt-2 h-10 flex items-center gap-2 text-[14px] font-medium text-[#56625a]" data-testid="structured-hide-details"><Minus className="h-4 w-4" />Hide details</button>}

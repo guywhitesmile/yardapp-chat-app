@@ -259,7 +259,7 @@ function Trip({ t, date, setTrip, setDay, future }) {
           <span className="flex-1 text-[16px] font-semibold text-[#18261e]">{s.name}</span>
         </div>
       ))}
-      {t.notes.length > 0 && <p className="px-4 py-2.5 border-t border-[#e7e8e1] text-[13.5px] text-[#56625a]">{t.notes.join(" · ")}</p>}
+      {t.notes.length > 0 && <p data-testid={`trip-notes-${t.id}`} className="px-4 py-2.5 border-t border-[#e7e8e1] text-[13.5px] text-[#56625a]">{t.notes.join(" · ")}</p>}
       {!future && <TripFoot t={t} date={date} setDay={setDay} />}
     </section>
   );

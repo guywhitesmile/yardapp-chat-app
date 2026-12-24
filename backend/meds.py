@@ -566,11 +566,12 @@ async def cancel(ins_id: str, body: ReasonIn, member: dict = Depends(require_per
 
 async def _cancel(member: dict, ins: dict, reason: str):
     ins_id = ins["id"]
-    if ins["course"]["status"] != "scheduled":
+    st = ins["course"]["status"]
+    if st not in ("scheduled", "frequency_unclear"):  # awaiting clarification can be withdrawn without inventing a dose or frequency
         raise HTTPException(409, "This course is not scheduled")
     t = now_iso()
-    h = {"at": t, "by": member["user_id"], "by_name": member.get("name"), "action": "cancelled", "reason": reason}
-    r = await db.treatment_instructions.update_one({"id": ins_id, "course.status": "scheduled"},
+    h = {"at": t, "by": member["user_id"], "by_name": member.get("name"), "action": "cancelled", "reason": reason, **({"before": st} if st != "scheduled" else {})}
+    r = await db.treatment_instructions.update_one({"id": ins_id, "course.status": st},
                                                    {"$set": {"course.status": "cancelled", "course.cancelled_at": t, "status": "cancelled", "updated_at": t},
                                                     "$inc": {"version": 1}, "$push": {"course.history": h}})
     if not r.modified_count:
@@ -588,7 +589,7 @@ async def stop_from_chat(member: dict, horse_id: str, product: str, status: str,
     same product stops from that day (days already confirmed stay). From anyone else it is only recorded, the course is unchanged."""
     if not has_perm(member, "meds.manage"):
         return
-    ins = await db.treatment_instructions.find_one({"horse_id": horse_id, "course.type": "other", "course.status": "scheduled", "withdrawn": {"$ne": True},
+    ins = await db.treatment_instructions.find_one({"horse_id": horse_id, "course.type": "other", "course.status": {"$in": ["scheduled", "frequency_unclear"]}, "withdrawn": {"$ne": True},
                                                    "product": {"$regex": f"^{re.escape(product.strip())}$", "$options": "i"}, "start_date": {"$lte": day}},
                                                   {"_id": 0}, sort=[("start_date", -1)])
     if ins:

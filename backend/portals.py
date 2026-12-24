@@ -454,8 +454,8 @@ async def trips(day: str) -> list[dict]:
         t["horses"].setdefault(e["horse_id"], {"id": e["horse_id"], "name": e["horse_name"], **({"source_withdrawn": True} if e.get("withdrawn") else {})})
         for s in e["values"].get("staff") or []:
             t["staff"].setdefault(s["id"], {"id": s["id"], "name": s["name"]})
-        if e["values"].get("note"):
-            t["notes"].append(f"{e['horse_name']}: {e['values']['note']}")
+        if e["values"].get("note") and e["values"]["note"] not in t["notes"]:  # a trip note on every horse shows once
+            t["notes"].append(e["values"]["note"])
     res = []
     import hri_results
     ran = await hri_results.ran_on(day)
