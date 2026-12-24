@@ -23,6 +23,7 @@ def test_going_racing_chat_notifies_drivers(monkeypatch):
     import notify_ops
     monkeypatch.setenv('NOTIFICATIONS_OFF','0')
     h=new_horse()
+    DB.hri_declarations.insert_one({'key':f"{today()}|Thurles|{h['name'].casefold()}",'date':today(),'racecourse':'Thurles','horse_id':h['id'],'horse_name':h['name'],'active':True,'fixture':'audit','race':'1','off_time':'1:00PM'})
     m=json_ok(structured('demo_racing','going_racing',[{'horse_id':h['id'],'race_date':today(),'racecourse':'Thurles'}],channel='Racing'))
     assert m['structured']['entries'][0]['status']=='saved'
     LOOP.run_until_complete(notify_ops.work_requested(m['id'],{'user_id':'demo_racing'}))
