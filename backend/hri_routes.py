@@ -46,7 +46,10 @@ async def publish_to_yardapp(horses: list, images: dict, run_id: str) -> dict:
     for h, data in images.items():
         await db.hri_images.update_one({"hash": h}, {"$setOnInsert": {"hash": h, "data": data}}, upsert=True)
     version = str(uuid.uuid4())
-    await db.hri_horses.insert_many([dict(h, version=version) for h in horses])
+    from core import today_local
+    from ownership import observe
+    observed_on = today_local()
+    await db.hri_horses.insert_many([dict(h, version=version, run_id=run_id, observed_on=observed_on) for h in horses])
     # YardApp horse register: every horse in care (all statuses), matched by HRI id, else a unique exact name match
     existing = await find_all("horses", {}, proj={"_id": 0, "id": 1, "name": 1, "hri_id": 1, "test_horse": 1}, limit=20000)
     by_hri = {x["hri_id"]: x for x in existing if x.get("hri_id")}
@@ -59,7 +62,9 @@ async def publish_to_yardapp(horses: list, images: dict, run_id: str) -> dict:
     names_in_run = Counter(h["key"].split("#")[0] for h in horses if not by_hri.get(h["hri_id"]))
     review = []
     for h in horses:
-        info = {"status": h["status"], "racing_status": h["racing_status"], "owner_name": h["owner"], "colours_verified": h["verified"],
+        info = {"status": h["status"], "racing_status": h["racing_status"], "owner_name": h["owner"], "owner_account": h.get("owner_account"),
+                "owner_verified": h.get("owner_verified", False), "owner_review_reason": h.get("owner_review_reason"), "owner_observed_on": observed_on,
+                "colours_verified": h["verified"],
                 "colours_description": h["description"], "image_hash": h["image_hash"], "in_register": True, "synced_at": at, "run_id": run_id}
         cur = by_hri.get(h["hri_id"])
         base = h["key"].split("#")[0]
@@ -73,10 +78,12 @@ async def publish_to_yardapp(horses: list, images: dict, run_id: str) -> dict:
                 continue
         if cur:
             await db.horses.update_one({"id": cur["id"]}, {"$set": {"hri_id": h["hri_id"], "name": h["name"], "hri": info, "status": "active", "updated_at": at}})
+            await observe(cur["id"], h, observed_on, "hri_sync", run_id)
         else:
             doc = base_doc(SYSTEM, name=h["name"], hri_id=h["hri_id"], hri=info, status="active", aliases=[], barn_id=None,
                            location={"type": "yard", "label": "Knockeen (home)"}, external_id_verified=True, source="hri")
             await db.horses.insert_one(doc)
+            await observe(doc["id"], h, observed_on, "hri_sync", run_id)
             await record_event(SYSTEM, "horse.arrived", [doc["id"]], at, f"Added from HRI horses in care: {h['name']}", ref={"collection": "horses", "id": doc["id"]})
             added += 1
     gone = [x for x in by_hri.values() if x["hri_id"] not in {h["hri_id"] for h in horses}]
@@ -173,6 +180,12 @@ async def cron_hri_sync(request: Request):
 async def startup():
     await db.hri_settings.update_one({"_id": "app", "auto_sync_enabled": {"$ne": True}}, {"$set": {"auto_sync_enabled": True}})  # shown as on in Admin
     await db.hri_cron_runs.create_index("run_id", unique=True)
+    await db.hri_owner_observations.create_index([("horse_id", 1), ("observed_on", 1), ("owner_key", 1)], unique=True)
+    from ownership import backfill_from_snapshots
+    try:  # dated owner evidence from the HRI snapshots already stored; idempotent
+        log.info("HRI owner observations backfilled from %d snapshot rows", await backfill_from_snapshots())
+    except Exception as e:
+        log.error("HRI owner backfill failed: %s", e)
     await sync.mark_interrupted_runs()
 
 

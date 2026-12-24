@@ -84,6 +84,17 @@ async def horse_work(hid: str) -> list:
     return sorted(out, key=lambda x: (x["date"], x.get("at") or ""), reverse=True)
 
 
+@router.get("/horses/{hid}/ownership")
+async def horse_ownership(hid: str, date: str = "", member: dict = Depends(require_perm("accounts.view"))):
+    from ownership import shares_on, hri_owner_on, allocation, PLACEHOLDERS
+    await get_scoped(member, hid)
+    day = date or today_local()
+    ow, hri = await shares_on(hid, day), await hri_owner_on(hid, day)
+    obs = await find_all("hri_owner_observations", {"horse_id": hid, "owner_key": {"$nin": list(PLACEHOLDERS)}}, proj={"_id": 0, "owner_key": 0}, sort=[("observed_on", -1)], limit=500)
+    return {"date": day, "hri_owner": hri, "verified_shares": ow, "allocation": allocation(ow, hri), "observations": obs}
+
+
+
 @router.get("/horses/{hid}")
 async def horse_detail(hid: str, type: str = "", frm: str = "", to: str = "", member: dict = Depends(active_member)):
     h = strip_owner(member, await get_scoped(member, hid))

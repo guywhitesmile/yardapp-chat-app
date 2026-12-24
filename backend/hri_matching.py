@@ -24,9 +24,11 @@ def decode_png(b64: str) -> tuple[str, str]:
     if not raw.startswith(PNG_MAGIC):
         raise DatasetError("A racing colours image is not a PNG")
     return data, hashlib.sha256(raw).hexdigest()
-def _horse(name, owner, racing_status, status, hri_id, verified, description, image_hash, reason):
+def _horse(name, owner, racing_status, status, hri_id, verified, description, image_hash, reason, owner_account=None, owner_reason=None):
     return {
         "key": norm(name), "name": name.strip(), "owner": (owner or "").strip(),
+        # owner identity is verified on its own: an owner can be matched even when no racing colours are registered
+        "owner_account": owner_account, "owner_verified": bool(owner_account), "owner_review_reason": None if owner_account else owner_reason,
         "racing_status": (racing_status or "").strip(), "status": (status or "").strip(),
         "hri_id": hri_id, "verified": verified,
         "description": description if verified else "", "image_hash": image_hash if verified else None,
@@ -100,6 +102,7 @@ def build_from_hri(horse_rows, owner_rows) -> tuple[list, dict, dict]:
             raise DatasetError("Duplicate HorseInTrainingID in HRI data")
         seen_ids.add(hid)
         acct, reason = _match_owner(h, owners, by_name, use_ids)
+        owner_reason = reason
         verified, desc, image_hash = False, "", None
         if acct:
             o = owners[acct]
@@ -112,7 +115,7 @@ def build_from_hri(horse_rows, owner_rows) -> tuple[list, dict, dict]:
                 reason = "Matched owner has no registered racing colours"
         # HRI "Status" holds the display value (e.g. "Racing Active"); "RacingStatus" is a short code (e.g. "ra").
         horses.append(_horse(name, h.get("Owner"), h.get("Status"), h.get("RacingStatus"), hid,
-                             verified, desc, image_hash, reason))
+                             verified, desc, image_hash, reason, acct, owner_reason))
     _dedupe_keys(horses)
     report["format"] = "hri"
     return horses, images, report

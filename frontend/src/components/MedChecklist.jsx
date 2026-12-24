@@ -136,28 +136,31 @@ function CountPill({ rs, left, id }) {
   return <span className={`h-7 min-w-[30px] px-2 rounded-[8px] text-[14px] font-bold tnum flex items-center justify-center ${left ? "bg-[#e4eae0] text-[#1f3a2e]" : "bg-[#f1f2ee] text-[#8a948c]"}`} data-testid={`med-phase-count-${id}`}>{n}</span>;
 }
 
-// Treatments & Medication landing: a card per medication with its three groups, each opening the horses to tick (an antibiotic's card shows on days it has horses)
-function Overview({ m, date }) {
+// Treatments & Medication landing: a card per medication with its three groups, each opening the horses to tick (an antibiotic's card shows on days it has horses).
+// onPick: opened in place (the visiting vet's portal) instead of through the Dailies route
+function Overview({ m, date, onPick }) {
   const q = date === todayDublin() ? "" : `?date=${date}`;
-  return Object.entries(MEDS).filter(([t]) => !ONLY_WHEN_USED.has(t) || m.sections.some((s) => s.type === t)).map(([t, name]) => (
+  const used = new Set(m.sections.map((s) => s.type));
+  const extra = [...used].filter((t) => !MEDS[t]);  // any other treatment type in use gets its own card too
+  return [...Object.entries(MEDS), ...extra.map((t) => [t, m.sections.find((s) => s.type === t)?.label?.split(" · ")[0] || t])].filter(([t]) => !(ONLY_WHEN_USED.has(t) || !MEDS[t]) || used.has(t)).map(([t, name]) => (
     <section key={t} className="mx-4 mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-testid={`med-group-${t}`}>
-      <h2 className="px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px]" style={{ background: MED_COLOR[t] }}>{name}</h2>
+      <h2 className="px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px]" style={{ background: MED_COLOR[t] || "#4b5d3a" }}>{name}{ANTIBIOTIC.has(t) && <small className="ml-2 text-[13px] font-semibold text-white/75">Antibiotic</small>}</h2>
       {Object.entries(PH).map(([p, pl]) => {
         const rs = m.sections.find((s) => s.key === `${t}_${p}`)?.rows || [];
-        return (
-          <Link key={p} to={`/dailies/c/treatments/${t}_${p}${q}`} className="flex items-center gap-3 px-4 py-3 border-t border-[#eef0ea] first-of-type:border-t-0 active:bg-[#f4f6f1] transition-colors" data-testid={`med-phase-${t}_${p}`}>
-            <span className="flex-1 min-w-0 leading-tight"><b className="block font-bold text-[17px] text-[#18261e]">{pl}</b><small className="block text-[13.5px] text-[#6b746d] mt-0.5">{PH_SUB[p]}</small></span>
+        const body = <>
+            <span className="flex-1 min-w-0 leading-tight"><b className="block font-bold text-[17px] text-[#18261e]">{pl}</b><small className="block text-[13.5px] text-[#6b746d] mt-0.5">{PH_SUB[p]}{onPick ? ` · ${rs.length} horse${rs.length === 1 ? "" : "s"}` : ""}</small></span>
             <CountPill rs={rs} left={openLeft(rs, date)} id={`${t}_${p}`} />
-            <ChevronRight className="h-5 w-5 text-[#8a948c]" />
-          </Link>
-        );
+            <ChevronRight className="h-5 w-5 text-[#8a948c]" /></>;
+        const cls = "w-full text-left flex items-center gap-3 px-4 py-3 border-t border-[#eef0ea] first-of-type:border-t-0 active:bg-[#f4f6f1] transition-colors";
+        return onPick ? <button key={p} type="button" onClick={() => onPick(`${t}_${p}`)} className={cls} data-testid={`med-phase-${t}_${p}`}>{body}</button>
+          : <Link key={p} to={`/dailies/c/treatments/${t}_${p}${q}`} className={cls} data-testid={`med-phase-${t}_${p}`}>{body}</Link>;
       })}
     </section>
   ));
 }
 
-export function MedChecklist({ date, only }) {
-  const { data: dd, loading, reload, error } = useFetch(`/dailies2?date=${date}`, [date]);
+export function MedChecklist({ date, only, src, onPick }) {
+  const { data: dd, loading, reload, error } = useFetch(src || `/dailies2?date=${date}`, [date, src]);
   const m = dd?.meds;
   const [, bump] = useReducer((x) => x + 1, 0);
   const [open, setOpen] = useState(null);
@@ -189,14 +192,14 @@ export function MedChecklist({ date, only }) {
       <p className="text-[15px] text-[#18261e]">This day isn't saved on this phone yet, and YardApp can't reach the server right now.</p>
       <button onClick={reload} className="mt-3 h-11 px-4 rounded-[10px] bg-[#e4eae0] text-[#1f3a2e] font-semibold" data-testid="med-offline-retry">Try again</button>
     </div>) : null;
-  if (!only) return <div data-testid="med-overview"><Overview m={m} date={date} /></div>;
+  if (!only) return <div data-testid="med-overview"><Overview m={m} date={date} onPick={onPick} /></div>;
   const shown = m.sections.filter((s) => s.key === only);
   const [t, ph] = only.split("_");
   const pOf = (r) => { const k = r.row_key || r.instruction_id; return pend.find((i) => medKey(i.payload) === k) || (!r.adm && sent[k]) || null; };
   return (
     <div className="px-4" data-testid="med-checklist">
       <section className="mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1]" data-testid={`med-section-${only}`}>
-        <h2 className="px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px]" style={{ background: MED_COLOR[t] }}>{MEDS[t]}</h2>
+        <h2 className="px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px]" style={{ background: MED_COLOR[t] || "#4b5d3a" }}>{MEDS[t] || shown[0]?.label?.split(" · ")[0] || t}</h2>
         <div className="px-4 py-2.5 bg-[#e8efe6] flex items-center justify-between">
           <b className="text-[16px] font-bold text-[#18261e]">{PH[ph]} · {PH_SUB[ph]}</b>
           {shown[0] && <span className="text-[13px] text-[#56625a] tnum" data-testid={`med-section-count-${only}`}>{shown[0].rows.filter((r) => r.state === "given" || pOf(r)?.payload?.status === "given").length}/{shown[0].rows.length} given</span>}
@@ -207,7 +210,7 @@ export function MedChecklist({ date, only }) {
         {shown.flatMap((s) => s.rows).map((r) => <Row key={r.row_key || r.instruction_id} r={r} p={pOf(r)} tubes={tubes[r.instruction_id] ?? r.tubes_default ?? 1} setTubes={(n) => setTubes((x) => ({ ...x, [r.instruction_id]: n }))} onTick={tick} onOpen={setOpen} />)}
       </div>
       {pend.some((i) => i.failed) && <button onClick={() => { pend.filter((i) => i.failed).forEach((i) => outbox.retry(i.client_id)); }} className="mt-3 text-[14px] font-semibold text-[#B42318]" data-testid="med-retry-failed">Try the unsaved ticks again</button>}
-      {shown.length > 0 && <p className="text-[12px] text-[#8a948c] mt-3 px-1">Tick a horse only once it has actually been given. Ticks made without signal are kept on this phone and sent automatically.</p>}
+      {shown.length > 0 && <p className="text-[12px] text-[#8a948c] mt-3 px-1">{dd.read_only ? "View only — doses are confirmed and courses changed by authorised yard staff." : "Tick a horse only once it has actually been given. Ticks made without signal are kept on this phone and sent automatically."}</p>}
       {open && <RowSheet r={open} canManage={m.can_manage} label={m.sections.find((s) => s.rows.includes(open))?.label} onTick={tick} onClose={() => setOpen(null)} reload={reload} />}
     </div>
   );

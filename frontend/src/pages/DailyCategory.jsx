@@ -16,12 +16,12 @@ const dm = (d) => (d ? new Date(d + "T12:00:00").toLocaleDateString("en-IE", { d
 const meta = (r) => [fmtTime(r.at), r.by, r.note].filter(Boolean).join(" · ");
 
 // every Dailies card opens with a down chevron; it shows its count when closed
-function DropCard({ title, color, n, head, cols, testid, children, empty = "Nothing in the chats for this day" }) {
-  const [open, setOpen] = useState(false);
+export function DropCard({ title, color, n, head, cols, testid, children, empty = "Nothing in the chats for this day", defaultOpen = false, sub }) {
+  const [open, setOpen] = useState(defaultOpen);
   return (
     <section className="mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-testid={testid}>
       <button type="button" onClick={() => setOpen(!open)} className="w-full px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px] flex items-center gap-2 text-left" style={{ background: color }} aria-expanded={open} data-testid={`${testid}-toggle`}>
-        <span className="flex-1">{title}</span><span className="text-[15px] font-bold text-white/85 tnum" data-testid={`${testid}-count`}>{n}</span>
+        <span className="flex-1 min-w-0">{title}{sub && <small className="block text-[13px] font-semibold text-white/80 tracking-normal">{sub}</small>}</span><span className="text-[15px] font-bold text-white/85 tnum" data-testid={`${testid}-count`}>{n}</span>
         <ChevronDown className={`h-5 w-5 text-white/85 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (n ? <>

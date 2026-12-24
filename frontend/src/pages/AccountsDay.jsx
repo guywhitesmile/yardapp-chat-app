@@ -4,13 +4,10 @@ import { toast } from "sonner";
 import { api, useFetch, errMsg, fmtTime } from "@/lib/api";
 import { Spinner, ErrorNote } from "@/components/Shell";
 import { DailiesHeader, useDay } from "@/pages/Dailies";
-import { HriResult } from "@/pages/Portal";
+import { e2, Owner, Notice, TripCard, JobCard } from "@/components/AccountsCards";
 
-const e2 = (v) => `€${Number(v || 0).toFixed(2)}`;
 const ICON = { treatments: Pill, veterinary: Stethoscope, clipping: Scissors, chiropractor: HeartPulse, physio: Activity, racing_transport: Truck };
 const Price = ({ v, rule }) => (v == null ? <span className="text-[13px] font-semibold text-[#B45309] whitespace-nowrap">{rule === "rule_to_agree" ? "rule to be agreed" : "price to be set"}</span> : <span className="text-[15px] font-bold tnum">{e2(v)}</span>);
-const ownerTxt = (os) => (os && os.length ? os.map((o) => `${o.name || "account not linked"}${o.share != null && Number(o.share) < 1 ? ` ${Math.round(Number(o.share) * 100)}%` : ""}`).join(", ") : "Owner not established for this date");
-const Gap = ({ a, testid }) => (a && a.status !== "complete" ? <small className="block text-[12px] font-semibold text-[#B45309]" data-testid={testid}>Billing allocation unresolved: {a.reason}</small> : null);
 
 function Section({ s, children }) {
   const [open, setOpen] = useState(false);
@@ -30,19 +27,12 @@ function Section({ s, children }) {
   );
 }
 
-const Row = ({ title, sub, right, testid }) => (
-  <div className="flex items-start gap-3 px-4 py-2.5 border-t border-[#f1f2ee] first:border-t-0" data-testid={testid}>
-    <span className="flex-1 min-w-0 leading-[1.3]"><b className="block text-[15.5px] font-bold text-[#18261e]">{title}</b>{sub && <small className="block text-[13px] text-[#56625a]">{sub}</small>}</span>
-    <span className="shrink-0 text-right">{right}</span>
-  </div>
-);
-
 function Treatments({ s }) {
   return s.horses.map((h) => (
     <div key={h.horse.id} className="border-t border-[#f1f2ee] first:border-t-0 px-4 py-2.5" data-testid={`acct-horse-${h.horse.id}`}>
       <b className="block text-[15.5px] font-bold text-[#18261e]">{h.horse.name}</b>
-      <small className="block text-[12px] text-[#8a948c]" data-testid={`acct-owner-${h.horse.id}`}>{ownerTxt(h.owners)}</small>
-      <Gap a={h.allocation} testid={`acct-alloc-${h.horse.id}`} />
+      <Owner o={h} testid={`acct-owner-${h.horse.id}`} />
+      <Notice amount={0} owners={[h]} testid={`acct-alloc-${h.horse.id}`} />
       {h.items.map((i, k) => (
         <div key={k} className="flex items-baseline gap-2 text-[14px] text-[#374151] mt-0.5">
           <span className="flex-1 min-w-0">{i.label}{i.qty ? ` · ${i.qty} tube${i.qty === 1 ? "" : "s"}` : ""}{i.unit_price != null && i.qty > 1 ? ` × ${e2(i.unit_price)}` : ""}<small className="text-[#8a948c]"> · {i.by} {fmtTime(i.at)}</small>{i.note && <small className="block text-[12px] font-semibold text-[#B45309]">{i.note}</small>}</span>
@@ -76,6 +66,18 @@ function Distances({ courses, reload }) {
   );
 }
 
+function Notes({ prices }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div data-testid="acct-notes">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex items-center gap-1.5 px-1 py-2 text-[14px] text-[#56625a]" data-testid="acct-notes-toggle">
+        <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />Accounts charging notes
+      </button>
+      {open && <p className="px-1 pb-2 text-[13px] leading-[1.45] text-[#6b746d]" data-testid="acct-notes-body">Peptizole {e2(prices.peptizole)} and Antepsin {e2(prices.antepsin)} per confirmed tube are the only agreed charges. Racing / Transport appears only when the driver confirms at least one horse travelled; its charging formula is to be agreed. Other items are kept as evidence marked "rule to be agreed". Farrier work is not charged to owners. Owners come from verified dated shares when recorded, otherwise from HRI; HRI gives no shares or Yardman account, so those stay marked as required.</p>}
+    </div>
+  );
+}
+
 export default function AccountsDay() {
   const [date, setDate] = useDay();
   const { data: d, error, loading, reload } = useFetch(`/accounts/day?date=${date}`, [date], { every: 15000 });
@@ -93,12 +95,9 @@ export default function AccountsDay() {
           </div>
           <Section s={sec("treatments")}><Treatments s={sec("treatments")} /></Section>
           {["veterinary", "clipping", "chiropractor", "physio"].filter((k) => sec(k)).map((k) => (
-            <Section key={k} s={sec(k)}>{sec(k).jobs.map((j, i) => <Row key={i} title={j.horses.filter(Boolean).join(", ")} sub={<>{`${j.title} · done by ${j.by} ${fmtTime(j.at)}`}{j.result && <span className="block">Result: {j.result}</span>}{j.review && <b className="block text-[#B42318] font-semibold" data-testid={`acct-review-${k}-${i}`}>{j.review}</b>}</>} right={<Price v={j.amount} rule={j.chargeability} />} testid={`acct-${k}-${i}`} />)}</Section>))}
-          <Section s={sec("racing_transport")}>{sec("racing_transport").trips.map((t, i) => (
-            <Row key={i} title={`${t.racecourse}${t.kind === "custom" ? " · own trip" : ""}${t.journey > 1 ? ` · lorry ${t.journey}` : ""} · ${t.kind === "custom" ? "non-racing" : t.miles_set ? `${t.miles_return} miles there & back (standard)` : "distance not set"}${t.driver_miles ? ` · driver: ${t.driver_miles.value} miles total` : ""}`} testid={`acct-trip-${i}`} right={<Price v={t.amount} rule={t.chargeability} />}
-              sub={<>{t.horses.map((h, k) => <span key={k} className="block">{h.name}{h.weight_kg ? ` · ${h.weight_kg} kg` : ""} <HriResult r={h.hri} testid={`acct-hri-${i}-${k}`} /><Gap a={h.allocation} testid={`acct-trip-alloc-${i}-${k}`} /></span>)}
-                {`Staff: ${t.staff.join(", ") || "—"}`}<br />{`Driver: ${t.driver || "—"}`}{t.review && <b className="block text-[#B42318] font-semibold">{t.review}</b>}</>} />))}</Section>
-          <p className="text-[12.5px] text-[#8a948c] text-center px-2">Peptizole {e2(d.prices.peptizole)} and Antepsin {e2(d.prices.antepsin)} per confirmed tube are the only agreed charges. Racing / Transport appears only when the driver confirms at least one horse travelled; its charging formula is to be agreed. Other items are kept as evidence marked "rule to be agreed". Farrier work is not charged to owners.</p>
+            <Section key={k} s={sec(k)}>{sec(k).jobs.map((j, i) => <JobCard key={i} j={j} k={k} i={i} />)}</Section>))}
+          <Section s={sec("racing_transport")}>{sec("racing_transport").trips.map((t, i) => <TripCard key={t.id || i} t={t} i={i} />)}</Section>
+          <Notes prices={d.prices} />
           <Distances courses={d.racecourses} reload={reload} />
         </>}
       </div>

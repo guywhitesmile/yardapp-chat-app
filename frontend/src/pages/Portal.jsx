@@ -7,6 +7,8 @@ import { signOutDevice } from "@/lib/reliability";
 import { Spinner, ErrorNote } from "@/components/Shell";
 import { DailiesHeader, useDay } from "@/pages/Dailies";
 import { OutcomeMenu, OutcomeNote } from "@/components/OutcomeMenu";
+import { DropCard } from "@/pages/DailyCategory";
+import { MedChecklist } from "@/components/MedChecklist";
 
 const Tick = ({ on, onClick, testid, disabled }) => (
   <button type="button" onClick={onClick} disabled={disabled} aria-pressed={on} data-testid={testid}
@@ -109,27 +111,57 @@ function JobRow({ kind, r, date, future, me, setRow, reload }) {
   );
 }
 
-// the visiting vet's read-only view of the same treatment lists as the main Dailies
+// the visiting vet's read-only view: Henry's Treatments & Medication layout (medication → Starters / Continuers / Finishers)
 function VetTreatments({ date }) {
-  const { data, error, loading } = useFetch(`/portal/vet/treatments?date=${date}`, [date], { every: 15000 });
-  const secs = data?.meds?.sections || [];
-  if (loading && !data) return <Spinner />;
+  const [only, setOnly] = useState(null);
+  useEffect(() => { setOnly(null); }, [date]);
+  const src = `/portal/vet/treatments?date=${date}`;
   return (
-    <div className="space-y-3" data-testid="vet-treatments">
-      <ErrorNote error={error} />
-      <p className="text-[12.5px] text-[#8a948c]">View only — courses are changed and doses confirmed by authorised yard staff</p>
-      {!secs.length ? <Empty testid="vet-treatments-empty">No treatments on this day</Empty> : secs.map((s) => (
-        <section key={s.key} className="rounded-[14px] bg-white border border-[#e7e8e1]" data-testid={`vet-treatments-${s.key}`}>
-          <h3 className="px-3 pt-2.5 pb-1 text-[13px] font-bold uppercase tracking-[0.05em] text-[#6b746d]">{s.label} · {s.rows.length}</h3>
-          {s.rows.map((m) => (
-            <div key={m.row_key} className="flex items-center justify-between gap-2 px-3 py-2 border-t border-[#eef0ea] text-[15px]">
-              <span className="min-w-0"><b className="font-bold text-[#18261e]">{m.horse.name}</b> <span className="text-[#56625a]">{m.product}{m.doses > 1 ? ` · dose ${m.dose}/${m.doses}` : ""} · day {m.day_no}/{m.days}</span></span>
-              <span className={`text-[12.5px] font-semibold ${m.adm ? "text-[#15803D]" : "text-[#8a948c]"}`}>{m.adm ? `${m.adm.status === "given" ? "Given" : "Not given"} · ${m.adm.by_name || ""}` : m.course_status === "scheduled" ? "Not yet recorded" : m.course_status}</span>
-            </div>))}
-        </section>))}
+    <div className="-mx-4" data-testid="vet-treatments">
+      {only && <button type="button" onClick={() => setOnly(null)} className="mx-4 mt-1 text-[14px] font-semibold text-[#1f3a2e]" data-testid="vet-treatments-back">‹ All treatments</button>}
+      <MedChecklist date={date} only={only} src={src} onPick={setOnly} />
+      {!only && <p className="px-4 mt-3 text-[12.5px] text-[#8a948c]">View only — courses are changed and doses confirmed by authorised yard staff</p>}
     </div>
   );
 }
+
+const PALETTE = ["#1f3a2e", "#2b3d57", "#8a3324", "#5b4a3a", "#4a3f6b", "#3d5c55", "#6b4f1d", "#3d4a5c"];
+const VET_PROCS = ["Stomach scope", "Bloods", "X-ray", "Vaccination", "Antibiotics", "Injection", "Sedation", "Duphalyte", "Tracheal wash", "Xray back", "Treat back",
+  "Xray + treat back", "Scope", "Heamo - 1 Litre", "Heamo + Duphalyte", "Duphalyte - 500ml", "Duphalyte - 1 Litre", "Duphalyte 1 Litre + Heamo", "Cartrophen"];  // the Vet Board's own procedures
+const KIND_GROUP = { farrier: "Farrier work", chiropractor: "Chiropractor visits", physio: "Physio visits" };
+// vet: one card per procedure; clipping: per clip type; farrier / chiropractor / physio: one card for the day's work
+const groupOf = (kind, r) => {
+  if (KIND_GROUP[kind]) return KIND_GROUP[kind];
+  const g = (r.procedure || r.title.split(" · ")[0] || "").trim();
+  if (kind === "vet") return VET_PROCS.find((p) => p.toLowerCase() === g.toLowerCase()) || (g && g.length <= 24 ? g : "Other veterinary work");
+  return g && g.length <= 24 ? g : "Other clipping";
+};
+const stageOf = (r) => (r.moved_to || r.state === "cancelled" || r.state === "confirmed_not_done" ? "moved" : r.done ? "done" : r.pending ? "pending" : "todo");
+const STAGES = [["todo", "To do"], ["pending", "Results awaited"], ["done", "Done"], ["moved", "Moved or cancelled"]];
+
+// one card per procedure (Henry's Dailies cards), work split into to do / results awaited / done; the row controls are unchanged
+function WorkGroups({ kind, rows, ...p }) {
+  const groups = [];
+  rows.forEach((r) => { const g = groupOf(kind, r); let x = groups.find((y) => y.name.toLowerCase() === g.toLowerCase()); if (!x) groups.push((x = { name: g, rows: [] })); x.rows.push(r); });
+  return groups.map((g, i) => {
+    const n = Object.fromEntries(STAGES.map(([s]) => [s, g.rows.filter((r) => stageOf(r) === s).length]));
+    const sub = [n.todo && `${n.todo} to do`, n.pending && `${n.pending} results awaited`, n.done && `${n.done} done`, n.moved && `${n.moved} moved/cancelled`].filter(Boolean).join(" · ");
+    const slug = g.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    return (
+      <DropCard key={g.name} title={g.name} sub={sub} color={PALETTE[i % PALETTE.length]} n={g.rows.length} defaultOpen={n.todo + n.pending > 0 || groups.length === 1} testid={`${kind}-group-${slug}`}>
+        {STAGES.filter(([s]) => n[s]).map(([s, label]) => (
+          <div key={s} data-testid={`${kind}-group-${slug}-${s}`}>
+            <p className="px-4 pt-3 pb-1.5 text-[12px] font-bold uppercase tracking-[0.05em] text-[#6b746d] bg-[#f3efe4]">{label} · {n[s]}</p>
+            <div className="px-2.5 py-2 space-y-2 bg-[#f8f7f2]">{g.rows.filter((r) => stageOf(r) === s).map((r) => <JobRow key={r.row_id} kind={kind} r={r} {...p} />)}</div>
+          </div>))}
+      </DropCard>
+    );
+  });
+}
+
+const Chip = ({ n, label, tone, testid }) => (
+  <span className={`flex-1 rounded-[12px] px-3 py-2 text-center ${tone}`} data-testid={testid}><b className="block text-[20px] font-extrabold tnum leading-none">{n}</b><small className="block text-[12px] font-semibold mt-1">{label}</small></span>
+);
 
 function JobsPortal({ kind, me, back }) {
   const [date, setDate] = useDay();
@@ -139,19 +171,22 @@ function JobsPortal({ kind, me, back }) {
   const setRow = (n) => setData((d) => ({ ...d, rows: d.rows.map((x) => (x.row_id === n.row_id ? n : x)) }));
   const rows = data?.rows || [];
   const J = JOB[kind];
+  const c = (s) => rows.filter((r) => stageOf(r) === s).length;
   return (
     <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid={`${kind}-portal`}>
       <DailiesHeader title={J.title} date={date} setDate={setDate} back={back} backLabel="You" />
       <div className="px-4 pt-4">
-        {kind === "vet" && <div className="flex gap-2 mb-3">{[["work", "Today's Veterinary Work"], ["treatments", "Treatments & Medications"]].map(([k, l]) => (
-          <button key={k} type="button" onClick={() => setTab(k)} className={`flex-1 h-10 rounded-[10px] text-[13.5px] font-semibold border ${tab === k ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white text-[#374151] border-[#d9ddd3]"}`} data-testid={`vet-tab-${k}`}>{l}</button>))}</div>}
+        {kind === "vet" && <div className="flex gap-1 p-1 mb-3 rounded-[12px] bg-[#e8ebe4]">{[["work", "Veterinary Work"], ["treatments", "Treatments & Medication"]].map(([k, l]) => (
+          <button key={k} type="button" onClick={() => setTab(k)} className={`flex-1 min-h-10 py-1 px-1 leading-tight rounded-[9px] text-[13.5px] font-bold transition-colors ${tab === k ? "bg-[#1f3a2e] text-white shadow-sm" : "text-[#374151]"}`} data-testid={`vet-tab-${k}`}>{l}</button>))}</div>}
         {tab === "treatments" ? <VetTreatments date={date} /> : <>
         <ErrorNote error={error} />
         {loading && !data ? <Spinner /> : !rows.length ? <Empty testid={`${kind}-empty`}>{J.empty}</Empty> : <>
-          <p className="flex items-center gap-2 text-[14px] font-semibold text-[#56625a] mb-2" data-testid={`${kind}-progress`}><J.Icon className="h-4 w-4" />{rows.filter((r) => r.done).length}/{rows.length} done{data.pending ? ` · ${data.pending} results pending` : ""}</p>
-          <div className="space-y-2">
-            {rows.map((r) => <JobRow key={r.row_id} kind={kind} r={r} date={date} future={future} me={me} setRow={setRow} reload={reload} />)}
+          <div className="flex gap-2" data-testid={`${kind}-progress`}>
+            <Chip n={c("todo")} label="To do" tone="bg-white border border-[#e7e8e1] text-[#18261e]" testid={`${kind}-count-todo`} />
+            {J.results && <Chip n={c("pending")} label="Results awaited" tone="bg-[#fdf3e7] text-[#B54708]" testid={`${kind}-count-pending`} />}
+            <Chip n={c("done")} label="Done" tone="bg-[#e3f1e6] text-[#15803D]" testid={`${kind}-count-done`} />
           </div>
+          <WorkGroups kind={kind} rows={rows} date={date} future={future} me={me} setRow={setRow} reload={reload} />
           {future && <p className="text-[12.5px] text-[#8a948c] mt-3 text-center">Planned work — tick it off on the day</p>}
         </>}</>}
       </div>
@@ -199,7 +234,7 @@ function Trip({ t, date, setTrip, setDay, future }) {
   };
   return (
     <section className="rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1]" data-testid={`trip-${t.racecourse}${t.journey > 1 ? `-${t.journey}` : ""}`}>
-      <div className="bg-[#2b3d57] px-4 py-3 text-white">
+      <div className="px-4 py-3 text-white" style={{ background: t.kind === "custom" ? "#4b5d3a" : "#2b3d57" }}>
         <h2 className="text-[22px] font-extrabold tracking-[-0.2px]">{t.racecourse}{t.journey > 1 && <span className="text-white/70"> · lorry {t.journey}</span>}{t.kind === "custom" && <span className="text-white/70 text-[14px] font-semibold"> · own trip</span>}</h2>
         <p className="text-[13.5px] text-white/80" data-testid={`trip-miles-${t.racecourse}`}>{t.kind === "custom" ? "Non-racing journey" : t.miles_return != null ? `${t.miles_return} miles there & back (standard)` : "Distance not set yet"}
           {t.driver_miles && <span data-testid={`trip-driver-miles-${t.id}`}> · driver: {t.driver_miles.value} miles total</span>}</p>
@@ -208,7 +243,7 @@ function Trip({ t, date, setTrip, setDay, future }) {
       {t.horses.map((h) => (
         <div key={h.id} className="flex items-center gap-3 px-4 py-2 border-t border-[#eef0ea]" data-testid={`trip-horse-${h.id}`}>
           <Tick on={!!h.went} onClick={() => send("horse", h.id, { went: !h.went })} disabled={future} testid={`trip-horse-tick-${h.id}`} />
-          <b className="flex-1 min-w-0 text-[16px] font-bold text-[#18261e] truncate">{h.name} <HriResult r={h.hri} testid={`trip-hri-${h.id}`} /></b>
+          <b className="flex-1 min-w-0 text-[16px] font-bold text-[#18261e] break-words leading-[1.2]">{h.name} <HriResult r={h.hri} testid={`trip-hri-${h.id}`} /></b>
           {!future && <Weight h={h} save={(b) => send("horse", h.id, b)} />}
           {!h.went && h.weight_kg == null && (
             <select value={t.journey} onChange={(e) => lorry(h.id, Number(e.target.value))} aria-label="Lorry" className="h-8 rounded-[8px] border border-[#d9ddd3] bg-white text-[12.5px] text-[#56625a] px-1" data-testid={`trip-lorry-${h.id}`}>
@@ -313,7 +348,15 @@ export function TransportPortal({ me, back }) {
         <ErrorNote error={error} />
         {data && <NewTrip date={date} setDay={setDay} />}
         {loading && !data ? <Spinner /> : !trips.length ? <Empty testid="transport-empty">No trips on this day</Empty>
-          : trips.map((t) => <Trip key={t.id} t={t} date={date} setTrip={setTrip} setDay={setDay} future={date > data.today} />)}
+          : [["racing", "Racing trips"], ["custom", "Own trips"]].map(([k, l]) => {
+            const ts = trips.filter((t) => (t.kind === "custom" ? "custom" : "racing") === k);
+            if (!ts.length) return null;
+            const went = ts.reduce((n, t) => n + t.horses.filter((h) => h.went).length, 0), all = ts.reduce((n, t) => n + t.horses.length, 0);
+            return (<div key={k} className="space-y-3" data-testid={`transport-section-${k}`}>
+              <p className="flex items-baseline justify-between px-1 text-[13px] font-bold uppercase tracking-[0.05em] text-[#6b746d]"><span>{l} · {ts.length}</span><span className="normal-case tracking-normal font-semibold tnum" data-testid={`transport-section-${k}-count`}>{went}/{all} horses ticked</span></p>
+              {ts.map((t) => <Trip key={t.id} t={t} date={date} setTrip={setTrip} setDay={setDay} future={date > data.today} />)}
+            </div>);
+          })}
         {data && date > data.today && trips.length > 0 && <p className="text-[12.5px] text-[#8a948c] text-center">Planned — tick horses, weights and staff on the day</p>}
       </div>
       {!back && <PortalFoot me={me} />}

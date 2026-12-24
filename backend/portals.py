@@ -559,13 +559,11 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
     prices = {**PRICES, **(await get_config("price_list", {}))}
     adms = await find_all("administrations", {"local_date": day, "status": "given", "medication": {"$in": list(meds.COURSES)}}, sort=[("administered_at", 1)], limit=2000)
     hs = await horses_by_id({a["horse_id"] for a in adms})
-    from ownership import owners_on, allocation
-    accts = {a["id"]: a for a in await find_all("accounts", {}, proj={"_id": 0, "id": 1, "name": 1, "external_ref": 1}, limit=5000)}
+    from ownership import shares_on, allocation, hri_owner_on
 
-    async def owners(hid):  # owners on the day of the activity (dated shares), never simply today's HRI owner
-        rows = await owners_on(hid, day) if hid else []
-        return [{"account_id": o.get("account_id"), "name": (accts.get(o.get("account_id")) or {}).get("name"), "share": o.get("share"),
-                 "yardman_ref": (accts.get(o.get("account_id")) or {}).get("external_ref")} for o in rows]
+    async def own(hid):  # verified dated shares (billing) and the HRI owner identity for that day, kept separate
+        ow, hri = await shares_on(hid, day), await hri_owner_on(hid, day)
+        return {"owners": ow, "hri_owner": hri, "allocation": allocation(ow, hri)}
     by_h = defaultdict(list)
     for a in adms:
         n = a.get("tubes")  # charged on the tubes actually confirmed; no tube count recorded means no amount
@@ -578,16 +576,15 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
                                     "by": a.get("confirmed_by_name"), "at": a.get("administered_at"), "source": {"collection": "administrations", "id": a["id"], "instruction_id": a.get("instruction_id")}})
     treat = []
     for h, it in sorted(by_h.items(), key=lambda x: hs.get(x[0], {}).get("name", "")):
-        ow = await owners(h)
-        treat.append({"horse": {"id": h, "name": hs.get(h, {}).get("name", "?")}, "owners": ow, "allocation": allocation(ow), "items": it})
+        treat.append({"horse": {"id": h, "name": hs.get(h, {}).get("name", "?")}, **(await own(h)), "items": it})
     jobs = {}
     for k in ("vet", "clipping", "chiropractor", "physio"):  # farrier work is not charged to owners (agreed 2026-12-21): it stays in Dailies, the Farrier portal and horse records only
         rows = []
         for j in await find_all(JOBS[k][0], {"date": day, "done": True}, sort=[("done_at", 1)]):
             op = await db.operations.find_one({"id": j.get("op_id")}, {"_id": 0, "withdrawn": 1, "state": 1})
-            ow = {h: await owners(h) for h in j.get("horse_ids") or []}
+            ow = {h: await own(h) for h in j.get("horse_ids") or []}
             rows.append({"id": f"{k}:{day}:{j['row_id']}", "title": j["title"], "horses": j["horses"], "horse_ids": j.get("horse_ids") or [], "result": j.get("result"), "notes": j.get("notes"),
-                         "owners": ow, "allocation": {h: allocation(o) for h, o in ow.items()}, "by": j.get("done_by_name"), "at": j.get("done_at"),
+                         "owners": {h: o["owners"] for h, o in ow.items()}, "hri_owners": {h: o["hri_owner"] for h, o in ow.items()}, "allocation": {h: o["allocation"] for h, o in ow.items()}, "by": j.get("done_by_name"), "at": j.get("done_at"),
                          "amount": None, "chargeability": "rule_to_agree", "source": {"collection": JOBS[k][0], "row_id": j["row_id"], "op_id": j.get("op_id")},
                          "review": "The chat message for this was deleted — check before charging" if not op or op.get("withdrawn") else None})
         jobs[k] = rows
@@ -600,11 +597,11 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
             oid = p.get("op_id") or ledger.op_key("plans", p, p.get("source"))
             if not chat or oid in ticked:
                 continue
-            ow = {h: await owners(h) for h in p.get("horse_ids") or []}
+            ow = {h: await own(h) for h in p.get("horse_ids") or []}
             hn = await horses_by_id(set(p.get("horse_ids") or []))
             rows.append({"id": f"{k}:{day}:chat:{p['id']}", "title": p.get("text"), "horses": [hn.get(h, {}).get("name") for h in p.get("horse_ids") or []],
-                         "horse_ids": p.get("horse_ids") or [], "result": p.get("result"), "notes": p.get("notes"), "owners": ow,
-                         "allocation": {h: allocation(o) for h, o in ow.items()}, "by": chat.get("by_name"), "at": chat.get("at"), "amount": None,
+                         "horse_ids": p.get("horse_ids") or [], "result": p.get("result"), "notes": p.get("notes"), "owners": {h: o["owners"] for h, o in ow.items()},
+                         "hri_owners": {h: o["hri_owner"] for h, o in ow.items()}, "allocation": {h: o["allocation"] for h, o in ow.items()}, "by": chat.get("by_name"), "at": chat.get("at"), "amount": None,
                          "chargeability": "rule_to_agree", "source": {"collection": "plans", "id": p["id"], "row_id": f"chat:{p['id']}", "op_id": oid, "message_id": chat["source"].get("message_id"), "via": "chats"},
                          "review": "Reported done in Chats (no portal tick) — check before charging"})
     # one item per lorry with at least one horse confirmed as travelled: staff, driver, mileage and weights belong to that trip.
@@ -614,8 +611,7 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
         went = []
         for h in t["horses"]:
             if h.get("went"):
-                ow = await owners(h["id"])
-                went.append({"name": h["name"], "weight_kg": h.get("weight_kg"), "hri": h.get("hri"), "owners": ow, "allocation": allocation(ow)})
+                went.append({"id": h["id"], "name": h["name"], "weight_kg": h.get("weight_kg"), "hri": h.get("hri"), **(await own(h["id"]))})
         if went and (t.get("kind") != "custom" or t.get("completed")):  # a custom trip counts once the driver has confirmed it complete
             trip_rows.append({"id": f"trip:{t['id']}", "racecourse": t["racecourse"], "kind": t.get("kind", "racing"), "journey": t["journey"], "miles_return": t["miles_return"],
                               "miles_set": t["miles_one_way"] is not None, "driver_miles": t.get("driver_miles"), "driver": t["driver"], "horses": went,
