@@ -72,3 +72,5 @@ jobs:
       - name: Stop and remove fictional database
         if: always()
         run: python audit/audit_env.py teardown
+
+# Acceptance run for pinned 8800395 (test-only).

@@ -118,3 +118,5 @@ jobs:
       - name: Remove isolated database
         if: always()
         run: python audit/audit_ui.py teardown
+
+# Acceptance run for pinned 8800395 (test-only).
