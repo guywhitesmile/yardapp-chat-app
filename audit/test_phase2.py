@@ -105,7 +105,7 @@ def test_ownership_allocation_uses_the_activity_date_and_names_gaps():
     import ownership
     assert ownership.allocation([])["status"] == "unresolved"
     assert ownership.allocation([{"share": "0.5", "yardman_ref": "Y1"}, {"share": "0.25", "yardman_ref": "Y2"}])["reason"].startswith("Ownership shares add up to 75")
-    assert ownership.allocation([{"share": "0.5", "yardman_ref": "Y1"}, {"share": "0.5", "yardman_ref": None}])["status"] == "unresolved"
+    assert ownership.allocation([{"share": "0.5", "yardman_ref": "Y1"}, {"share": "0.5", "yardman_ref": None}])["status"] == "complete"  # 2026-12-24: no Yardman mapping required
     assert ownership.allocation([{"share": "0.5", "yardman_ref": "Y1"}, {"share": "0.5", "yardman_ref": "Y2"}])["status"] == "complete"
     h = horse("D", 8)
     DB.accounts.insert_many([{"id": "AUDIT_acc_old", "name": "Old Owner (fictional)", "external_ref": "YM-OLD"}, {"id": "AUDIT_acc_new", "name": "New Owner (fictional)", "external_ref": "YM-NEW"}])

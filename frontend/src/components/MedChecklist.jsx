@@ -160,7 +160,7 @@ function Overview({ m, date, onPick }) {
 }
 
 export function MedChecklist({ date, only, src, onPick }) {
-  const { data: dd, loading, reload, error } = useFetch(src || `/dailies2?date=${date}`, [date, src]);
+  const { data: dd, loading, reload, error } = useFetch(src || `/dailies2?date=${date}`, [date, src], { every: 15000 });  // follows doses recorded by others (shared change check)
   const m = dd?.meds;
   const [, bump] = useReducer((x) => x + 1, 0);
   const [open, setOpen] = useState(null);

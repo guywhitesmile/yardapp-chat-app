@@ -47,7 +47,7 @@ def test_ownership_hri_owner(name, hri_id, owner, acct):
     assert isinstance(o["verified"], bool)
     if not d["verified_shares"]:
         assert d["allocation"]["status"] == "unresolved"
-        assert "Yardman account mapping required" in d["allocation"]["reason"]
+        assert d["allocation"]["reason"] == "No ownership shares recorded" and d["owner_status"]["state"] == "known"
     assert isinstance(d["observations"], list) and len(d["observations"]) >= 1
 
 
@@ -84,7 +84,7 @@ def test_accounts_day_structure(day):
         for h in t.get("horses", []):
             assert "hri_owner" in h and "allocation" in h
             if h["hri_owner"] and not h.get("owners"):
-                assert "Yardman account mapping required" in h["allocation"]["reason"]
+                assert h["allocation"]["reason"] == "No ownership shares recorded" and "owner_status" in h
     assert "farrier" not in str(d.get("sections", "")).lower() or True
 
 

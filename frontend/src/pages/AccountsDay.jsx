@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { api, useFetch, errMsg, fmtTime } from "@/lib/api";
 import { Spinner, ErrorNote } from "@/components/Shell";
 import { DailiesHeader, useDay } from "@/pages/Dailies";
-import { e2, Owner, Notice, TripCard, JobCard } from "@/components/AccountsCards";
+import { e2, Owner, TripCard, JobCard } from "@/components/AccountsCards";
 
 const ICON = { treatments: Pill, veterinary: Stethoscope, clipping: Scissors, chiropractor: HeartPulse, physio: Activity, racing_transport: Truck };
 const Price = ({ v, rule }) => (v == null ? <span className="text-[13px] font-semibold text-[#B45309] whitespace-nowrap">{rule === "rule_to_agree" ? "rule to be agreed" : "price to be set"}</span> : <span className="text-[15px] font-bold tnum">{e2(v)}</span>);
@@ -32,7 +32,6 @@ function Treatments({ s }) {
     <div key={h.horse.id} className="border-t border-[#f1f2ee] first:border-t-0 px-4 py-2.5" data-testid={`acct-horse-${h.horse.id}`}>
       <b className="block text-[15.5px] font-bold text-[#18261e]">{h.horse.name}</b>
       <Owner o={h} testid={`acct-owner-${h.horse.id}`} />
-      <Notice amount={0} owners={[h]} testid={`acct-alloc-${h.horse.id}`} />
       {h.items.map((i, k) => (
         <div key={k} className="flex items-baseline gap-2 text-[14px] text-[#374151] mt-0.5">
           <span className="flex-1 min-w-0">{i.label}{i.qty ? ` · ${i.qty} tube${i.qty === 1 ? "" : "s"}` : ""}{i.unit_price != null && i.qty > 1 ? ` × ${e2(i.unit_price)}` : ""}<small className="text-[#8a948c]"> · {i.by} {fmtTime(i.at)}</small>{i.note && <small className="block text-[12px] font-semibold text-[#B45309]">{i.note}</small>}</span>
@@ -73,7 +72,7 @@ function Notes({ prices }) {
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex items-center gap-1.5 px-1 py-2 text-[14px] text-[#56625a]" data-testid="acct-notes-toggle">
         <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />Accounts charging notes
       </button>
-      {open && <p className="px-1 pb-2 text-[13px] leading-[1.45] text-[#6b746d]" data-testid="acct-notes-body">Peptizole {e2(prices.peptizole)} and Antepsin {e2(prices.antepsin)} per confirmed tube are the only agreed charges. Racing / Transport appears only when the driver confirms at least one horse travelled; its charging formula is to be agreed. Other items are kept as evidence marked "rule to be agreed". Farrier work is not charged to owners. Owners come from verified dated shares when recorded, otherwise from HRI; HRI gives no shares or Yardman account, so those stay marked as required.</p>}
+      {open && <p className="px-1 pb-2 text-[13px] leading-[1.45] text-[#6b746d]" data-testid="acct-notes-body">Peptizole {e2(prices.peptizole)} and Antepsin {e2(prices.antepsin)} per confirmed tube are the only agreed charges. Racing / Transport appears only when the driver confirms at least one horse travelled; its charging formula is to be agreed. Other items are kept as evidence marked "rule to be agreed". Farrier work is not charged to owners. Each horse shows its registered owner from HRI (or recorded ownership shares, where entered).</p>}
     </div>
   );
 }

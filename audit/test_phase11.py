@@ -46,7 +46,9 @@ def test_known_hri_owner_shown_on_trip_without_inventing_shares_or_billing():
     assert by[h["id"]]["hri_owner"]["name"] == "AUDIT Robcour" and by[h["id"]]["hri_owner"]["account"] == "18WX1" and by[h["id"]]["hri_owner"]["basis"] == "observed_on_date"
     assert by[k["id"]]["hri_owner"]["basis"] == "later_observation_only"  # labelled, never presented as the owner on the day
     for x in by.values():
-        assert x["owners"] == [] and x["allocation"] == {"status": "unresolved", "reason": "Yardman account mapping required"}
+        assert x["owners"] == [] and x["allocation"] == {"status": "unresolved", "reason": "No ownership shares recorded"}  # shares never invented
+    assert by[h["id"]]["owner_status"] == {"state": "known", "warning": None}  # a known owner needs no warning
+    assert by[k["id"]]["owner_status"]["state"] == "uncertain"  # only seen after the trip
     assert a["amount"] is None and DB.horse_owners.count_documents({"horse_id": {"$in": [h["id"], k["id"]]}}) == 0  # nothing invented
 
 

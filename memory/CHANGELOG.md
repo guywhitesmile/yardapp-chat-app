@@ -733,3 +733,9 @@
 - All distances are km: racecourse distances (one way), standard there-and-back, driver's total trip, custom trip form, Dailies, portals, Accounts, horse history.
 - Old entries recorded in miles (racecourse_miles config, driver_miles, miles_one_way) are converted on read (×1.609344, 0.1 km) and left unchanged in the database; driver_km carries entered_miles. New writes: racecourse_km, driver_km, km_one_way, km_history. API fields: km_one_way, km_return, km_set, driver_km, km/standard_km (horse work). Inputs accept km; older app versions sending miles are converted.
 - Tests: isolated 450 passed / 0 failed (test fields updated from miles to km; new legacy-conversion test in test_phase11.py).
+
+## 2026-12-24 — Final corrections (independent ownership audit c7777a68)
+- Ownership simplified: registered HRI owner shown under every horse; no Yardman wording; warnings only for unknown/ambiguous/uncertain (owner_status). allocation() no longer needs Yardman refs.
+- Fixed: account inference only when exactly one account for that owner name; same-day A→B→A resolved via last_seen_at (snapshots don't reorder).
+- MedChecklist follows shared change check (every 15 s + 2 s change signal): vet Treatments updated 10 s after staff dose (browser test).
+- Tests: 454 passed / 0 failed incl. auditor test_independent_hri_accounts.py 4/4. Report: audit/FINAL_ACCEPTANCE_REPORT_2026-12-24.md.

@@ -578,11 +578,11 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
     prices = {**PRICES, **(await get_config("price_list", {}))}
     adms = await find_all("administrations", {"local_date": day, "status": "given", "medication": {"$in": list(meds.COURSES)}}, sort=[("administered_at", 1)], limit=2000)
     hs = await horses_by_id({a["horse_id"] for a in adms})
-    from ownership import shares_on, allocation, hri_owner_on
+    from ownership import shares_on, allocation, hri_owner_on, owner_status
 
-    async def own(hid):  # verified dated shares (billing) and the HRI owner identity for that day, kept separate
+    async def own(hid):  # dated shares (if any) and the registered HRI owner for that day, kept separate
         ow, hri = await shares_on(hid, day), await hri_owner_on(hid, day)
-        return {"owners": ow, "hri_owner": hri, "allocation": allocation(ow, hri)}
+        return {"owners": ow, "hri_owner": hri, "allocation": allocation(ow, hri), "owner_status": owner_status(ow, hri)}
     by_h = defaultdict(list)
     for a in adms:
         n = a.get("tubes")  # charged on the tubes actually confirmed; no tube count recorded means no amount
@@ -603,7 +603,7 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
             op = await db.operations.find_one({"id": j.get("op_id")}, {"_id": 0, "withdrawn": 1, "state": 1})
             ow = {h: await own(h) for h in j.get("horse_ids") or []}
             rows.append({"id": f"{k}:{day}:{j['row_id']}", "title": j["title"], "horses": j["horses"], "horse_ids": j.get("horse_ids") or [], "result": j.get("result"), "notes": j.get("notes"),
-                         "owners": {h: o["owners"] for h, o in ow.items()}, "hri_owners": {h: o["hri_owner"] for h, o in ow.items()}, "allocation": {h: o["allocation"] for h, o in ow.items()}, "by": j.get("done_by_name"), "at": j.get("done_at"),
+                         "owners": {h: o["owners"] for h, o in ow.items()}, "hri_owners": {h: o["hri_owner"] for h, o in ow.items()}, "allocation": {h: o["allocation"] for h, o in ow.items()}, "owner_status": {h: o["owner_status"] for h, o in ow.items()}, "by": j.get("done_by_name"), "at": j.get("done_at"),
                          "amount": None, "chargeability": "rule_to_agree", "source": {"collection": JOBS[k][0], "row_id": j["row_id"], "op_id": j.get("op_id")},
                          "review": "The chat message for this was deleted — check before charging" if not op or op.get("withdrawn") else None})
         jobs[k] = rows
@@ -620,7 +620,7 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
             hn = await horses_by_id(set(p.get("horse_ids") or []))
             rows.append({"id": f"{k}:{day}:chat:{p['id']}", "title": p.get("text"), "horses": [hn.get(h, {}).get("name") for h in p.get("horse_ids") or []],
                          "horse_ids": p.get("horse_ids") or [], "result": p.get("result"), "notes": p.get("notes"), "owners": {h: o["owners"] for h, o in ow.items()},
-                         "hri_owners": {h: o["hri_owner"] for h, o in ow.items()}, "allocation": {h: o["allocation"] for h, o in ow.items()}, "by": chat.get("by_name"), "at": chat.get("at"), "amount": None,
+                         "hri_owners": {h: o["hri_owner"] for h, o in ow.items()}, "allocation": {h: o["allocation"] for h, o in ow.items()}, "owner_status": {h: o["owner_status"] for h, o in ow.items()}, "by": chat.get("by_name"), "at": chat.get("at"), "amount": None,
                          "chargeability": "rule_to_agree", "source": {"collection": "plans", "id": p["id"], "row_id": f"chat:{p['id']}", "op_id": oid, "message_id": chat["source"].get("message_id"), "via": "chats"},
                          "review": "Reported done in Chats (no portal tick) — check before charging"})
     # one item per lorry with at least one horse confirmed as travelled: staff, driver, mileage and weights belong to that trip.
