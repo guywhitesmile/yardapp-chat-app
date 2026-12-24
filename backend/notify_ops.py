@@ -215,6 +215,8 @@ async def _work_relevant(n: dict, u: dict) -> bool:
     parts = (n.get("dedupe_key") or "").split(":")
     if parts[0] == "req" and len(parts) > 3 and parts[3] == "requested" and cat != "transport":
         return bool(await db.plans.find_one({"source.message_id": parts[1], "category": cat, "status": "planned", "withdrawn": {"$ne": True}}, {"_id": 1}))
+    if parts[0] == "req" and cat == "transport" and len(parts) > 3 and parts[3] not in ("requested", "cancelled", "changed"):  # racing travel from a Going Racing chat entry: only while that entry stands
+        return bool(await db.structured_entries.find_one({"message_id": parts[1], "type": "going_racing", "withdrawn": {"$ne": True}}, {"_id": 1}))
     if parts[0] == "trip" and len(parts) > 1:
         t = await db.transport_trips.find_one({"id": parts[1]}, {"_id": 0, "id": 1, "withdrawn": 1, "completed": 1})
         return t is not None and not t.get("withdrawn") and not t.get("completed")

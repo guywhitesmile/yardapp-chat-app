@@ -61,14 +61,22 @@ def _d(s: str) -> _date:
     return _date.fromisoformat(s)
 
 
-def _days(a: str, b: str) -> int:
-    return (_d(b) - _d(a)).days + 1
+def _days(a: str, b: str | None) -> int | None:
+    return (_d(b) - _d(a)).days + 1 if b else None  # no last day: an open course, running until the vet stops it
+
+
+def _runs_on(day: str) -> dict:
+    return {"start_date": {"$lte": day}, "$or": [{"end_date": {"$gte": day}}, {"end_date": None}]}
+
+
+def _in_course(ins: dict, day: str) -> bool:
+    return ins["start_date"] <= day and (not ins.get("end_date") or day <= ins["end_date"])
 
 
 def last_scheduled(ins: dict) -> str:
     """Last day still scheduled: the course's last day, or the day before it was cancelled."""
     c = ins.get("course") or {}
-    end = ins["end_date"]
+    end = ins.get("end_date") or "9999-12-31"
     if c.get("status") == "cancelled":
         cut = (_d(local_date(c["cancelled_at"])) - timedelta(days=1)).isoformat()
         end = min(end, cut)
@@ -104,13 +112,13 @@ async def attach(member: dict, ins_id: str, ctype: str):
     dup = None
     if ok:
         dup = await db.treatment_instructions.find_one({"id": {"$ne": ins_id}, "horse_id": ins["horse_id"], "course.type": ctype, "course.status": "scheduled",
-                                                        "start_date": ins["start_date"], "end_date": ins["end_date"], **({"product": ins["product"]} if ctype == "other" else {})}, {"_id": 0, "id": 1})
+                                                        "start_date": ins["start_date"], "end_date": ins.get("end_date"), **({"product": ins["product"]} if ctype == "other" else {})}, {"_id": 0, "id": 1})
         if dup:
             st = "duplicate"
     course = {"type": ctype, "schedule": COURSES[ctype]["schedule"], "status": st, "issued_by": member["user_id"], "issued_by_name": member.get("name"),
               "issued_at": (ins.get("source") or {}).get("at") or now_iso(), "duplicate_of": dup and dup["id"],
               "history": [{"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "action": "issued", "status": st,
-                           "start_date": ins["start_date"], "last_date": ins["end_date"]}]}
+                           "start_date": ins["start_date"], "last_date": ins.get("end_date")}]}
     if ctype == "other":
         n = doses_per_day(ins.get("frequency"))
         course["doses"] = n or 1
@@ -171,7 +179,7 @@ def course_log(ins: dict, adms: dict) -> dict:
     n = c.get("doses") or 1
     days, have = [], set()
     if schedulable(ins):
-        end = last_scheduled(ins)
+        end = last_scheduled(ins) if ins.get("end_date") else min(last_scheduled(ins), today_local())  # an open course is listed up to today
         d = _d(ins["start_date"])
         while d.isoformat() <= end and len(days) < 360:
             for dose in range(1, n + 1):
@@ -180,11 +188,11 @@ def course_log(ins: dict, adms: dict) -> dict:
                 days.append({"date": d.isoformat(), "dose": dose, "state": day_state(d.isoformat(), adms.get(k)), "adm": _adm_view(adms.get(k))})
             d += timedelta(days=1)
     days += [{"date": a["scheduled_date"], "dose": a.get("dose") or 1, "state": day_state(a["scheduled_date"], a), "adm": _adm_view(a),
-              "outside_schedule": not (ins["start_date"] <= a["scheduled_date"] <= ins["end_date"])} for k, a in sorted(adms.items()) if k not in have]
+              "outside_schedule": not _in_course(ins, a["scheduled_date"])} for k, a in sorted(adms.items()) if k not in have]
     days.sort(key=lambda x: (x["date"], x["dose"]))
     return {"type": c.get("type"), "status": c.get("status"), "issued_by_name": c.get("issued_by_name"), "issued_at": c.get("issued_at"),
             "amended": any(h["action"] == "amended" for h in c.get("history") or []), "history": c.get("history") or [], "days": days,
-            "given": sum(1 for x in days if x["state"] == "given"), "doses": n, "total": _days(ins["start_date"], ins["end_date"]) * n if ins.get("start_date") and ins.get("end_date") else 0}
+            "given": sum(1 for x in days if x["state"] == "given"), "doses": n, "total": _days(ins["start_date"], ins["end_date"]) * n if ins.get("start_date") and ins.get("end_date") else None, "open_ended": not ins.get("end_date")}
 
 
 async def horse_courses(treatments: list) -> None:
@@ -205,7 +213,7 @@ async def meds_day(date: str = "", member: dict = Depends(active_member)):
     await backfill()
     _d(day)
     allowed = await allowed_horse_ids(member)
-    q = {"course.status": {"$in": ["scheduled", "cancelled"]}, "start_date": {"$lte": day}, "end_date": {"$gte": day}}
+    q = {"course.status": {"$in": ["scheduled", "cancelled"]}, **_runs_on(day)}
     cands = await find_all("treatment_instructions", q, limit=2000)
     # courses with a confirmation on this day always show (also after an amendment or cancellation), so history is never lost
     on_day = await find_all("administrations", {"scheduled_date": day, "med_key": {"$type": "string"}}, limit=2000)
@@ -227,15 +235,16 @@ async def meds_day(date: str = "", member: dict = Depends(active_member)):
                     and hstate.get(c["horse_id"]) not in ("departed", "left"))  # stopped or withdrawn: earlier doses stay as history, nothing more is due
             if not live and not a:
                 continue
-            phase = "starters" if day == c["start_date"] else "finishers" if day == c["end_date"] else "continuing"
-            if not (c["start_date"] <= day <= c["end_date"]):
+            end = c.get("end_date")
+            phase = "starters" if day == c["start_date"] else "finishers" if day == end else "continuing"
+            if not _in_course(c, day):
                 phase = "continuing"
             log_ = adms.get(c["id"], {})
             prev = [x for k, x in sorted(log_.items()) if k < day and x["status"] == "given" and x.get("tubes")]
-            rows.append({"instruction_id": c["id"], "row_key": _dk(c["id"], dose), "dose": dose, "doses": n, "type": c["course"]["type"], "phase": phase, "single_day": c["start_date"] == c["end_date"],
+            rows.append({"instruction_id": c["id"], "row_key": _dk(c["id"], dose), "dose": dose, "doses": n, "type": c["course"]["type"], "phase": phase, "single_day": c["start_date"] == end, "open_ended": not end,
                          "horse": {"id": c["horse_id"], "name": hs.get(c["horse_id"], {}).get("name", "?")}, "product": label_of(c), "dose_text": c.get("dose"),
-                         "frequency": c.get("frequency"), "start_date": c["start_date"], "last_date": c["end_date"], "day_no": (_d(day) - _d(c["start_date"])).days + 1,
-                         "total": _days(c["start_date"], c["end_date"]) * n, "days": _days(c["start_date"], c["end_date"]), "given": sum(1 for x in log_.values() if x["status"] == "given"), "state": day_state(day, a), "adm": _adm_view(a),
+                         "frequency": c.get("frequency"), "start_date": c["start_date"], "last_date": end, "day_no": (_d(day) - _d(c["start_date"])).days + 1,
+                         "total": _days(c["start_date"], end) * n if end else None, "days": _days(c["start_date"], end), "given": sum(1 for x in log_.values() if x["status"] == "given"), "state": day_state(day, a), "adm": _adm_view(a),
                          "course_status": c["course"]["status"], "outside_schedule": not live, "author": c["course"].get("issued_by_name"),
                          "source": {k: (c.get("source") or {}).get(k) for k in ("channel_id", "message_id")}, "note": c.get("notes"),
                          "tubes_default": prev[-1]["tubes"] if prev else 1})  # the amount given last time on this course, else 1 tube
@@ -336,7 +345,7 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
         raise HTTPException(422, f"This course has {doses} dose{'s' if doses > 1 else ''} a day")
     other = ins["course"]["type"] == "other"
     others = await db.treatment_instructions.count_documents({"id": {"$ne": ins["id"]}, "horse_id": ins["horse_id"], "course.type": ins["course"]["type"],
-                                                              "course.status": "scheduled", "start_date": {"$lte": body.date}, "end_date": {"$gte": body.date},
+                                                              "course.status": "scheduled", **_runs_on(body.date),
                                                               "withdrawn": {"$ne": True}, "status": {"$nin": ["stopped", "withdrawn", "cancelled"]},
                                                               **({"product": ins["product"]} if other else {})})
     if others:
@@ -353,8 +362,9 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
     # The claim is taken on the course itself, atomically and only while it is still scheduled. A cancellation is a write on the same
     # record, so the two are strictly ordered: a dose claimed first is genuine history; one arriving after the cancellation is refused.
     claimed = await db.treatment_instructions.find_one_and_update(
-        {"id": ins["id"], "course.status": "scheduled", "withdrawn": {"$ne": True}, "start_date": {"$lte": body.date}, "end_date": {"$gte": body.date},
-         "$or": [{f"course.claims.{med_key}": {"$exists": False}}, {f"course.claims.{med_key}.c": body.client_id}]},
+        {"id": ins["id"], "course.status": "scheduled", "withdrawn": {"$ne": True}, "start_date": {"$lte": body.date},
+         "$and": [{"$or": [{"end_date": {"$gte": body.date}}, {"end_date": None}]},
+                  {"$or": [{f"course.claims.{med_key}": {"$exists": False}}, {f"course.claims.{med_key}.c": body.client_id}]}]},
         {"$set": {f"course.claims.{med_key}": {"c": body.client_id, "at": now_iso()}}}, projection={"_id": 0, "id": 1})
     if not claimed:
         ex = await db.administrations.find_one({"med_key": med_key}, {"_id": 0})
@@ -371,7 +381,7 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
                    status="given" if body.status == "given" else "omitted", administered_at=at, administered_on=body.date, time_known=bool(at), administered_by=member["user_id"],
                    confirmed_by_name=member.get("name"), recorded_at=now_iso(), reason=body.reason, client_id=body.client_id,
                    occurrence_key=f"med:{ins['id']}:{body.date}:{uid()}", med_key=med_key, dose=body.dose, source=src,
-                   effects="pending", doses_per_day=doses, day_no=(_d(body.date) - _d(ins['start_date'])).days + 1, course_days=_days(ins['start_date'], ins['end_date']))
+                   effects="pending", doses_per_day=doses, day_no=(_d(body.date) - _d(ins['start_date'])).days + 1, course_days=_days(ins['start_date'], ins.get('end_date')))
     try:
         await db.administrations.insert_one(doc)
     except DuplicateKeyError:
@@ -456,13 +466,14 @@ async def correct(adm_id: str, body: ReasonIn, member: dict = Depends(active_mem
 
 class AmendIn(BaseModel):
     start_date: str
-    last_date: str
+    last_date: Optional[str] = None  # antibiotics and other medication may stay open until the vet decides
     reason: Optional[str] = None
 
     @field_validator("start_date", "last_date")
     @classmethod
     def _dd(cls, v):
-        _date.fromisoformat(v)
+        if v is not None:
+            _date.fromisoformat(v)
         return v
 
 
@@ -473,12 +484,12 @@ async def _resync(member, ins_id: str):
 
 async def _clarify_rows(day: str, member: dict, allowed) -> list[dict]:
     """Medication instructions whose frequency isn't clear: shown on their days as needing clarification, never as doses to tick."""
-    q = {"course.status": "frequency_unclear", "withdrawn": {"$ne": True}, "start_date": {"$lte": day}, "end_date": {"$gte": day}}
+    q = {"course.status": "frequency_unclear", "withdrawn": {"$ne": True}, **_runs_on(day)}
     cs = [c for c in await find_all("treatment_instructions", q, limit=2000) if allowed is None or c["horse_id"] in allowed]
     hs = await horses_by_id({c["horse_id"] for c in cs})
     can = has_perm(member, "meds.manage")
     return [{"instruction_id": c["id"], "horse": {"id": c["horse_id"], "name": hs.get(c["horse_id"], {}).get("name", "?")}, "product": c.get("product"),
-             "dose_text": c.get("dose"), "frequency": c.get("frequency"), "start_date": c["start_date"], "last_date": c["end_date"], "note": c.get("notes"),
+             "dose_text": c.get("dose"), "frequency": c.get("frequency"), "start_date": c["start_date"], "last_date": c.get("end_date"), "note": c.get("notes"),
              "author": c["course"].get("issued_by_name"), "reason": c["course"].get("unscheduled_reason"), "can_clarify": can,
              "source": {k: (c.get("source") or {}).get(k) for k in ("channel_id", "message_id")}} for c in cs]
 
@@ -497,11 +508,12 @@ async def clarify(ins_id: str, body: ClarifyIn, member: dict = Depends(require_p
     n = doses_per_day(body.frequency)
     if n is None:
         raise HTTPException(422, "Give a clear frequency, e.g. once daily, twice daily or every 8 hours")
+    last = ins.get("end_date")  # none given: the course stays open until the vet stops it
     dose = (body.dose or "").strip()[:60] or ins.get("dose")
     h = {"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "action": "clarified", "status": "scheduled",
-         "from": {"frequency": ins.get("frequency"), "dose": ins.get("dose")}, "frequency": body.frequency.strip()[:60], "dose": dose}
+         "from": {"frequency": ins.get("frequency"), "dose": ins.get("dose"), "last_date": ins.get("end_date")}, "frequency": body.frequency.strip()[:60], "dose": dose, "last_date": last}
     r = await db.treatment_instructions.update_one({"id": ins_id, "course.status": "frequency_unclear"},
-                                                   {"$set": {"frequency": h["frequency"], "dose": dose, "course.status": "scheduled", "course.doses": n, "updated_at": now_iso()},
+                                                   {"$set": {"frequency": h["frequency"], "dose": dose, "end_date": last, "course.status": "scheduled", "course.doses": n, "updated_at": now_iso()},
                                                     "$unset": {"course.unscheduled_reason": ""}, "$inc": {"version": 1}, "$push": {"course.history": h}})
     if not r.modified_count:
         raise HTTPException(409, "Someone else clarified this just now")
@@ -517,21 +529,23 @@ async def amend(ins_id: str, body: AmendIn, member: dict = Depends(require_perm(
     ins = await _course(member, ins_id)
     if ins["course"]["status"] != "scheduled":
         raise HTTPException(409, "Only a scheduled course can be changed")
-    if body.last_date < body.start_date:
+    if not body.last_date and not (COURSES[ins["course"]["type"]].get("antibiotic") or ins["course"]["type"] == "other"):
+        raise HTTPException(422, "Give the last day of the course")
+    if body.last_date and body.last_date < body.start_date:
         raise HTTPException(422, "Last day is before the start date")
-    if _days(body.start_date, body.last_date) > 120:
+    if body.last_date and _days(body.start_date, body.last_date) > 120:
         raise HTTPException(422, "A course can be at most 120 days")
-    if (body.start_date, body.last_date) == (ins["start_date"], ins["end_date"]):
+    if (body.start_date, body.last_date) == (ins["start_date"], ins.get("end_date")):
         return {"ok": True, "unchanged": True}
     h = {"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "action": "amended", "reason": body.reason,
-         "from": {"start_date": ins["start_date"], "last_date": ins["end_date"]}, "start_date": body.start_date, "last_date": body.last_date}
+         "from": {"start_date": ins["start_date"], "last_date": ins.get("end_date")}, "start_date": body.start_date, "last_date": body.last_date}
     r = await db.treatment_instructions.update_one({"id": ins_id, "version": ins.get("version", 1)},
                                                    {"$set": {"start_date": body.start_date, "end_date": body.last_date, "updated_at": now_iso()},
                                                     "$inc": {"version": 1}, "$push": {"course.history": h}})
     if not r.modified_count:
         raise HTTPException(409, "Someone else changed this course just now — reopen it and try again")
     await record_event(member["user_id"], "treatment.amended", [ins["horse_id"]], now_iso(),
-                       f"{label_of(ins)} course changed by {member.get('name')}: {ins['start_date']}–{ins['end_date']} → {body.start_date}–{body.last_date}",
+                       f"{label_of(ins)} course changed by {member.get('name')}: {ins['start_date']}–{ins.get('end_date') or 'ongoing'} → {body.start_date}–{body.last_date or 'ongoing'}",
                        ref={"collection": "treatment_instructions", "id": ins_id}, source=ins.get("source"), status="planned")
     await audit(member["user_id"], "medication.amend", "treatment_instruction", ins_id, h)
     await _resync(member, ins_id)

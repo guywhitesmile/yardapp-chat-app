@@ -1,0 +1,49 @@
+{
+  "summary": "Browser test at 390px plus a targeted API check, run on preview with fictional TEST_ data: 4 TEST_ horses and a private TEST_Audit sandbox channel with only the admin-as-trainer as member. There were 0 active push subscriptions and 0 supplier users, so no real notifications could be sent. PASSED: (a) Structured sheet for all 17 categories. Ordinary fields are visible without opening anything (bandage location/when/frequency, medication dose/frequency, X-ray area once X-ray is picked, clipping sedation, farrier feet, weights kg, trot-up when). '+ Add note' is present and opens a focused note field. 'More options (work already done)' appears only on Vet Board, Bandages, Stomach scope, Other Medication, Clipping, Farrier, Chiropractor and Physio, and reveals Status. No horizontal overflow. The action bar never hides fields. Searching 'transport' finds Going Racing. (b) Oats: amounts ½/1/2/3, Other with custom text, and none all post. The Horse Monitoring 'Left their oats behind' card shows 'Left 2 scoops · 38.4°', 'Left 1½ scoops TEST' and 'Amount not known'. The temperature appears in the horse's readings graph. Leavers still requires an amount (UI shows 'Still needed: Amount left' with buttons disabled; API returns 422). (c) Clarify: 'as needed' and 'once or twice daily' give a Needs clarification card with the original wording, the date range and an Original message link, and no dose rows. The trainer picks Twice daily and clicks Schedule: the card disappears and Other Medication Starters rows appear (doses 2). The visiting vet portal shows the card read-only (no select or Schedule button). API: 422 for 5 unclear frequencies, 403 for yard_staff and visiting_vet. (d) Vet, farrier, clipper and driver portals render at 390px (vet shows To do / Results awaited / Done groups). FAILED: the oats chat line shows no amount or temperature. Bandages and Trot-up are missing from the horse record sections. Cancelled or postponed services show without their reason.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "GET /api/horses/{id} (structured.annotate)", "issue": "The structured_entries returned in h.structured never get a `section`. annotate() looks up the category by r.structured_type, by_rec[r.id] or by_key[source.message_id:source.item_idx]. Structured entry docs have id 'msg:idx', record={'collection':'structured_entries'} (no id) and no `source`, so none of these match. The frontend structFor() filters on e.section === key, so entries kept only as structured entries (Bandages/Poultices, Trot-up, and presumably weight requests and any form entry without a plan, measurement or observation) are missing from every horse section and its count. They show only in Full history. Fix: in annotate, also try by_key.get(r.get('id')), or r['type'] when the record is a structured entry.", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "POST /api/channels/{cid}/structured (other_medication)", "issue": "An Other Medication entry with an unclear frequency and no Last day (the UI marks Last day as optional) is saved as a draft treatment_instruction with no course. No 'Needs clarification' card appears anywhere, so the unclear instruction is silently invisible in Dailies. Either require a last day for clarification or list undated unclear instructions too."},
+      {"endpoint": "notify_ops._work_relevant", "issue": "Racing-travel alerts (dedupe 'req:<msg>:transport:<day>:<course>') always count as relevant at send time. A withdrawn or deleted Going Racing message still pushes a held driver alert. still_relevant() for message/mention kinds does not re-check channel membership at send time either."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ChatThread StructuredTable (oats_left)", "issue": "The chat bubble for 'Left their oats behind' shows only the horse names: no amount, no 'amount not known', no temperature. oats_left falls into the grid-cols-1 branch, and the Left/Temp columns are rendered only for type === 'leavers'. The message text and API data are correct (e.g. 'TEST_Oatsy Audit — left 2 scoops · 38.4°').", "selector": "[data-testid=msg-structured]", "priority": "HIGH"},
+      {"component": "Horse detail > Horse Services / Veterinary sections", "issue": "Cancelled Farrier and Postponed Clipping both show only a red 'Cancelled' pill. The reason is not shown (the posted notes 'TEST_ farrier off sick' / 'TEST_ too wet, move to next week'), and Postponed is not shown as postponed or moved. The plan has cancel_reason = status text, and the history holds the note; operation lifecycle is null, so lifeLines() renders nothing. The same applies to Recent activity. Full history does show the notes.", "selector": "[data-testid=horse-sections]", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Horse summary vs sections", "issue": "Bandages/Poultices and Trot-up posted for a horse do not appear in Horse Monitoring (neither count nor list); see the backend annotate root cause. Oats and leavers do appear correctly under Horse Monitoring, and count 5 = 2 readings + 3 observations matches the list.", "affected_selectors": ["[data-testid=horse-sections]"]}
+    ],
+    "design_issues": [
+      {"screen": "Other Medication sheet", "issues": ["'Last day (optional)' is in red with a red border, which reads as a validation error on an optional field"]},
+      {"screen": "Treatments & Medication > Needs clarification (390px)", "issues": ["The Schedule button wraps onto its own line and the dose placeholder is cut off ('Dose (e.g. 10')"]},
+      {"screen": "Horse detail summary", "issues": ["The top tile is labelled 'Feeding' and shows oats, while the sections put oats under Horse Monitoring and Exercise & Feeding says 'Nothing recorded yet' (inconsistent naming)"]},
+      {"screen": "Oats sheet", "issues": ["Choosing 'Other' and leaving the text empty silently posts 'amount not known', with no hint"]},
+      {"screen": "Going Racing sheet", "issues": ["No '+ Add note' (every other category has one), if that matters for the spec"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter56_clarify_oats.py", "/app/test_reports/pytest/iter56.xml"],
+  "action_items": [
+    "ChatThread.jsx StructuredTable: render the oats_left amount ('Left 2 scoops' / custom text / 'Amount not known') and the temperature, like leavers",
+    "backend/structured.py annotate(): stamp section on structured_entries themselves (by_key.get(r['id']) or r['type']) so Bandages/Trot-up etc. appear in horse sections and counts",
+    "Horse record: show the cancel/postpone reason (history note) and show Postponed as postponed/moved rather than 'Cancelled' for chat-cancelled services. Vet Board has no Cancelled status in its form, so a vet cancellation could not be tested from structured input",
+    "Decide how an unclear-frequency Other Medication with no last day is surfaced (it currently creates no clarify card)",
+    "Minor: re-check withdrawal for transport racing alerts at send time; red styling on the optional Last day; Clarify row layout at 390px"
+  ],
+  "critical_code_review_comments": [
+    "structured.annotate never matches structured_entries records (no id-based lookup), so structFor() returns nothing for any section",
+    "StructuredTable special-cases leavers but not oats_left",
+    "Other-medication course creation depends on v.get('last'); the unclear-frequency guard is skipped for undated instructions",
+    "_work_relevant returns True for transport 'req' keys and for 'cancelled'/'changed' verbs without re-checking the source"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter56_clarify_oats.py"],
+  "success_rate": {"backend": "100% (8/8 targeted pytest)", "frontend": "~65% (structured sheet layout, oats Dailies card/readings, leavers rule, clarify flow and portals passed; oats chat line, horse-section mapping for bandages/trot-up and cancel reasons failed)"},
+  "seed_data_creation": "Created TEST_Oatsy Audit, TEST_Oatsy Two, TEST_Oatsy Three and TEST_Medsy Audit (now archived) and channel 'TEST_Audit sandbox' 4bd3ec34-80b1-4797-97d7-bd02353e9bdf (archived for me). All 12 structured messages were deleted for everyone, which withdrew their records; dailies2 for 2026-12-24 has no TEST_ rows. Nothing was hard-deleted. preview_role was restored to trainer.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use a private TEST_ channel (POST /api/channels {name, member_ids:[]}) and TEST_ horses (POST /api/horses), and post structured entries via POST /api/channels/{cid}/structured (leavers/oats use the entry-level amount_left and temperature). Clean up with POST /api/messages/{mid}/delete {scope:'everyone'} and POST /api/horses/{id}/status {status:'archived'}. Horse sections are at /horses/{id}?s=health|care|veterinary|history. Run the clarify pytest serially with CLARIFY_INS_ID set to a frequency_unclear instruction id. Retest: oats chat bubble, Bandages/Trot-up in Horse Monitoring, cancel reasons in Horse Services.",
+  "rca of the issue": "1) Oats chat line: ChatThread.jsx StructuredTable sets lv = s.type === 'leavers' only, so oats_left uses grid-cols-1 and renders horse names only. 2) Missing bandages/trot-up in horse sections: backend structured.py annotate() lines 35-40 key the lookup on record ids and source.message_id:item_idx. Structured entries have neither, so `section` is never set, and SectionViews.structFor filters e.section === key. Reproduce by posting bandages or trot_up for a horse, then GET /api/horses/{id}: structured[*].section is missing. 3) Cancel reason: the chat cancel path stores cancel_reason = status text and puts the note in history[].note. The operations lifecycle is empty, so lifeLines() has nothing to show."
+}

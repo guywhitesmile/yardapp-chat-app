@@ -147,7 +147,7 @@ function StructuredTable({ s }) {
       ))}
     </div>
   );
-  const dates = ["peptizole", "antepsin", "antibiotics"].includes(s.type), temp = s.type === "temperatures", lv = s.type === "leavers";
+  const dates = ["peptizole", "antepsin", "antibiotics"].includes(s.type), temp = s.type === "temperatures", lv = s.type === "leavers" || s.type === "oats_left";
   const cols = dates || lv ? "grid-cols-[1fr_auto_auto]" : temp ? "grid-cols-[1fr_auto]" : "grid-cols-1";
   return (
     <div className={`grid ${cols} gap-x-3 gap-y-1.5 text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]`} data-testid="msg-structured">
@@ -162,13 +162,13 @@ function StructuredTable({ s }) {
             {e.values?.product && <p className="text-[13.5px] leading-[17px] font-semibold text-[#7a4b12]" data-testid={`msg-antibiotic-${e.horse_id}`}>{e.values.product}</p>}
             {e.values?.race_date && <p className="text-[13px] leading-[17px] text-[#56625a]" data-testid={`msg-race-${e.horse_id}`}>Race {dmy(e.values.race_date)} · {e.values.days} {e.values.days === 1 ? "day" : "days"}</p>}
             {e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>
-          {dates && <><p className="text-right tabular-nums">{dmy(e.values.start_date)}</p><p className="text-right tabular-nums font-bold text-[#b42318]">{dmy(e.values.last_date)}</p></>}
+          {dates && <><p className="text-right tabular-nums">{dmy(e.values.start_date)}</p><p className="text-right tabular-nums font-bold text-[#b42318]">{e.values.last_date ? dmy(e.values.last_date) : "Ongoing"}</p></>}
           {e.values?.antepsin_start && <>
             <p className="text-[13.5px] font-semibold text-[#2b3d57] pl-2.5 border-l-2 border-[#2b3d57]" data-testid={`msg-antepsin-${e.horse_id}`}>Antepsin</p>
             <p className="text-right tabular-nums text-[15px] text-[#2b3d57]">{dmy(e.values.antepsin_start)}</p><p className="text-right tabular-nums text-[15px] font-bold text-[#b42318]">{dmy(e.values.antepsin_last)}</p>
           </>}
           {temp && <p className="text-right tabular-nums">{e.values.temperature_c}°</p>}
-          {lv && <><p className="text-right tabular-nums whitespace-nowrap" data-testid={`msg-left-${e.horse_id}`}>{scoops(e.values.amount_left)}</p><p className="text-right tabular-nums">{e.values.temperature_c != null ? `${e.values.temperature_c}°` : "—"}</p></>}
+          {lv && <><p className="text-right tabular-nums whitespace-nowrap" data-testid={`msg-left-${e.horse_id}`}>{e.values?.amount_left ? (["½", "1", "1½", "2", "3"].includes(e.values.amount_left) ? scoops(e.values.amount_left) : e.values.amount_left) : "Not known"}</p><p className="text-right tabular-nums">{e.values.temperature_c != null ? `${e.values.temperature_c}°` : "—"}</p></>}
         </div>
       ))}
     </div>

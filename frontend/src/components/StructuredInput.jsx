@@ -55,7 +55,7 @@ export function draftProblems(s) {
   if (t.fields === "form") return formProblems(t, d.v || {});
   if (t.fields === "dates" && t.key === "peptizole" && d.mode === "race") return [...(!d.race ? ["Race date"] : []), ...(!d.days ? ["Number of days"] : [])];
   const ab = t.key === "antibiotics" && !d.product ? ["Antibiotic"] : [];
-  if (t.fields === "dates") return [...ab, ...(!d.start ? ["Start date"] : []), ...(!d.last ? ["Last date"] : d.start && d.last < d.start ? ["Last date after start"] : [])];
+  if (t.fields === "dates") return [...ab, ...(!d.start ? ["Start date"] : []), ...(!d.last ? (t.key === "antibiotics" ? [] : ["Last date"]) : d.start && d.last < d.start ? ["Last date after start"] : [])];
   const tempOk = () => { const v = parseFloat(String(d.temp).replace(",", ".")); return v >= 30 && v <= 45; };
   if (t.fields === "leavers") return [...(!d.left ? ["Amount left"] : []), ...(d.temp && !tempOk() ? ["Temperature 30–45 °C"] : [])];
   if (t.fields === "oats") return d.temp && !tempOk() ? ["Temperature 30–45 °C"] : [];  // the amount may be genuinely unknown
@@ -98,7 +98,7 @@ const toEntry = (d, t) => {
 export const allEntries = (s) => [...s.entries, ...(draftValid(s) ? [toEntry(s.draft, tdef(s))] : [])];
 export const draftBlocked = (s) => !!s.draft.horse && !draftValid(s);
 const dm = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
-const baseLine = (t, e) => t.fields === "form" ? `${e.horse_name} — ${formSummary(t, e.values || {})}` : t.fields === "racing" ? `${e.horse_name} — ${e.racecourse} ${dm(e.race_date)}` : t.fields === "leavers" ? `${e.horse_name} — left ${scoops(e.amount_left)}${e.temperature != null ? ` · ${e.temperature}°` : ""}` : t.fields === "oats" ? `${e.horse_name} — ${e.amount_left ? `left ${LEFT.includes(e.amount_left) ? scoops(e.amount_left) : e.amount_left}` : "amount not known"}${e.temperature != null ? ` · ${e.temperature}°` : ""}` : t.fields === "dates" ? `${e.horse_name} — ${e.product ? `${e.product} ` : ""}${dm(e.start_date)} to ${dm(e.last_date)}${e.antepsin_start ? ` · Antepsin ${dm(e.antepsin_start)} to ${dm(e.antepsin_last)}` : ""}${e.race_date ? ` · race ${dm(e.race_date)}` : ""}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
+const baseLine = (t, e) => t.fields === "form" ? `${e.horse_name} — ${formSummary(t, e.values || {})}` : t.fields === "racing" ? `${e.horse_name} — ${e.racecourse} ${dm(e.race_date)}` : t.fields === "leavers" ? `${e.horse_name} — left ${scoops(e.amount_left)}${e.temperature != null ? ` · ${e.temperature}°` : ""}` : t.fields === "oats" ? `${e.horse_name} — ${e.amount_left ? `left ${LEFT.includes(e.amount_left) ? scoops(e.amount_left) : e.amount_left}` : "amount not known"}${e.temperature != null ? ` · ${e.temperature}°` : ""}` : t.fields === "dates" ? `${e.horse_name} — ${e.product ? `${e.product} ` : ""}${dm(e.start_date)} ${e.last_date ? `to ${dm(e.last_date)}` : "onwards, until stopped"}${e.antepsin_start ? ` · Antepsin ${dm(e.antepsin_start)} to ${dm(e.antepsin_last)}` : ""}${e.race_date ? ` · race ${dm(e.race_date)}` : ""}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
 export const entryLine = (t, e) => (e.note ? `${baseLine(t, e)} — ${e.note}` : baseLine(t, e));
 
 export function StructuredBar({ onOpen, open, resume, onDiscard }) {
@@ -241,7 +241,7 @@ function FormFields({ t, v, setV, products, compact, part }) {
       })}
       {dates.length > 0 && (
         <div className="grid grid-cols-2 gap-3 mt-1">
-          {dates.map((f) => <DateField key={f.k} label={`${f.label}${f.req ? "" : " (optional)"}`} strong={f.k === "last"} value={v[f.k] || ""} min={f.after ? v[f.after] : undefined}
+          {dates.map((f) => <DateField key={f.k} label={f.k === "last" && !f.req ? "Last day (blank if ongoing)" : `${f.label}${f.req ? "" : " (optional)"}`} strong={f.k === "last" && (f.req || !!v[f.k])} value={v[f.k] || ""} min={f.after ? v[f.after] : undefined}
             onChange={(x) => setV({ ...v, [f.k]: x, ...(f.k === "start" && v.last && v.last < x ? { last: "" } : {}) })} testid={`structured-date-${f.k}`} />)}
         </div>
       )}
@@ -494,7 +494,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
       {t.fields === "dates" && (t.key !== "peptizole" || d.mode !== "race") && (
         <div className="grid grid-cols-2 gap-3">
           <DateField label="Start date" value={d.start} onChange={(x) => setD({ start: x, last: d.last && d.last < x ? "" : d.last })} testid="structured-start-date" btnRef={dateRef} />
-          <DateField label="Last date" strong value={d.last} min={d.start || undefined} onChange={(x) => setD({ last: x })} testid="structured-last-date" />
+          <DateField label={t.key === "antibiotics" ? "Last date (blank if ongoing)" : "Last date"} strong={t.key !== "antibiotics" || !!d.last} value={d.last} min={d.start || undefined} onChange={(x) => setD({ last: x })} testid="structured-last-date" />
         </div>
       )}
       {t.fields === "dates" && t.key === "peptizole" && <AntepsinToggle d={d} setD={setD} />}

@@ -70,7 +70,7 @@ function Row({ r, p, tubes, setTubes, onTick, onOpen }) {
           <b className="block text-[16px] font-bold text-[#18261e] truncate" data-testid={`med-horse-${id}`}>{r.horse.name}</b>
           {r.type === "other" && <span className="block text-[14px] font-semibold text-[#374151] truncate" data-testid={`med-product-${id}`}>{r.product}{r.dose_text ? ` · ${r.dose_text}` : ""}{r.doses > 1 ? ` · dose ${r.dose} of ${r.doses}` : ""}</span>}
           <span className={`block text-[13.5px] font-semibold truncate ${s.cls}`} data-testid={`med-status-${id}`}>{s.line}{giving && <Giving n={tubes} setN={setTubes} id={id} />}</span>
-          <span className="block text-[12px] text-[#8a948c] truncate" data-testid={`med-progress-${id}`}>{r.single_day ? <b className="text-[#B45309] font-semibold" data-testid={`med-single-${id}`}>Starts & finishes today · </b> : null}Day {r.day_no}/{r.days || r.total} · {dm(r.start_date)} – {dm(r.last_date)} · {r.given + (!r.adm && p && !p.failed && p.payload?.status === "given" ? 1 : 0)}/{r.total} {r.doses > 1 ? "doses " : ""}given · {r.author || "chat"}{r.course_status === "cancelled" ? " · cancelled" : ""}</span>
+          <span className="block text-[12px] text-[#8a948c] truncate" data-testid={`med-progress-${id}`}>{r.single_day ? <b className="text-[#B45309] font-semibold" data-testid={`med-single-${id}`}>Starts & finishes today · </b> : null}Day {r.day_no}{r.open_ended ? "" : `/${r.days || r.total}`} · {dm(r.start_date)} – {r.open_ended ? "ongoing" : dm(r.last_date)} · {r.given + (!r.adm && p && !p.failed && p.payload?.status === "given" ? 1 : 0)}{r.open_ended ? "" : `/${r.total}`} {r.doses > 1 ? "doses " : ""}given · {r.author || "chat"}{r.course_status === "cancelled" ? " · cancelled" : ""}</span>
         </span>
         <ChevronRight className="h-4 w-4 text-[#C4C8CD] shrink-0" />
       </div>
@@ -85,7 +85,7 @@ function Act({ children, onClick, busy, danger, testid }) {
 function RowSheet({ r, canManage, label, onTick, onClose, reload }) {
   const [why, setWhy] = useState("");
   const [start, setStart] = useState(r.start_date);
-  const [last, setLast] = useState(r.last_date);
+  const [last, setLast] = useState(r.last_date || "");
   const [busy, setBusy] = useState(false);
   const run = async (f, ok) => { setBusy(true); try { await f(); toast.success(ok); reload(); onClose(); } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); } };
   const need = () => { if (!why.trim()) { toast.error("Add a short reason first"); return false; } return true; };
@@ -95,7 +95,7 @@ function RowSheet({ r, canManage, label, onTick, onClose, reload }) {
       <SheetContent side="bottom" className="rounded-t-[20px] max-h-[88dvh] overflow-y-auto pb-[max(env(safe-area-inset-bottom),16px)]" data-testid="med-sheet">
         <SheetHeader><SheetTitle className="text-left text-[20px]">{r.horse.name}</SheetTitle></SheetHeader>
         <p className="text-[15px] text-[#18261e] mt-1">{r.type === "other" ? `${r.product}${r.dose_text ? ` · ${r.dose_text}` : ""}${r.frequency ? ` · ${r.frequency}` : ""}${r.doses > 1 ? ` · dose ${r.dose} of ${r.doses}` : ""}` : label} · day {r.day_no}</p>
-        <p className="text-[14px] text-[#56625a]">{dm(r.start_date)} – {dm(r.last_date)} · {r.given}/{r.total} given · instructed by {r.author || "chat"}</p>
+        <p className="text-[14px] text-[#56625a]">{dm(r.start_date)} – {r.open_ended ? "ongoing until stopped" : dm(r.last_date)} · {r.given}{r.open_ended ? "" : `/${r.total}`} given · instructed by {r.author || "chat"}</p>
         {r.adm && <p className="text-[14px] mt-2" data-testid="med-sheet-adm">{r.adm.status === "given" ? givenTxt(r.adm.tubes) : "Not given"} — confirmed by <b>{r.adm.by_name}</b> at {fmtTime(r.adm.administered_at)}{r.adm.reason ? ` · ${r.adm.reason}` : ""}</p>}
         {r.note && <p className="text-[14px] text-[#56625a] mt-1">Note: {r.note}</p>}
         <div className="mt-2"><ChatLink to={chatLink(r.source)} testid="med-sheet-chat" /></div>
@@ -106,9 +106,9 @@ function RowSheet({ r, canManage, label, onTick, onClose, reload }) {
         {canManage && live && <>
           <div className="grid grid-cols-2 gap-2 mt-5">
             <label className="text-[13px] text-[#56625a]">Start<input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="block w-full h-11 mt-1 rounded-[10px] border border-[#d5ddd1] px-2 text-[16px]" data-testid="med-amend-start" /></label>
-            <label className="text-[13px] text-[#56625a]">Last day<input type="date" value={last} onChange={(e) => setLast(e.target.value)} className="block w-full h-11 mt-1 rounded-[10px] border border-[#d5ddd1] px-2 text-[16px]" data-testid="med-amend-last" /></label>
+            <label className="text-[13px] text-[#56625a]">{r.open_ended ? "Last day (blank if ongoing)" : "Last day"}<input type="date" value={last} min={start} onChange={(e) => setLast(e.target.value)} className="block w-full h-11 mt-1 rounded-[10px] border border-[#d5ddd1] px-2 text-[16px]" data-testid="med-amend-last" /></label>
           </div>
-          <Act testid="med-amend-save" busy={busy} onClick={() => run(() => api.post(`/meds/courses/${r.instruction_id}/amend`, { start_date: start, last_date: last, reason: why.trim() || null }), "Course dates changed")}>Save new dates</Act>
+          <Act testid="med-amend-save" busy={busy} onClick={() => run(() => api.post(`/meds/courses/${r.instruction_id}/amend`, { start_date: start, last_date: last || null, reason: why.trim() || null }), "Course dates changed")}>Save new dates</Act>
           <Act testid="med-cancel-course" busy={busy} danger onClick={() => need() && run(() => api.post(`/meds/courses/${r.instruction_id}/cancel`, { reason: why.trim() }), "Course cancelled — days already given stay recorded")}>Cancel this course</Act>
         </>}
       </SheetContent>
@@ -172,14 +172,14 @@ function ClarifyRow({ r, reload }) {
     <div className="px-4 py-3 border-t border-[#eef0ea]" data-testid={`med-clarify-${r.instruction_id}`}>
       <b className="block text-[16px] font-bold text-[#18261e]">{r.horse.name}</b>
       <span className="block text-[14px] text-[#374151]">{[r.product, r.dose_text, r.frequency ? `“${r.frequency}”` : "no frequency given"].filter(Boolean).join(" · ")}</span>
-      <small className="block text-[12.5px] text-[#6b746d]">{fmtD(r.start_date)} – {fmtD(r.last_date)}{r.author ? ` · from ${r.author}` : ""}{r.note ? ` · ${r.note}` : ""}</small>
+      <small className="block text-[12.5px] text-[#6b746d]">{fmtD(r.start_date)} – {r.last_date ? fmtD(r.last_date) : "ongoing until stopped"}{r.author ? ` · from ${r.author}` : ""}{r.note ? ` · ${r.note}` : ""}</small>
       {r.source?.message_id && <Link to={`/chat/${r.source.channel_id}?m=${r.source.message_id}`} className="text-[13px] font-semibold text-[#1f3a2e] underline" data-testid={`med-clarify-src-${r.instruction_id}`}>Original message</Link>}
       {r.can_clarify ? (
-        <div className="mt-2 flex flex-wrap gap-2">
-          <select value={f} onChange={(e) => setF(e.target.value)} className="h-11 rounded-[10px] border border-[#d9ddd3] bg-white px-2 text-[15px]" data-testid={`med-clarify-freq-${r.instruction_id}`}>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          <select value={f} onChange={(e) => setF(e.target.value)} className="h-11 min-w-0 rounded-[10px] border border-[#d9ddd3] bg-white px-2 text-[15px]" data-testid={`med-clarify-freq-${r.instruction_id}`}>
             <option value="">How often?</option>{FREQS.map((x) => <option key={x}>{x}</option>)}</select>
-          <input value={dose} onChange={(e) => setDose(e.target.value)} placeholder="Dose (e.g. 10 ml)" className="h-11 w-[130px] rounded-[10px] border border-[#d9ddd3] px-3 text-[15px]" data-testid={`med-clarify-dose-${r.instruction_id}`} />
-          <button type="button" disabled={!f || busy} onClick={save} className="h-11 px-4 rounded-[10px] bg-[#1f3a2e] text-white font-semibold disabled:opacity-40" data-testid={`med-clarify-save-${r.instruction_id}`}>Schedule</button>
+          <input value={dose} onChange={(e) => setDose(e.target.value)} placeholder="Dose (e.g. 10 ml)" className="h-11 min-w-0 rounded-[10px] border border-[#d9ddd3] px-3 text-[15px]" data-testid={`med-clarify-dose-${r.instruction_id}`} />
+          <button type="button" disabled={!f || busy} onClick={save} className="col-span-2 h-11 px-4 rounded-[10px] bg-[#1f3a2e] text-white font-semibold disabled:opacity-40" data-testid={`med-clarify-save-${r.instruction_id}`}>Schedule</button>
         </div>) : <small className="block mt-1 text-[12.5px] font-semibold text-[#B45309]">Not scheduled — ask Henry or a manager to confirm how often</small>}
     </div>
   );

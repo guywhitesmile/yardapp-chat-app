@@ -31,7 +31,7 @@ export const stateOf = (op, hid) => (op.horse_outcomes || {})[hid] || op.state;
 const dd = (d) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString("en-IE", { weekday: "short", day: "numeric", month: "short" }) : "");
 // one line per lifecycle step for this horse: "Rescheduled Mon 23 Dec → Wed 25 Dec · reason · who", "Cancelled · reason · who"
 export const lifeLines = (events, hid) => (events || []).filter((e) => !hid || !e.horse_ids?.length || e.horse_ids.includes(hid)).map((e) => [
-  ({ reschedule: `Rescheduled ${dd(e.from_date)} → ${dd(e.to_date)}`, cancel: "Cancelled", not_done: "Not done", reopen: "Reopened" })[e.action] || e.action,
+  ({ reschedule: `Rescheduled ${dd(e.from_date)} → ${dd(e.to_date)}`, cancel: "Cancelled", postpone: "Postponed", not_done: "Not done", reopen: "Reopened" })[e.action] || e.action,
   e.reason, e.by_name].filter(Boolean).join(" · "));
 export function kindOf(state) {
   if (INSTR.has(state)) return { label: "Instruction", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" };
@@ -42,6 +42,11 @@ export function kindOf(state) {
   return { label: "Recorded", cls: "bg-[#F3F4F6] text-[#374151]" };
 }
 export const linked = (op, coll) => (op.links || []).some((l) => l.collection === coll);
+// a cancellation that was really a postponement says so
+export const pillOf = (op, st, hid) => {
+  const last = (op.outcomes || []).filter((e) => !hid || !e.horse_ids?.length || e.horse_ids.includes(hid)).at(-1);
+  return st === "cancelled" && last?.action === "postpone" ? { label: "Postponed", cls: "bg-[#FFF7ED] text-[#9A3412]" } : kindOf(st);
+};
 export const chatLink = (src) => (src?.channel_id && src?.message_id ? `/chat/${src.channel_id}?m=${src.message_id}` : null);
 export const opChat = (op) => chatLink((op.evidence || []).find((e) => e.message_id && e.channel_id));
 

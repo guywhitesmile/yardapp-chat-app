@@ -108,12 +108,12 @@ def test_portal_users_cannot_read_accounts():
 
 # Transport: racing weight alone never creates a trip charge line
 def test_weight_only_no_trip_in_accounts():
-    h = horse("C", 12)  # a horse no other test sends racing, declared at a course no other test uses
-    DB.hri_declarations.insert_one({"key": f"{today()}|Tramore|{h['name'].casefold()}", "date": today(), "racecourse": "Tramore", "race": "1", "off_time": "1:00PM",
+    h = horse("C", 12)  # a horse no other test sends racing, declared at a course no other test uses (Tramore is also used by test_phase3)
+    DB.hri_declarations.insert_one({"key": f"{today()}|Ballinrobe|{h['name'].casefold()}", "date": today(), "racecourse": "Ballinrobe", "race": "1", "off_time": "1:00PM",
                                     "race_name": "Fictional Race", "horse_name": h["name"], "horse_id": h["id"], "active": True, "fixture": "audit"})
     decl = {"horse_id": h["id"], "horse_name": h["name"]}
-    structured("demo_racing", "going_racing", [{"horse_id": decl["horse_id"], "race_date": today(), "racecourse": "Tramore"}], channel="Racing")
-    w = call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": "Tramore", "kind": "horse", "id": decl["horse_id"], "weight_kg": 480})
+    structured("demo_racing", "going_racing", [{"horse_id": decl["horse_id"], "race_date": today(), "racecourse": "Ballinrobe"}], channel="Racing")
+    w = call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": "Ballinrobe", "kind": "horse", "id": decl["horse_id"], "weight_kg": 480})
     assert w.status_code == 200, w.text
-    trips = [t for t in accounts()[0]["racing_transport"]["trips"] if t["racecourse"] == "Tramore"]
+    trips = [t for t in accounts()[0]["racing_transport"]["trips"] if t["racecourse"] == "Ballinrobe"]
     assert not trips  # a weight alone is not travel

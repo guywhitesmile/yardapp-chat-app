@@ -4,7 +4,7 @@ import { ChevronRight, ChevronDown, MessageCircle, FileText } from "lucide-react
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import { fmtDT } from "@/lib/api";
 import { shortDate } from "@/components/v3";
-import { kindOf, stateOf, chatLink, opChat, medGroups, series, obsSection, lifeLines } from "@/components/horse/records";
+import { kindOf, stateOf, chatLink, opChat, medGroups, series, obsSection, lifeLines, pillOf } from "@/components/horse/records";
 import { typeDef, formSummary } from "@/components/StructuredInput";
 
 const dm = (d) => (d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "—");
@@ -30,7 +30,7 @@ export function OpRow({ op, hid, onOpen }) {
         {lifeLines(op.outcomes, hid).map((l, i) => <span key={i} className="block text-[13px] text-[#9A3412]" data-testid={`rec-op-${op.id}-life-${i}`}>{l}</span>)}
         <span className="flex items-center gap-3 mt-1"><small className="text-[12.5px] text-[#6B7280]">{when}</small><ChatLink to={opChat(op)} /></span>
       </span>
-      <Pill k={kindOf(st)} />
+      <Pill k={pillOf(op, st, hid)} />
     </button>
   );
 }
@@ -48,9 +48,9 @@ const DAY = {
 function CourseLog({ c, id }) {
   return (
     <span className="block mt-2 rounded-[10px] bg-[#F7F8F6] px-2.5 py-1.5" data-testid={`course-log-${id}`}>
-      <small className="block text-[12px] text-[#6B7280]">{c.given}/{c.total} confirmed · instructed by {c.issued_by_name || "chat"}{c.amended ? " · dates amended" : ""}</small>
+      <small className="block text-[12px] text-[#6B7280]">{c.given}{c.open_ended ? "" : `/${c.total}`} confirmed{c.open_ended ? " · ongoing until stopped" : ""} · instructed by {c.issued_by_name || "chat"}{c.amended ? " · dates amended" : ""}</small>
       {c.history.filter((h) => h.action !== "issued").map((h, i) => (
-        <small key={i} className="block text-[12px] text-[#92400E]" data-testid={`course-change-${id}-${i}`}>{h.action === "amended" ? `Amended by ${h.by_name}: ${dm(h.from.start_date)}–${dm(h.from.last_date)} → ${dm(h.start_date)}–${dm(h.last_date)}` : `Cancelled by ${h.by_name}: ${h.reason}`}</small>))}
+        <small key={i} className="block text-[12px] text-[#92400E]" data-testid={`course-change-${id}-${i}`}>{h.action === "amended" ? `Amended by ${h.by_name}: ${dm(h.from.start_date)}–${h.from.last_date ? dm(h.from.last_date) : "ongoing"} → ${dm(h.start_date)}–${h.last_date ? dm(h.last_date) : "ongoing"}` : h.action === "clarified" ? `Clarified by ${h.by_name}: ${h.frequency}${h.dose ? ` · ${h.dose}` : ""} (was “${h.from?.frequency || "no frequency"}”)` : `Cancelled by ${h.by_name}: ${h.reason}`}</small>))}
       {c.days.map((d) => {
         const [l, cls] = DAY[d.state] || [d.state, ""];
         return (<span key={d.date} className="flex justify-between gap-2 text-[12.5px] py-[1px]" data-testid={`course-day-${id}-${d.date}`}>
@@ -80,7 +80,7 @@ function MedRow({ t, onOpen, past }) {
       <span className="block mt-1"><ChatLink to={chatLink(t.source)} /></span>
       {t.course_log && (open ? <CourseLog c={t.course_log} id={t.id} />
         : <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setOpen(true); }} className="block mt-1.5 text-[12.5px] font-semibold text-[#1f3a2e]" data-testid={`course-expand-${t.id}`}>
-          {t.course_log.given}/{t.course_log.total} doses confirmed · show each day</span>)}
+          {t.course_log.given}{t.course_log.open_ended ? "" : `/${t.course_log.total}`} doses confirmed · show each day</span>)}
     </button>
   );
 }
@@ -259,7 +259,7 @@ const WORK_PILL = {
   requested: { label: "Requested", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" }, unticked: { label: "Un-ticked", cls: "bg-[#F3F4F6] text-[#374151]" },
   travelled: { label: "Travelled", cls: "bg-[#E7F6EC] text-[#166534]" }, did_not_travel: { label: "Did not travel", cls: "bg-[#FEF2F2] text-[#B91C1C]" },
   planned: { label: "Planned", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" }, result: { label: "Ran", cls: "bg-[#F5F3FF] text-[#6D28D9]" },
-  cancelled: { label: "Cancelled", cls: "bg-[#FEF2F2] text-[#B91C1C]" }, not_done: { label: "Not done", cls: "bg-[#FEF2F2] text-[#B91C1C]" },
+  cancelled: { label: "Cancelled", cls: "bg-[#FEF2F2] text-[#B91C1C]" }, postponed: { label: "Postponed", cls: "bg-[#FFF7ED] text-[#9A3412]" }, not_done: { label: "Not done", cls: "bg-[#FEF2F2] text-[#B91C1C]" },
 };
 
 function WorkCard({ w, h }) {

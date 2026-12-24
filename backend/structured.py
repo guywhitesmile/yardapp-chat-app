@@ -35,7 +35,7 @@ async def annotate(hid: str, records: list[dict]) -> None:
     for r in records:
         s = r.get("source") or {}
         t = (r.get("structured_type") or by_rec.get(r.get("id")) or next((by_rec[x["id"]] for x in r.get("links") or [] if x.get("id") in by_rec), None)
-             or by_key.get(f"{s.get('message_id')}:{s.get('item_idx')}"))
+             or by_key.get(f"{s.get('message_id')}:{s.get('item_idx')}") or by_key.get(r.get("id")))  # a structured entry itself (bandages, trot-ups)
         if t in SECTION:
             r["structured_type"], r["section"] = t, SECTION[t]
 
@@ -110,9 +110,10 @@ def _line(t: str, name: str, e: dict) -> str:
     if f == "racing":
         s = f"{name} — {e['values']['racecourse']} {_dm(e['values']['race_date'])}"
         return f"{s} — {e['note']}" if e.get("note") else s
-    s = f"{name} — {_dm(e['start_date'])} to {_dm(e['last_date'])}" if f == "dates" else f"{name} — {e['temperature']:g}°" if f == "temperature" else name
+    to = lambda d: f"to {_dm(d)}" if d else "onwards, until stopped"  # noqa: E731
+    s = f"{name} — {_dm(e['start_date'])} {to(e['last_date'])}" if f == "dates" else f"{name} — {e['temperature']:g}°" if f == "temperature" else name
     if e.get("product"):
-        s = f"{name} — {e['product']} {_dm(e['start_date'])} to {_dm(e['last_date'])}"
+        s = f"{name} — {e['product']} {_dm(e['start_date'])} {to(e['last_date'])}"
     if f == "dates" and e.get("antepsin_start"):
         s += f" · Antepsin {_dm(e['antepsin_start'])} to {_dm(e['antepsin_last'])}"
     if f == "dates" and e.get("race_date"):
@@ -179,8 +180,8 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
         ins = await _already("treatment_instructions", src) or await create_instruction(member, {"horse_id": hid, "product": v["product"], "start_date": v["start"], "end_date": v.get("last"), "dose": v.get("dose"),
                                                 "frequency": v.get("frequency"), "reported_status": v["status"], "notes": entry.get("note"),
                                                 "reason": f"Reported in chat as '{v['status']}' (structured message); not a record of administration"}, src)
-        if v["status"] in ("Instructed", "Started", "Given") and v.get("last"):  # a dated course becomes a tick list in Dailies (one tick per dose)
-            import meds
+        import meds
+        if v["status"] in ("Instructed", "Started", "Given"):  # a tick list in Dailies (open until stopped if no last day); an unclear frequency shows as needing clarification
             await meds.attach(member, ins["id"], "other")
         elif v["status"] in ("Stopped", "On hold", "Finished"):  # stops the horse's running course of the same product (future days only)
             import meds
@@ -217,7 +218,11 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
                  "result": res, "source": {k: src.get(k) for k in ("message_id", "channel_id", "item_idx")}, "note": entry.get("note")}
             upd = {"status": new, "updated_at": now_iso(), **({"result": res} if res else {}), **({"completed_date": day} if done else {"cancel_reason": v.get("status")})}
             await db.plans.update_one({"id": open_["id"]}, {"$set": upd, "$push": {"history": h}, "$inc": {"version": 1}})
-            await ledger.sync(member["user_id"], "plans", {**open_, **upd}, src)
+            oid = await ledger.sync(member["user_id"], "plans", {**open_, **upd}, src)
+            if not done:  # the horse record shows why: cancelled or postponed, the reason given, by whom
+                st_txt = v.get("status") or "Cancelled"
+                await db.operations.update_one({"id": oid}, {"$push": {"outcomes": {"action": "postpone" if "postpon" in st_txt.lower() else "cancel", "reason": entry.get("note") or st_txt,
+                                                                               "by_name": member.get("name"), "at": now_iso(), "horse_ids": [hid], "source": h["source"]}}})
             return {"collection": "plans", "id": open_["id"], "linked": True}
         if stop or (t == "stomach_scope" and v.get("mode") == "Record result"):
             return {"collection": "structured_entries"}  # nothing open to cancel / a finding (or pending result) with no request: kept as the entry itself
@@ -339,9 +344,9 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
         if h.get("status") in INACTIVE or h.get("merged_into"):  # its history stays; nothing new is instructed or recorded for it here
             raise HTTPException(422, f"{h['name']} is no longer in the yard register ({'merged' if h.get('merged_into') else h['status']}) — choose a horse in the yard")
         if f == "dates":
-            if not e.start_date or not e.last_date:
+            if not e.start_date or (not e.last_date and body.type != "antibiotics"):  # antibiotics may run until the vet stops them
                 raise HTTPException(422, f"{h['name']}: start and last dates are required")
-            if e.last_date < e.start_date:
+            if e.last_date and e.last_date < e.start_date:
                 raise HTTPException(422, f"{h['name']}: last date is before start date")
             extra = _race_plan(body.type, h["name"], e)
             vals = {"start_date": e.start_date, "last_date": e.last_date, **extra}

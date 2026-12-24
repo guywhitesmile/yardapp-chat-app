@@ -188,12 +188,14 @@ def test_portal_journey(kind, form, values, portal, user, section):
 # ---------------------------------------------------------------- Horse Monitoring cards
 def test_monitoring_cards():
     a, b, c, d, e = (horse("B", i) for i in range(1, 6))
-    assert structured("demo_trainer", "temperatures", [{"horse_id": a["id"], "temperature": 38.9}]).status_code == 200
-    assert structured("demo_trainer", "oats_left", [{"horse_id": b["id"]}]).status_code == 200
-    assert structured("demo_trainer", "weights", [{"horse_id": c["id"], "values": {"mode": "Request weights", "date": today()}}]).status_code == 200
-    assert structured("demo_trainer", "bandages", [{"horse_id": d["id"], "values": {"type": "Poultice", "location": "N/F", "start": D(-1), "last": D(1), "status": "Instruction"}}]).status_code == 200
-    assert structured("demo_trainer", "trot_up", [{"horse_id": e["id"], "values": {"mode": "Instruction", "when": "Morning", "date": today()}}]).status_code == 200
-    assert structured("demo_trainer", "leavers", [{"horse_id": a["id"], "amount_left": "1", "temperature": 38.1}]).status_code == 200
+    msgs = []
+    post = lambda *x: msgs.append(r.json()["id"]) or r if (r := structured("demo_trainer", *x)).status_code == 200 else r  # noqa: E731
+    assert post("temperatures", [{"horse_id": a["id"], "temperature": 38.9}]).status_code == 200
+    assert post("oats_left", [{"horse_id": b["id"]}]).status_code == 200
+    assert post("weights", [{"horse_id": c["id"], "values": {"mode": "Request weights", "date": today()}}]).status_code == 200
+    assert post("bandages", [{"horse_id": d["id"], "values": {"type": "Poultice", "location": "N/F", "start": D(-1), "last": D(1), "status": "Instruction"}}]).status_code == 200
+    assert post("trot_up", [{"horse_id": e["id"], "values": {"mode": "Instruction", "when": "Morning", "date": today()}}]).status_code == 200
+    assert post("leavers", [{"horse_id": a["id"], "amount_left": "1", "temperature": 38.1}]).status_code == 200
     cards = call("demo_trainer", "GET", f"/api/dailies2?date={today()}").json()["cards"]
     names = lambda k: {x["horse"]["name"] for x in cards[k]}
     assert a["name"] in names("temperatures") and b["name"] in names("oats_left") and c["name"] in names("weights")
@@ -202,9 +204,9 @@ def test_monitoring_cards():
     assert structured("demo_trainer", "weights", [{"horse_id": c["id"], "values": {"mode": "Record weight", "kg": 501, "date": today()}}]).status_code == 200
     w = [x for x in call("demo_trainer", "GET", f"/api/dailies2?date={today()}").json()["cards"]["weights"] if x["horse"]["id"] == c["id"]]
     assert len(w) == 1 and not w[0].get("requested")
-    # none of these are chargeable
-    secs, _ = accounts()
-    assert all(not [x for x in s.get("horses", []) if x["horse"]["name"] in names("temperatures")] for s in secs.values())
+    # none of these are chargeable: no Accounts item comes from any of these messages (other tests may charge the same shared horses)
+    _, raw = accounts()
+    assert not [m for m in msgs if m in str(raw)]
 
 
 def test_other_medication_doses():
@@ -231,15 +233,15 @@ def test_going_racing_transport_hri():
     trip = [t for t in call("demo_trainer", "GET", f"/api/dailies2?date={today()}").json()["trips"] if t["racecourse"] == "Leopardstown"][0]
     hri = {h["id"]: h["hri"] for h in trip["horses"]}
     assert {v["ran"] for v in hri.values()} == {True, False}  # fixture: one 2nd, one non-runner
-    assert not accounts()[0]["racing_transport"]["trips"]  # nothing until the driver records who went
+    assert not [t for t in accounts()[0]["racing_transport"]["trips"] if t["racecourse"] == "Leopardstown"]  # nothing until the driver records who went (other tests' courses aside)
     for x in decl:
         assert call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": "Leopardstown", "kind": "horse", "id": x["horse_id"], "went": True}).status_code == 200
     call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": "Leopardstown", "kind": "horse", "id": decl[0]["horse_id"], "weight_kg": 512})
     if staff:
         call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": "Leopardstown", "kind": "staff", "id": staff[0]["user_id"], "went": True})
-    t = accounts()[0]["racing_transport"]["trips"][0]
+    t = next(t for t in accounts()[0]["racing_transport"]["trips"] if t["racecourse"] == "Leopardstown")
     assert t["racecourse"] == "Leopardstown" and t["km_return"] == 386.2 and t["driver"] and t["amount"] is None  # fixture distance was entered as 120 miles: shown as 193.1 km each way
-    w = [x for x in call("demo_trainer", "GET", f"/api/dailies2?date={today()}").json()["cards"]["weights"] if x.get("racing")]
+    w = [x for x in call("demo_trainer", "GET", f"/api/dailies2?date={today()}").json()["cards"]["weights"] if x.get("racing") and x["horse"]["id"] == decl[0]["horse_id"]]
     assert w and w[0]["racecourse"] == "Leopardstown"
 
 

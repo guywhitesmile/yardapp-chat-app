@@ -56,8 +56,9 @@ def _lifecycle(w: dict, op: dict, hid: str) -> None:
     w["lifecycle"] = ev
     st = (op.get("horse_outcomes") or {}).get(hid) or op.get("state")
     if w["status"] != "done" and st in ("cancelled", "confirmed_not_done"):
-        last = next((e for e in reversed(ev) if e["action"] in ("cancel", "not_done")), {})
-        w.update(status="cancelled" if st == "cancelled" else "not_done", reason=last.get("reason"), by=last.get("by_name") or w.get("by"), at=last.get("at") or w.get("at"))
+        last = next((e for e in reversed(ev) if e["action"] in ("cancel", "postpone", "not_done")), {})
+        w.update(status="not_done" if st == "confirmed_not_done" else "postponed" if last.get("action") == "postpone" else "cancelled",
+                 reason=last.get("reason"), by=last.get("by_name") or w.get("by"), at=last.get("at") or w.get("at"))
 
 
 async def horse_work(hid: str) -> list:
