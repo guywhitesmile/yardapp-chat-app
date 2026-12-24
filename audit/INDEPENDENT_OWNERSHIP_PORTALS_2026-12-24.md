@@ -1,0 +1,23 @@
+# Independent acceptance audit — 24 December 2026
+Application commit: c7777a68a7549ef57adf65b76011893777ff4c93 (23rd-dec).
+Only audit scripts/workflows changed on this branch. All operational tests used isolated fictional data and no paid AI or live notifications. No deployment.
+ 
+## Confirmed
+- 450 core backend checks passed: 171 existing (including phase11), 239 independent matrix, 15 advanced states, 16 outcomes/reminders/history, 9 intelligence. These suites are counted separately from the ownership extension. 66/66 primary phone UI checks including every listed Vet Board, farrier, clipping, bandages and antibiotic choice, factual entries, racing and custom transport. 15/15 live mobile view checks for vet, farrier, clipping, chiropractor and physio (Henry and staff Dailies, horse and Accounts). Completion propagation ~1.29–2.29 s. Farrier remains non-chargeable. Admin roles, bulk approval/revocation and main screens passed focused recheck.
+- Shared Wi-Fi: 885 successful polls with 59 identities; 100 and 200 distinct users all saved their messages. Dailies p95 API 1.74 s / 2.804 s respectively in CI. Cached offline reopen 0.137 s, first chat 0.431 s in Chromium; not production / physical phone. Offline queued structured entries replayed once. 365 records across three years reachable in the real mobile browser; backend history and boundary tests passed.
+- New HRI independent tests: 2 passed / 2 failed. Normal HRI identity appears in custom transport Accounts without invented shares, charges or billing mapping; owner identity independent of colours.
+- Kilometres migration passes existing phase11 test; screenshots predate this change (still show miles). The 360px and 390px screenshots are visually consistent with Dailies; physio example empty; not a new screenshot capture.
+
+## Corrections required
+1. HIGH — backend/ownership.py::_account_of chooses an arbitrary latest account based on normalized owner name alone. Test `test_older_snapshot_does_not_guess_account_if_same_owner_name_matches_multiple_accounts` proves selecting FIXTURE-TWO despite two distinct accounts. Never guess on ambiguous name. Preserve directly verified HRI identity and account separately; leave ambiguous account unresolved, even if an old name/colours match was verified.
+2. HIGH — backend/ownership.py::observe keys on horse/day/owner and uses setOnInsert, so observed A → B → A on one day resolves to B. Test `test_same_day_owner_change_and_return_does_not_display_intermediate_owner_as_current` fails. Store ordered actual observation times/run IDs, preserve prior evidence and idempotent repeats; prove correct latest or explicit unresolved conflict. Also test same-day old snapshot missing account followed by a verified current account.
+3. MEDIUM — frontend/src/components/AccountsCards.jsx Notice obscures actual allocation.reason; all known owners labelled Yardman mapping needed and HRI source even where shares incomplete or only later/unverified evidence. Display actual reason; label date/source/verification independently. No automatic shares/Yardman mapping; no retrospective assumptions or new billing rules.
+
+## Browser harness note
+Original medicine/offline job reported three browser failures despite workflow success. A4/A5b expected a removed flat-list test ID; new grouped Vet route requires selecting Starters and checking the individual row. A6 observed expected author/horse/dose text but the previous wait had exhausted its timer. This is not established as an app defect. Audit-only selector updates (1580324...) launched targeted recheck (run 51544559060); outcome pending at report creation. Do not equate green workflow status with a clean browser log.
+ 
+## Evidence
+[Ownership failures](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51543651035), [239 matrix + existing](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51543651004), [66 primary mobile cases](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51543651034), [multi-user live UI](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51543651045), [medicine recheck](https://github.com/guywhitesmile/yardapp-chat-app/actions/runs/51544559060).
+ 
+## Before general rollout
+Correct ownership edge cases/notice and rerun these tests. After publishing, independently verify actual production Fethard trip owner display (live HRI data reported by Emergent, not read independently in this audit), successful nightly backup, scheduled actual HRI/When I Work/AI reviews and real phone SMS/push/offline. Agreed prices, ownership shares and Yardman mapping are still business decisions. Do not rebuild other workflows or disable already enabled integrations.
