@@ -22,6 +22,7 @@ def test_hri_observed_owner_visible_on_yesterdays_custom_trip_without_invented_b
     resp=json_ok(call("audit_driver","POST","/api/portal/transport/custom",json={"client_id":d,"date":day,"destination":d,"horse_ids":[h["id"]],"total_miles":20}))
     t=next(t for t in resp["trips"] if t["racecourse"]==d)
     json_ok(call("audit_driver","POST","/api/portal/transport/tick",json={"date":day,"racecourse":d,"trip_id":t["id"],"kind":"horse","id":h["id"],"went":True}))
+    json_ok(call("audit_driver","POST","/api/portal/transport/custom/action",json={"date":day,"trip_id":t["id"],"action":"complete"}))
     sec,_=accounts(day)
     trip=next(t for t in sec["racing_transport"]["trips"] if t["racecourse"]==d)
     row=next(x for x in trip["horses"] if x["name"]==h["name"])
