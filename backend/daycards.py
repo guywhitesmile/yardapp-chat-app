@@ -17,7 +17,9 @@ async def _entries(t: str, q: dict, ok) -> list:
 async def monitoring(day: str, ok, th: float) -> tuple[dict, set]:
     """The Horse Monitoring cards for the day, and the record ids they show (so those are not listed again as rows)."""
     ms = [m for m in await find_all("measurements", {"type": {"$in": ["temperature", "weight"]}, "local_date": day}, sort=[("occurred_at", 1)], limit=3000) if ok(m["horse_id"])]
-    oats = [o for o in await find_all("observations", {"category": "feeding", "occurred_date": day, "text": {"$regex": "^Left their oats behind"}}, sort=[("occurred_at", 1)], limit=1000)
+    oats = [o for o in await find_all("observations", {"category": "feeding", "occurred_date": day, "$or": [{"source.structured_type": "oats_left"},
+                                                                                                     {"source.structured_type": {"$exists": False}, "text": {"$regex": "^Left their oats behind"}}]},  # older records: their own saved title
+                                          sort=[("occurred_at", 1)], limit=5000)
             if ok(o["horse_id"])]
     reqs = [r for r in await _entries("weights", {"values.date": day, "values.mode": "Request weights"}, ok)]
     STOP = ("Removed", "Stopped")
@@ -47,7 +49,8 @@ async def monitoring(day: str, ok, th: float) -> tuple[dict, set]:
     cards = {
         "temperatures": temps,
         "oats_left": [{"id": o["id"], "horse": {"id": o["horse_id"], "name": nm(o["horse_id"])}, "at": o["occurred_at"], "by": by(o.get("created_by")),
-                       "note": None if o.get("notes") == "Reported in chat" else o.get("notes"), **_src(o)} for o in oats],
+                       "amount": (o.get("values") or {}).get("amount_left"), "temp": (o.get("values") or {}).get("temperature_c"),
+                       "note": None if (o.get("notes") or "").startswith("Reported in chat") else o.get("notes"), **_src(o)} for o in oats],
         "weights": weights,
         "bandages": [{"id": r["id"], "horse": {"id": r["horse_id"], "name": r["horse_name"]}, **{k: r["values"].get(k) for k in ("type", "location", "when", "frequency", "status", "start", "last", "note")},
                       "at": r["reported_at"], "by": r.get("sender_name"), **_src(r)} for r in bands],

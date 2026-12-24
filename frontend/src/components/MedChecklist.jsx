@@ -9,6 +9,7 @@ const shift = (d, n) => { const x = new Date(d + "T12:00:00"); x.setDate(x.getDa
 import { Spinner } from "@/components/Shell";
 import { chatLink } from "@/components/horse/records";
 import { ChatLink } from "@/components/horse/SectionViews";
+const fmtD = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "");
 
 const dm = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" });
 const waiting = (date) => outbox.all().filter((i) => i.type === "med" && i.payload.date === date);
@@ -159,6 +160,41 @@ function Overview({ m, date, onPick }) {
   ));
 }
 
+const FREQS = ["Once daily", "Twice daily", "Three times daily", "Every 8 hours", "Four times daily"];
+// instructions whose frequency (or dose) isn't clear: always visible, never tickable; people who can amend medication clarify them
+function ClarifyRow({ r, reload }) {
+  const [f, setF] = useState(""), [dose, setDose] = useState(r.dose_text || ""), [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { await api.post(`/meds/courses/${r.instruction_id}/clarify`, { frequency: f, dose }); toast.success(`${r.product} scheduled for ${r.horse.name}`); reload(); } catch (e) { toast.error(errMsg(e)); } finally { setBusy(false); }
+  };
+  return (
+    <div className="px-4 py-3 border-t border-[#eef0ea]" data-testid={`med-clarify-${r.instruction_id}`}>
+      <b className="block text-[16px] font-bold text-[#18261e]">{r.horse.name}</b>
+      <span className="block text-[14px] text-[#374151]">{[r.product, r.dose_text, r.frequency ? `“${r.frequency}”` : "no frequency given"].filter(Boolean).join(" · ")}</span>
+      <small className="block text-[12.5px] text-[#6b746d]">{fmtD(r.start_date)} – {fmtD(r.last_date)}{r.author ? ` · from ${r.author}` : ""}{r.note ? ` · ${r.note}` : ""}</small>
+      {r.source?.message_id && <Link to={`/chat/${r.source.channel_id}?m=${r.source.message_id}`} className="text-[13px] font-semibold text-[#1f3a2e] underline" data-testid={`med-clarify-src-${r.instruction_id}`}>Original message</Link>}
+      {r.can_clarify ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <select value={f} onChange={(e) => setF(e.target.value)} className="h-11 rounded-[10px] border border-[#d9ddd3] bg-white px-2 text-[15px]" data-testid={`med-clarify-freq-${r.instruction_id}`}>
+            <option value="">How often?</option>{FREQS.map((x) => <option key={x}>{x}</option>)}</select>
+          <input value={dose} onChange={(e) => setDose(e.target.value)} placeholder="Dose (e.g. 10 ml)" className="h-11 w-[130px] rounded-[10px] border border-[#d9ddd3] px-3 text-[15px]" data-testid={`med-clarify-dose-${r.instruction_id}`} />
+          <button type="button" disabled={!f || busy} onClick={save} className="h-11 px-4 rounded-[10px] bg-[#1f3a2e] text-white font-semibold disabled:opacity-40" data-testid={`med-clarify-save-${r.instruction_id}`}>Schedule</button>
+        </div>) : <small className="block mt-1 text-[12.5px] font-semibold text-[#B45309]">Not scheduled — ask Henry or a manager to confirm how often</small>}
+    </div>
+  );
+}
+
+function Clarify({ rows, reload }) {
+  if (!rows.length) return null;
+  return (
+    <section className="mx-4 mt-3 rounded-[16px] bg-white border border-[#f3d2a8] overflow-hidden" data-testid="med-clarify">
+      <h2 className="px-4 py-3 text-[18px] font-extrabold text-[#7c4a12] bg-[#fdf3e7]">Needs clarification · {rows.length}</h2>
+      {rows.map((r) => <ClarifyRow key={r.instruction_id} r={r} reload={reload} />)}
+    </section>
+  );
+}
+
 export function MedChecklist({ date, only, src, onPick }) {
   const { data: dd, loading, reload, error } = useFetch(src || `/dailies2?date=${date}`, [date, src], { every: 15000 });  // follows doses recorded by others (shared change check)
   const m = dd?.meds;
@@ -192,7 +228,7 @@ export function MedChecklist({ date, only, src, onPick }) {
       <p className="text-[15px] text-[#18261e]">This day isn't saved on this phone yet, and YardApp can't reach the server right now.</p>
       <button onClick={reload} className="mt-3 h-11 px-4 rounded-[10px] bg-[#e4eae0] text-[#1f3a2e] font-semibold" data-testid="med-offline-retry">Try again</button>
     </div>) : null;
-  if (!only) return <div data-testid="med-overview"><Overview m={m} date={date} onPick={onPick} /></div>;
+  if (!only) return <div data-testid="med-overview"><Clarify rows={m.clarify || []} reload={reload} /><Overview m={m} date={date} onPick={onPick} /></div>;
   const shown = m.sections.filter((s) => s.key === only);
   const [t, ph] = only.split("_");
   const pOf = (r) => { const k = r.row_key || r.instruction_id; return pend.find((i) => medKey(i.payload) === k) || (!r.adm && sent[k]) || null; };

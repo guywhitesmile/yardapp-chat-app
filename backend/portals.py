@@ -394,6 +394,8 @@ async def vet_treatments(date: str = "", member: dict = Depends(require_perm("po
         for r in s["rows"]:
             r["can_confirm"] = r["can_correct"] = False
     m["can_manage"] = False
+    for c in m.get("clarify") or []:
+        c["can_clarify"] = False
     return {"date": _day(date), "today": today_local(), "read_only": True, "meds": m}
 
 

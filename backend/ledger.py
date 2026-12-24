@@ -144,6 +144,8 @@ async def sync(actor_id: str, collection: str, r: dict, source: dict | None = No
         if r.get("stage"):
             st["stage"] = r["stage"]
         st["group"] = GROUPS.get(st["category"], "other")
+        if source.get("structured_type"):
+            st["structured_type"] = source["structured_type"]
         if collection == "measurements":
             st["abnormal"] = _abnormal(collection, r)
         if r.get("verified_by"):
@@ -473,14 +475,21 @@ async def list_ops(horse_id: str = "", date: str = "", group: str = "", before: 
     if cursor:  # stable compound cursor "date|id": every record reached exactly once, however many share a date
         d, _, i = cursor.partition("|")
         f["$or"] = [{"occurred_date": {"$lt": d[:10]}}, {"occurred_date": d[:10], "id": {"$lt": i}}]
-        return await query(member, f, limit=200, sort=[("occurred_date", -1), ("id", -1)])
+        return await _sectioned(horse_id, await query(member, f, limit=200, sort=[("occurred_date", -1), ("id", -1)]))
     if before and inclusive:  # older clients: the whole boundary day, then older days, so a busy day is never cut in half
         day = await query(member, {**f, "occurred_date": before[:10]}, limit=5000, sort=[("updated_at", -1), ("id", -1)])
         older = await query(member, {**f, "occurred_date": {"$lt": before[:10]}}, limit=200, sort=[("occurred_date", -1), ("updated_at", -1)])
-        return day + older
+        return await _sectioned(horse_id, day + older)
     if before:  # a long horse history is read a page at a time, newest first
         f["occurred_date"] = {"$lt": before[:10]}
-    return await query(member, f, limit=200, sort=[("occurred_date", -1), ("id", -1)] if horse_id else None)
+    return await _sectioned(horse_id, await query(member, f, limit=200, sort=[("occurred_date", -1), ("id", -1)] if horse_id else None))
+
+
+async def _sectioned(horse_id: str, ops: list[dict]) -> list[dict]:
+    if horse_id:  # a horse's records carry their chat category's section, so the summary and the history agree
+        from structured import annotate
+        await annotate(horse_id, ops)
+    return ops
 
 
 @router.get("/operations/{op_id}")

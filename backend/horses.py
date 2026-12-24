@@ -49,12 +49,23 @@ WORK_KINDS = {"vet": ("vet_jobs", "veterinary"), "farrier": ("farrier_jobs", "ca
               "chiropractor": ("chiropractor_jobs", "care"), "physio": ("physio_jobs", "care")}
 
 
+def _lifecycle(w: dict, op: dict, hid: str) -> None:
+    """The work's own history for this horse: moves, cancellation or not-done (with reason and who), never shown as outstanding or done."""
+    ev = [{k: e.get(k) for k in ("action", "from_date", "to_date", "reason", "by_name", "at")} for e in op.get("outcomes") or []
+          if not e.get("horse_ids") or hid in e["horse_ids"]]
+    w["lifecycle"] = ev
+    st = (op.get("horse_outcomes") or {}).get(hid) or op.get("state")
+    if w["status"] != "done" and st in ("cancelled", "confirmed_not_done"):
+        last = next((e for e in reversed(ev) if e["action"] in ("cancel", "not_done")), {})
+        w.update(status="cancelled" if st == "cancelled" else "not_done", reason=last.get("reason"), by=last.get("by_name") or w.get("by"), at=last.get("at") or w.get("at"))
+
+
 async def horse_work(hid: str) -> list:
     """The horse's professional work and journeys, read from the same portal ticks and trips the portals and Dailies use
     (never copied): what was asked, its outcome, who did it and when. Race results are attached to their meeting."""
     out = []
     for kind, (coll, section) in WORK_KINDS.items():
-        for j in await find_all(coll, {"horse_ids": hid}, sort=[("date", -1)], limit=200):
+        for j in await find_all(coll, {"horse_ids": hid}, sort=[("date", -1)], limit=20000):
             status = ("done" if j.get("done") else "results_pending" if j.get("pending") else "unticked" if j.get("undone_at") else "requested")
             out.append({"kind": kind, "section": section, "date": j["date"], "title": j.get("title"), "status": status, "result": j.get("result"),
                         "notes": j.get("notes"), "by": j.get("done_by_name") or j.get("pending_by_name") or j.get("undone_by_name"),
@@ -63,10 +74,12 @@ async def horse_work(hid: str) -> list:
     def _mid(ev):
         ev = ev if isinstance(ev, list) else [ev or {}]
         return next((e.get("message_id") for e in ev if isinstance(e, dict) and e.get("message_id")), None)
-    msg = {o["id"]: _mid(o.get("evidence")) for o in await find_all("operations", {"id": {"$in": [w["op_id"] for w in out if w.get("op_id")]}},
-                                                                     proj={"_id": 0, "id": 1, "evidence": 1}, limit=2000)}
+    msg = {o["id"]: o for o in await find_all("operations", {"id": {"$in": [w["op_id"] for w in out if w.get("op_id")]}},
+                                               proj={"_id": 0, "id": 1, "evidence": 1, "state": 1, "horse_outcomes": 1, "outcomes": 1}, limit=20000)}
     for w in out:
-        w["message_id"] = msg.get(w.get("op_id"))
+        o = msg.get(w.get("op_id")) or {}
+        w["message_id"] = _mid(o.get("evidence"))
+        _lifecycle(w, o, hid)
     res = {(r["date"], r.get("racecourse")): r for r in await find_all("hri_results", {"horse_id": hid}, limit=300)}
     trips = await find_all("transport_trips", {"$or": [{f"horses.{hid}": {"$exists": True}}, {"horse_ids": hid}], "withdrawn": {"$ne": True}},
                            sort=[("date", -1)], limit=300)
@@ -108,7 +121,7 @@ async def horse_detail(hid: str, type: str = "", frm: str = "", to: str = "", me
     from structured_forms import FORMS
     # chat categories kept as their own record (vet board, trot-ups, care...), shown in the horse record sections
     h["structured"] = await find_all("structured_entries", {"horse_id": hid, "type": {"$in": list(FORMS)}, "withdrawn": {"$ne": True}},
-                                     proj={"_id": 0}, sort=[("reported_at", -1)], limit=300)
+                                     proj={"_id": 0}, sort=[("reported_at", -1)], limit=20000)
     from activities import view as act_view
     acts = await find_all("plans", {"horse_ids": hid, "subtype": "activity"}, sort=[("created_at", -1)], limit=100)
     us = await users_by_id({e["created_by"] for e in h["timeline"]} | {(a.get("source") or {}).get("author_id") for a in acts})
@@ -123,21 +136,24 @@ async def horse_detail(hid: str, type: str = "", frm: str = "", to: str = "", me
     h["instructions"] = (await find_all("tasks", {"horse_ids": hid, "status": {"$in": ["proposed", "assigned", "acknowledged", "in_progress", "blocked"]}}, sort=[("due_at", 1)])
                           if tasks_enabled() else [])
     h["yard_instructions"] = []
-    h["treatments"] = await find_all("treatment_instructions", {"horse_id": hid}, sort=[("created_at", -1)])
+    h["treatments"] = await find_all("treatment_instructions", {"horse_id": hid}, sort=[("created_at", -1)], limit=20000)
     # a withdrawn course that already had doses given stays in the horse's history, marked withdrawn
     wd = await find_all("treatment_instructions", {"horse_id": hid, "withdrawn": True}, sort=[("created_at", -1)])
     given = set(await db.administrations.distinct("instruction_id", {"instruction_id": {"$in": [w["id"] for w in wd]}, "status": "given"})) if wd else set()
     h["treatments"] += [{**w, "withdrawn": False, "message_withdrawn": True, "status": "withdrawn"} for w in wd if w["id"] in given]
     import meds
     await meds.horse_courses(h["treatments"])
-    h["administrations"] = await find_all("administrations", {"horse_id": hid}, sort=[("due_at", -1)], limit=60)
-    h["measurements"] = list(reversed(await find_all("measurements", {"horse_id": hid}, sort=[("occurred_at", -1)], limit=400)))  # the latest 400, oldest first for the graphs
-    h["vet"] = await find_all("vet_encounters", {"horse_id": hid}, sort=[("occurred_at", -1)])
-    h["vaccinations"] = await find_all("vaccinations", {"horse_id": hid}, sort=[("occurred_at", -1)])
-    h["observations"] = await find_all("observations", {"horse_id": hid}, sort=[("occurred_at", -1)])
-    h["services"] = await find_all("service_requests", {"horse_id": hid}, sort=[("created_at", -1)])
-    h["movements"] = await find_all("movements", {"horse_id": hid}, sort=[("actual_at", -1)])
-    h["racing"] = await find_all("race_entries", {"horse_id": hid})
+    h["administrations"] = await find_all("administrations", {"horse_id": hid}, sort=[("due_at", -1)], limit=20000)
+    h["measurements"] = list(reversed(await find_all("measurements", {"horse_id": hid}, sort=[("occurred_at", -1)], limit=20000)))  # oldest first for the graphs
+    h["vet"] = await find_all("vet_encounters", {"horse_id": hid}, sort=[("occurred_at", -1)], limit=20000)
+    h["vaccinations"] = await find_all("vaccinations", {"horse_id": hid}, sort=[("occurred_at", -1)], limit=20000)
+    h["observations"] = await find_all("observations", {"horse_id": hid}, sort=[("occurred_at", -1)], limit=20000)
+    h["services"] = await find_all("service_requests", {"horse_id": hid}, sort=[("created_at", -1)], limit=20000)
+    h["movements"] = await find_all("movements", {"horse_id": hid}, sort=[("actual_at", -1)], limit=20000)
+    h["racing"] = await find_all("race_entries", {"horse_id": hid}, limit=20000)
+    from structured import annotate, SECTION
+    await annotate(hid, h["structured"] + h["measurements"] + h["observations"])
+    h["sections"] = SECTION
     races = {r["id"]: r for r in await find_all("races", {"id": {"$in": [e.get("race_id") for e in h["racing"]]}, "date": {"$gte": today_local()}})}
     nxt = sorted([(races[e["race_id"]]["date"], e) for e in h["racing"] if e.get("race_id") in races and e.get("status") not in ("withdrawn", "non_runner")], key=lambda x: x[0])
     h["next_race"] = {"date": nxt[0][0], "course": races[nxt[0][1]["race_id"]].get("course"), "status": nxt[0][1].get("status")} if nxt else None

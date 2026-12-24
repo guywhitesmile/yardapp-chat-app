@@ -13,13 +13,31 @@ router = APIRouter(prefix="/api")
 TYPES = {
     "peptizole": {"label": "Peptizole", "fields": "dates"},
     "antepsin": {"label": "Antepsin", "fields": "dates"},
-    "oats_left": {"label": "Left their oats behind", "fields": "none"},
+    "oats_left": {"label": "Left their oats behind", "fields": "oats"},
     "temperatures": {"label": "Temperatures", "fields": "temperature"},
     "antibiotics": {"label": "Antibiotics", "fields": "dates"},
     "leavers": {"label": "Leavers", "fields": "leavers"},
     "going_racing": {"label": "Going Racing", "fields": "racing"},
 }
 LEFT = ["1/2", "1", "2", "3"]  # scoops of feed left
+# The one definition of where each chat category lives (Dailies group key → horse record section). Every screen reads this.
+SECTION = {"peptizole": "medication", "antepsin": "medication", "antibiotics": "medication", "other_medication": "medication",
+           "vet_board": "veterinary", "stomach_scope": "veterinary",
+           "temperatures": "health", "weights": "health", "oats_left": "health", "leavers": "health", "bandages": "health", "trot_up": "health",
+           "clipping": "care", "farrier": "care", "chiropractor": "care", "physio": "care", "going_racing": "racing"}
+
+
+async def annotate(hid: str, records: list[dict]) -> None:
+    """Stamp each record with its chat category and section, found by identity (record id or message:item), never by its wording."""
+    ents = await find_all("structured_entries", {"horse_id": hid}, proj={"_id": 0, "id": 1, "type": 1, "record": 1}, limit=50000)
+    by_key = {e["id"]: e["type"] for e in ents}
+    by_rec = {(e.get("record") or {}).get("id"): e["type"] for e in ents if (e.get("record") or {}).get("id")}
+    for r in records:
+        s = r.get("source") or {}
+        t = (r.get("structured_type") or by_rec.get(r.get("id")) or next((by_rec[x["id"]] for x in r.get("links") or [] if x.get("id") in by_rec), None)
+             or by_key.get(f"{s.get('message_id')}:{s.get('item_idx')}"))
+        if t in SECTION:
+            r["structured_type"], r["section"] = t, SECTION[t]
 
 
 def scoops(a: str) -> str:
@@ -77,6 +95,13 @@ def _line(t: str, name: str, e: dict) -> str:
     f = TYPES[t]["fields"]
     if f == "form":
         s = f"{name} — {summary(t, e['values'])}"
+        return f"{s} — {e['note']}" if e.get("note") else s
+    if f == "oats":  # amount optional ("unknown" is allowed), as scoops or a short custom amount
+        v = e.get("values") or {}
+        bits = [f"left {scoops(v['amount_left']) if v['amount_left'] in LEFT else v['amount_left']}" if v.get("amount_left") else "amount not known"]
+        if v.get("temperature_c") is not None:
+            bits.append(f"{v['temperature_c']:g}°")
+        s = f"{name} — {' · '.join(bits)}"
         return f"{s} — {e['note']}" if e.get("note") else s
     if f == "leavers":
         v = e["values"]
@@ -331,6 +356,13 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
                         **({"product": e.product} if body.type == "antibiotics" else {}),
                         **{k: extra[k] for k in ("race_date", "antepsin_start", "antepsin_last") if k in extra}})
             continue
+        if f == "oats":
+            amt = " ".join((e.amount_left or "").split())[:20] or None
+            if e.temperature is not None and not 30 <= e.temperature <= 45:
+                raise HTTPException(422, f"{h['name']}: enter a temperature in °C (30–45)")
+            vals = {**({"amount_left": amt} if amt else {}), **({"temperature_c": round(e.temperature, 1)} if e.temperature is not None else {}), **({"note": e.note} if e.note else {})}
+            out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals, "note": e.note})
+            continue
         if f == "leavers":
             if e.amount_left not in LEFT:
                 raise HTTPException(422, f"{h['name']}: choose the amount left")
@@ -383,7 +415,7 @@ async def _going_racing(member, entry: dict, src: dict) -> dict:
     return {"collection": "structured_entries"}
 
 
-async def _observe(member, entry: dict, src: dict, text: str, notes: str) -> dict:
+async def _observe(member, entry: dict, src: dict, text: str, notes: str, values: dict | None = None) -> dict:
     """A feeding observation in the horse record (Left their oats behind, Leavers)."""
     import ledger
     ex = await _already("observations", src)
@@ -391,7 +423,7 @@ async def _observe(member, entry: dict, src: dict, text: str, notes: str) -> dic
         return {"collection": "observations", "id": ex["id"]}
     at = src["at"]
     doc = {"id": uid(), "kind": "observations", "subtype": "observation", "horse_id": entry["horse_id"], "horse_ids": [entry["horse_id"]],
-           "text": text, "notes": notes, "category": "feeding", "status": "open", "occurred_at": at,
+           "text": text, "notes": notes, "category": "feeding", "status": "open", "occurred_at": at, "values": values or {},
            "created_at": now_iso(), "occurred_precision": "reported", "occurred_date": local_date(at), "created_by": member["user_id"],
            "version": 1, "source": src}
     await db.observations.insert_one(doc)
@@ -405,7 +437,7 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
     """Write the entry straight into the existing records the intelligence layer already reads."""
     label = TYPES[t]["label"]
     at = source["at"]
-    src = {**source, "item_idx": i}
+    src = {**source, "item_idx": i, "structured_type": t}
     if TYPES[t]["fields"] == "form":
         return await _record_form(member, t, entry, i, src)
     if t == "going_racing":
@@ -416,17 +448,18 @@ async def _record(member, t: str, entry: dict, i: int, source: dict) -> dict:
                                            "occurred_at": at, "occurred_precision": "time", "occurred_date": local_date(at),
                                            "client_id": f"structured|{source['message_id']}|{i}", "notes": entry.get("note")}, src)
         return {"collection": "measurements", "id": r["id"]}
-    if t == "oats_left":
-        return await _observe(member, entry, src, "Left their oats behind" + (f" — {entry['note']}" if entry.get("note") else ""), entry.get("note") or "Reported in chat")
-    if t == "leavers":
-        v = entry["values"]
-        txt = f"Leaver · left {scoops(v['amount_left'])}" + (f" · {v['temperature_c']:g}°" if v.get("temperature_c") is not None else "")
+    if t in ("oats_left", "leavers"):
+        v = entry.get("values") or {}
+        amt = v.get("amount_left")
+        amount = (scoops(amt) if amt in LEFT else amt) if amt else None
+        head = "Left their oats behind" if t == "oats_left" else "Leaver"
+        txt = " · ".join([head] + ([f"left {amount}"] if amount else []) + ([f"{v['temperature_c']:g}°"] if v.get("temperature_c") is not None else []))
         if v.get("temperature_c") is not None:  # the temperature also goes in the horse's readings
             from treatments import add_measurement
             await add_measurement(member, {"horse_id": entry["horse_id"], "type": "temperature", "value": str(v["temperature_c"]), "unit": "C",
                                            "occurred_at": at, "occurred_precision": "time", "occurred_date": local_date(at),
-                                           "client_id": f"structured|{source['message_id']}|{i}", "notes": f"Leaver — left {scoops(v['amount_left'])}"}, src)
-        return await _observe(member, entry, src, txt + (f" — {entry['note']}" if entry.get("note") else ""), entry.get("note") or "Reported in chat (Leavers)")
+                                           "client_id": f"structured|{source['message_id']}|{i}", "notes": txt}, src)
+        return await _observe(member, entry, src, txt + (f" — {entry['note']}" if entry.get("note") else ""), entry.get("note") or f"Reported in chat ({TYPES[t]['label']})", v)
     # medication: a reported instruction/treatment period (draft), never an administration
     from treatments import create_instruction
     import meds
@@ -455,7 +488,7 @@ async def structured_types(member: dict = Depends(active_member)):
     top = sorted(usage, key=lambda k: (-usage[k], order.get(k, 99), k))[:4] if sum(usage.values()) >= 5 else []
     top += [k for k in DEFAULT_TOP if k not in top][: 4 - len(top)]
     products = sorted({p for p in await db.treatment_instructions.distinct("product", {"withdrawn": {"$ne": True}}) if isinstance(p, str) and p and p.lower() not in ("peptizole", "antepsin")})[:200]
-    return {"top": top, "usage": usage, "forms": FORMS, "products": products}
+    return {"top": top, "usage": usage, "forms": FORMS, "products": products, "sections": SECTION}
 
 
 @router.post("/channels/{cid}/structured")

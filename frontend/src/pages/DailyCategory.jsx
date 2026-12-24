@@ -64,7 +64,8 @@ function MonitoringCards({ c, leavers }) {
       ))}
     </DropCard>
     <DropCard title="Left their oats behind" color="#7a5a2b" n={c.oats_left.length} testid="oats-card">
-      {c.oats_left.map((r) => <CardRow key={r.id} r={r} sub={meta(r)} testid={`oats-row-${r.id}`} />)}
+      {c.oats_left.map((r) => <CardRow key={r.id} r={r} sub={meta(r)} testid={`oats-row-${r.id}`}
+        line={[r.amount ? `Left ${/^(1\/2|1|2|3)$/.test(r.amount) ? `${r.amount} scoop${["2", "3"].includes(r.amount) ? "s" : ""}` : r.amount}` : "Amount not known", r.temp != null && `${r.temp}°`].filter(Boolean).join(" · ")} />)}
     </DropCard>
     <DropCard title="Weights" color="#2b3d57" n={c.weights.length} head={["Horse", "Weight"]} cols="grid-cols-[1fr_auto]" testid="weights-card">
       {c.weights.map((r) => <CardRow key={r.id} r={r} testid={`weight-row-${r.id}`}

@@ -11,7 +11,7 @@ FORMS = {
                       {"k": "status", "label": "Status", "kind": "chips", "req": True, "default": "Requested", "advanced": True, "options": ["Requested", "Completed"]},
                       {"k": "details", "label": "Findings or treatment details", "kind": "text"},
                       {"k": "date", "label": "Date", "kind": "date", "req": True}]},
-    "trot_up": {"label": "Trot-up", "section": "training", "aliases": ["trot", "trot up", "trotup", "sound", "lame", "lameness", "jog"],
+    "trot_up": {"label": "Trot-up", "section": "health", "aliases": ["trot", "trot up", "trotup", "sound", "lame", "lameness", "jog"],
                 "fields": [
                     {"k": "mode", "label": "", "kind": "chips", "req": True, "default": "Instruction", "quiet": ["Instruction"], "options": ["Instruction", "Result"]},
                     {"k": "when", "label": "When", "kind": "chips", "show": {"mode": ["Instruction"]}, "options": ["Morning", "Before lunch", "After lunch", "Specific time", "Not specified"]},
@@ -23,7 +23,7 @@ FORMS = {
                     {"k": "mode", "label": "", "kind": "chips", "req": True, "default": "Record weight", "options": ["Request weights", "Record weight"]},
                     {"k": "kg", "label": "Weight (kg)", "kind": "number", "req": True, "min": 200, "max": 800, "show": {"mode": ["Record weight"]}},
                     {"k": "date", "label": "Date", "kind": "date", "req": True}]},
-    "bandages": {"label": "Bandages / Poultices", "section": "care", "aliases": ["bandage", "poultice", "dressing", "dressings", "honey", "vet wrap", "vetwrap", "cold hose", "hosing", "wrap", "leg"],
+    "bandages": {"label": "Bandages / Poultices", "section": "health", "aliases": ["bandage", "poultice", "dressing", "dressings", "honey", "vet wrap", "vetwrap", "cold hose", "hosing", "wrap", "leg"],
                  "fields": [
                      {"k": "type", "label": "Type", "kind": "chips", "req": True, "options": ["Bandage", "Honey bandage", "Poultice", "Vet wrap", "Dressing", "Cold hosing", "Other"]},
                      {"k": "location", "label": "Where", "kind": "chips", "options": FEET + ["Other"]},

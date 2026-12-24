@@ -1,6 +1,7 @@
 """Supplier notifications (work requested / moved / cancelled) and the end-of-day reminders and Henry's summary.
 Built on notify.notify: an inbox item always, push where the person has a device; quiet hours hold push; never claims delivery."""
 import os
+import re
 import hmac
 import asyncio
 
@@ -64,7 +65,7 @@ async def work_requested(message_id: str, member: dict):
             await _send_group(cat, day, f"{WORD[cat].capitalize()} work {verb} for {day}", lines, f"req:{message_id}:{cat}:{verb}:{day}", member["user_id"])
         # racing travel asked for in the chat: the drivers hear once per course and day
         trips = {}
-        for e in await find_all("structured_entries", {"message_id": message_id, "type": "racing", "withdrawn": {"$ne": True}}, limit=100):
+        for e in await find_all("structured_entries", {"message_id": message_id, "type": "going_racing", "withdrawn": {"$ne": True}}, limit=100):  # the type the chat saves
             v = e.get("values") or {}
             trips.setdefault((v.get("race_date"), v.get("racecourse")), []).append((await horses_by_id([e.get("horse_id")])).get(e.get("horse_id"), {}).get("name", "?"))
         for (day, course), names in trips.items():
@@ -121,8 +122,9 @@ async def outstanding(day: str, member: dict | None = None) -> dict:
                 out["work"].setdefault(cat, []).append(r)
     m = await meds.meds_day(day, member)
     out["meds"] = [r for s in m.get("sections") or [] for r in s.get("rows") or [] if r.get("state") in ("due", "not_confirmed")]
-    for t in d.get("trips") or []:
-        if any(h.get("went") is None for h in (t.get("horses") or {}).values()) if isinstance(t.get("horses"), dict) else False:
+    for t in d.get("trips") or []:  # horses come as a list from the trip functions
+        hs = list((t.get("horses") or {}).values()) if isinstance(t.get("horses"), dict) else t.get("horses") or []
+        if not t.get("completed") and any(h.get("went") is None for h in hs):
             out["transport"].append(t)
     return out
 
@@ -201,12 +203,32 @@ async def send_summary(day: str | None = None) -> dict:
     return {"day": day, "sent": sent, "parts": parts}
 
 
+INV_PORTAL = {v: k for k, v in PORTAL.items()}
+
+
+async def _work_relevant(n: dict, u: dict) -> bool:
+    """A supplier alert goes only to someone who still holds that supplier role, and only while what it announced is still open."""
+    m = re.match(r"^/portal/([a-z]+)\?date=", n.get("link") or "")
+    cat = INV_PORTAL.get(m.group(1)) if m else None
+    if not cat or not ({u.get("role"), *(u.get("extra_roles") or [])} & set(TEAM[cat])):
+        return False
+    parts = (n.get("dedupe_key") or "").split(":")
+    if parts[0] == "req" and len(parts) > 3 and parts[3] == "requested" and cat != "transport":
+        return bool(await db.plans.find_one({"source.message_id": parts[1], "category": cat, "status": "planned", "withdrawn": {"$ne": True}}, {"_id": 1}))
+    if parts[0] == "trip" and len(parts) > 1:
+        t = await db.transport_trips.find_one({"id": parts[1]}, {"_id": 0, "id": 1, "withdrawn": 1, "completed": 1})
+        return t is not None and not t.get("withdrawn") and not t.get("completed")
+    return True
+
+
 async def still_relevant(n: dict) -> bool:
     """Checked again just before a held reminder or work alert is pushed: the person must still be active and allowed, and for a
     reminder THEIR OWN work must still be open that day (another team's open work doesn't count)."""
-    u = await db.users.find_one({"user_id": n.get("user_id")}, {"_id": 0, "active": 1, "role": 1})
+    u = await db.users.find_one({"user_id": n.get("user_id")}, {"_id": 0, "active": 1, "role": 1, "extra_roles": 1})
     if not u or u.get("active") is False or u.get("role") in ("pending", None):
         return False
+    if n.get("kind") == "work":
+        return await _work_relevant(n, u)
     if n.get("kind") not in ("reminder", "summary"):
         return True
     key = n.get("dedupe_key") or ""

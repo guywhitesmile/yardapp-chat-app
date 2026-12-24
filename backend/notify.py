@@ -127,6 +127,9 @@ async def _push_send(payload):
     if not sub or sub["status"] != "active" or not n:
         await _att(att["id"], "cancelled")
         return
+    if not (sub.get("user_id") == att.get("user_id") == n.get("user_id")):  # the device must belong to this notification's person (shared phone, account switch)
+        await _att(att["id"], "cancelled_recipient_mismatch")
+        return
     import notify_ops
     if not await notify_ops.still_relevant(n):  # a held reminder whose work was resolved meanwhile is not sent
         await _att(att["id"], "cancelled_resolved")
@@ -224,6 +227,9 @@ async def subscribe(body: SubIn, member: dict = Depends(active_member)):
     await db.push_subscriptions.update_one({"endpoint": ep}, {"$set": {
         "user_id": member["user_id"], "subscription": body.subscription, "status": "active", "device_label": body.device_label,
         "show_details": body.show_details, "updated_at": now_iso()}, "$setOnInsert": {"id": uid(), "created_at": now_iso()}}, upsert=True)
+    sub = await db.push_subscriptions.find_one({"endpoint": ep}, {"_id": 0, "id": 1})
+    await db.notification_attempts.update_many({"subscription_id": sub["id"], "status": "queued", "user_id": {"$ne": member["user_id"]}},  # account switched on this phone
+                                               {"$set": {"status": "cancelled_reassigned", "updated_at": now_iso()}})
     return {"ok": True}
 
 

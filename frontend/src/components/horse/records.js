@@ -14,22 +14,31 @@ export const SECTION = Object.fromEntries(SECTIONS.map((s) => [s.key, s]));
 
 const CAT = {
   treatments: "medication", medication: "medication", vet: "veterinary", vaccination: "veterinary",
-  monitoring: "health", observation: "health", weight: "health", temperature: "health",
-  feed: "training", feeding: "training", exercise: "training", training: "training", gallops: "training", trot_up: "training",
+  monitoring: "health", observation: "health", weight: "health", temperature: "health", trot_up: "health",
+  feed: "training", feeding: "training", exercise: "training", training: "training", gallops: "training",
   clipping: "care", farriery: "care", farrier: "care", chiropractor: "care", physio: "care", dressing: "care", care: "care",
   movements: "racing", racing_travel: "racing", racing: "racing", travel: "racing",
 };
 const GROUP = { vet_treatments: "veterinary", veterinary: "veterinary", treatments: "medication", monitoring: "health", exercise_feeding: "training", services: "care", racing_movements: "racing" };
-export const sectionOf = (op) => CAT[op.category] || GROUP[op.group] || null;
+// a chat category's section comes from the server's one mapping (stamped on each record by its identity); other records by their category
+export const sectionOf = (op) => op.section || CAT[op.category] || GROUP[op.group] || null;
+// observations: chat categories (oats left, leavers) by their section; other feeding notes stay with Exercise & Feeding, as in Dailies
+export const obsSection = (o) => o.section || (o.category === "feeding" ? "training" : "health");
 
 const INSTR = new Set(["instructed", "planned", "rescheduled", "unconfirmed", "not_yet_reported"]);
 const DONE = new Set(["reported_completed", "verified_completed"]);
 export const stateOf = (op, hid) => (op.horse_outcomes || {})[hid] || op.state;
+const dd = (d) => (d ? new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString("en-IE", { weekday: "short", day: "numeric", month: "short" }) : "");
+// one line per lifecycle step for this horse: "Rescheduled Mon 23 Dec → Wed 25 Dec · reason · who", "Cancelled · reason · who"
+export const lifeLines = (events, hid) => (events || []).filter((e) => !hid || !e.horse_ids?.length || e.horse_ids.includes(hid)).map((e) => [
+  ({ reschedule: `Rescheduled ${dd(e.from_date)} → ${dd(e.to_date)}`, cancel: "Cancelled", not_done: "Not done", reopen: "Reopened" })[e.action] || e.action,
+  e.reason, e.by_name].filter(Boolean).join(" · "));
 export function kindOf(state) {
   if (INSTR.has(state)) return { label: "Instruction", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" };
   if (DONE.has(state)) return { label: state === "verified_completed" ? "Done · verified" : "Done", cls: "bg-[#E7F6EC] text-[#166534]" };
   if (state === "observed") return { label: "Noted", cls: "bg-[#F3F4F6] text-[#374151]" };
-  if (state === "cancelled" || state === "confirmed_not_done") return { label: "Not done", cls: "bg-[#FEF2F2] text-[#B91C1C]" };
+  if (state === "cancelled") return { label: "Cancelled", cls: "bg-[#FEF2F2] text-[#B91C1C]" };
+  if (state === "confirmed_not_done") return { label: "Not done", cls: "bg-[#FEF2F2] text-[#B91C1C]" };
   return { label: "Recorded", cls: "bg-[#F3F4F6] text-[#374151]" };
 }
 export const linked = (op, coll) => (op.links || []).some((l) => l.collection === coll);

@@ -257,7 +257,7 @@ async def meds_day(date: str = "", member: dict = Depends(active_member)):
             rs = [r for r in rows if r["type"] == k and r["phase"] == p]
             if rs:
                 sections.append({"key": f"{k}_{p}", "type": k, "phase": p, "label": f"{v['label']} {pl}", "rows": rs})
-    return {"date": day, "today": t, "sections": sections, "courses": [{"type": k, "label": v["label"], "antibiotic": bool(v.get("antibiotic"))} for k, v in COURSES.items()], "count": len(rows), "given": sum(1 for r in rows if r["state"] == "given"),
+    return {"date": day, "today": t, "sections": sections, "clarify": await _clarify_rows(day, member, allowed), "courses": [{"type": k, "label": v["label"], "antibiotic": bool(v.get("antibiotic"))} for k, v in COURSES.items()], "count": len(rows), "given": sum(1 for r in rows if r["state"] == "given"),
             "open": sum(1 for r in rows if r["state"] in ("due", "not_confirmed")), "can_manage": has_perm(member, "meds.manage")}
 
 
@@ -469,6 +469,47 @@ class AmendIn(BaseModel):
 async def _resync(member, ins_id: str):
     from treatments import _sync_ins
     await _sync_ins(member, ins_id, "amendment")
+
+
+async def _clarify_rows(day: str, member: dict, allowed) -> list[dict]:
+    """Medication instructions whose frequency isn't clear: shown on their days as needing clarification, never as doses to tick."""
+    q = {"course.status": "frequency_unclear", "withdrawn": {"$ne": True}, "start_date": {"$lte": day}, "end_date": {"$gte": day}}
+    cs = [c for c in await find_all("treatment_instructions", q, limit=2000) if allowed is None or c["horse_id"] in allowed]
+    hs = await horses_by_id({c["horse_id"] for c in cs})
+    can = has_perm(member, "meds.manage")
+    return [{"instruction_id": c["id"], "horse": {"id": c["horse_id"], "name": hs.get(c["horse_id"], {}).get("name", "?")}, "product": c.get("product"),
+             "dose_text": c.get("dose"), "frequency": c.get("frequency"), "start_date": c["start_date"], "last_date": c["end_date"], "note": c.get("notes"),
+             "author": c["course"].get("issued_by_name"), "reason": c["course"].get("unscheduled_reason"), "can_clarify": can,
+             "source": {k: (c.get("source") or {}).get(k) for k in ("channel_id", "message_id")}} for c in cs]
+
+
+class ClarifyIn(BaseModel):
+    frequency: str
+    dose: Optional[str] = None
+
+
+@router.post("/meds/courses/{ins_id}/clarify")
+async def clarify(ins_id: str, body: ClarifyIn, member: dict = Depends(require_perm("meds.manage"))):
+    """An authorised person states the frequency (and dose if missing); only then do the daily doses appear. No charge is made by this."""
+    ins = await _course(member, ins_id)
+    if ins["course"]["status"] != "frequency_unclear":
+        raise HTTPException(409, "This instruction no longer needs clarifying")
+    n = doses_per_day(body.frequency)
+    if n is None:
+        raise HTTPException(422, "Give a clear frequency, e.g. once daily, twice daily or every 8 hours")
+    dose = (body.dose or "").strip()[:60] or ins.get("dose")
+    h = {"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "action": "clarified", "status": "scheduled",
+         "from": {"frequency": ins.get("frequency"), "dose": ins.get("dose")}, "frequency": body.frequency.strip()[:60], "dose": dose}
+    r = await db.treatment_instructions.update_one({"id": ins_id, "course.status": "frequency_unclear"},
+                                                   {"$set": {"frequency": h["frequency"], "dose": dose, "course.status": "scheduled", "course.doses": n, "updated_at": now_iso()},
+                                                    "$unset": {"course.unscheduled_reason": ""}, "$inc": {"version": 1}, "$push": {"course.history": h}})
+    if not r.modified_count:
+        raise HTTPException(409, "Someone else clarified this just now")
+    await record_event(member["user_id"], "treatment.clarified", [ins["horse_id"]], now_iso(), f"{label_of(ins)}: {h['frequency']} (clarified by {member.get('name')})",
+                       ref={"collection": "treatment_instructions", "id": ins_id}, source=ins.get("source"), status="planned")
+    await audit(member["user_id"], "medication.clarify", "treatment_instruction", ins_id, h)
+    await _resync(member, ins_id)
+    return {"ok": True, "doses_per_day": n}
 
 
 @router.post("/meds/courses/{ins_id}/amend")

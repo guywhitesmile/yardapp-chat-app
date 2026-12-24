@@ -4,7 +4,7 @@ import { ChevronRight, ChevronDown, MessageCircle, FileText } from "lucide-react
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import { fmtDT } from "@/lib/api";
 import { shortDate } from "@/components/v3";
-import { kindOf, stateOf, chatLink, opChat, medGroups, series } from "@/components/horse/records";
+import { kindOf, stateOf, chatLink, opChat, medGroups, series, obsSection, lifeLines } from "@/components/horse/records";
 import { typeDef, formSummary } from "@/components/StructuredInput";
 
 const dm = (d) => (d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "—");
@@ -27,6 +27,7 @@ export function OpRow({ op, hid, onOpen }) {
     <button onClick={() => onOpen(op.id)} className="w-full text-left py-3 border-b border-[#F0F1F3] flex items-start gap-3" data-testid={`rec-op-${op.id}`}>
       <span className="flex-1 min-w-0">
         <span className="block text-[15px] font-medium leading-snug">{op.title}</span>
+        {lifeLines(op.outcomes, hid).map((l, i) => <span key={i} className="block text-[13px] text-[#9A3412]" data-testid={`rec-op-${op.id}-life-${i}`}>{l}</span>)}
         <span className="flex items-center gap-3 mt-1"><small className="text-[12.5px] text-[#6B7280]">{when}</small><ChatLink to={opChat(op)} /></span>
       </span>
       <Pill k={kindOf(st)} />
@@ -134,7 +135,7 @@ function Readings({ title, data, unit, onOpen, testid }) {
   </>);
 }
 
-const isFeed = (o) => o.category === "feeding" || /oats|feed|ate|eating/i.test(o.text || "");
+const isFeed = (o) => obsSection(o) === "training";
 const ObsRow = ({ o, onOpen }) => (
   <button onClick={() => o.op_id && onOpen(o.op_id)} className="w-full text-left py-2.5 border-b border-[#F0F1F3]" data-testid={`rec-obs-${o.id}`}>
     <span className="block text-[15px]">{o.text}</span>
@@ -142,7 +143,7 @@ const ObsRow = ({ o, onOpen }) => (
   </button>);
 
 export function Health({ h, ops, hid, onOpen }) {
-  const otherObs = live(h.observations).filter((o) => !isFeed(o));  // feeding lives under Exercise & Feeding, as in Dailies
+  const otherObs = live(h.observations).filter((o) => !isFeed(o));  // incl. Left their oats behind and Leavers, as in Dailies' Horse Monitoring
   const rest = ops.filter((o) => !(o.links || []).some((l) => ["measurements", "observations"].includes(l.collection)));
   const temps = series(live(h.measurements), "temperature"), weights = series(live(h.measurements), "weight");
   return (<>
@@ -220,12 +221,13 @@ export function Care({ h, ops, hid, onOpen }) {
   </>);
 }
 
-export function Training({ h, ops, hid, onOpen }) {
+export function Training({ h, ops: all, hid, onOpen }) {
   const feed = live(h.observations).filter(isFeed);
+  const ops = all.filter((o) => !(o.links || []).some((l) => l.collection === "observations"));  // a feeding note shows once, as its observation
   return (<>
     {feed.length > 0 && <><Sub>Feeding</Sub>{feed.map((o) => <ObsRow key={o.id} o={o} onOpen={onOpen} />)}</>}
-    {ops.length > 0 && <><Sub>Exercise & trot-ups</Sub><OpList ops={ops} hid={hid} onOpen={onOpen} /></>}
-    {!feed.length && !ops.length && <Empty>No feeding, trot-ups, gallops or exercise recorded from the chats yet.</Empty>}
+    {ops.length > 0 && <><Sub>Exercise</Sub><OpList ops={ops} hid={hid} onOpen={onOpen} /></>}
+    {!feed.length && !ops.length && <Empty>No feeding, gallops or exercise recorded from the chats yet.</Empty>}
   </>);
 }
 
@@ -242,12 +244,12 @@ export function Racing({ h, ops, hid, onOpen }) {
 
 export const VIEWS = { medication: Medication, veterinary: Veterinary, health: Health, training: Training, care: Care, racing: Racing };
 
-// Chat categories kept as their own record (vet board, trot-ups, clipping...). Weights and other medication show in the graph / medication lists instead, so never twice.
-const STRUCT_SECTION = { vet_board: "veterinary", stomach_scope: "veterinary", trot_up: "training", weights: "health", bandages: "care", clipping: "care", farrier: "care", chiropractor: "care", physio: "care", other_medication: "medication" };
+// Chat categories kept as their own record (vet board, trot-ups, clipping...), in the section the server's mapping gives them (e.section).
+// Weights and other medication show in the graph / medication lists instead, so never twice.
 const KIND_STATE = { instruction: "instructed", reported_completed: "reported_completed", observation: "observed" };
 // chat entries whose work is followed in a portal are shown once, inside that work's card (with its outcome), never as a second "Requested" row
 const worked = (h) => new Set((h.work || []).map((w) => w.message_id).filter(Boolean));
-export const structFor = (h, key) => (h.structured || []).filter((e) => STRUCT_SECTION[e.type] === key && !e.withdrawn && !worked(h).has(e.message_id) && !h._opMsgs?.has(e.message_id)
+export const structFor = (h, key) => (h.structured || []).filter((e) => e.section === key && !e.withdrawn && !worked(h).has(e.message_id) && !h._opKeys?.has(`${e.type}|${e.message_id}`)
   && !(["measurements", "treatment_instructions"].includes(e.record?.collection)));
 
 export const workFor = (h, section) => (h.work || []).filter((w) => w.section === section);
@@ -257,6 +259,7 @@ const WORK_PILL = {
   requested: { label: "Requested", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" }, unticked: { label: "Un-ticked", cls: "bg-[#F3F4F6] text-[#374151]" },
   travelled: { label: "Travelled", cls: "bg-[#E7F6EC] text-[#166534]" }, did_not_travel: { label: "Did not travel", cls: "bg-[#FEF2F2] text-[#B91C1C]" },
   planned: { label: "Planned", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" }, result: { label: "Ran", cls: "bg-[#F5F3FF] text-[#6D28D9]" },
+  cancelled: { label: "Cancelled", cls: "bg-[#FEF2F2] text-[#B91C1C]" }, not_done: { label: "Not done", cls: "bg-[#FEF2F2] text-[#B91C1C]" },
 };
 
 function WorkCard({ w, h }) {
@@ -271,6 +274,7 @@ function WorkCard({ w, h }) {
         <b className="block text-[15px] leading-snug">{w.title || WORK_LABEL[w.kind]}</b>
         {w.result && <span className="block text-[14px] text-[#18261e]" data-testid="rec-work-result">{w.kind.endsWith("trip") || w.kind === "race_result" ? `Result: ${w.result}` : `Findings: ${w.result}`}</span>}
         {w.notes && <span className="block text-[13.5px] text-[#374151]">Notes: {w.notes}</span>}
+        {lifeLines(w.lifecycle).map((l, i) => <span key={i} className="block text-[13px] text-[#9A3412]" data-testid={`rec-work-life-${i}`}>{l}</span>)}
         {w.instruction_withdrawn && <span className="block text-[12.5px] text-[#9A3412]">Recorded after the instruction was withdrawn</span>}
         <small className="block text-[12.5px] text-[#6B7280] mt-0.5">{shortDate(w.date)}{w.by ? ` · ${w.by}` : ""}{w.at ? ` · ${fmtDT(w.at)}` : ""}</small>
         {open && <span className="block mt-1.5 text-[13px] text-[#4B5563] space-y-0.5" data-testid="rec-work-detail">

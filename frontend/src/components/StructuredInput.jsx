@@ -13,7 +13,7 @@ import { useFetch, api, errMsg, todayDublin } from "@/lib/api";
 export const STYPES = [
   { key: "peptizole", label: "Peptizole", fields: "dates" },
   { key: "antepsin", label: "Antepsin", fields: "dates" },
-  { key: "oats_left", label: "Left their oats behind", fields: "none" },
+  { key: "oats_left", label: "Left their oats behind", fields: "oats" },
   { key: "temperatures", label: "Temperatures", fields: "temperature" },
   { key: "antibiotics", label: "Antibiotics", fields: "dates", aliases: ["antibiotic", "doxivet", "wondercef"] },
   { key: "leavers", label: "Leavers", fields: "leavers", aliases: ["leaver", "left feed", "scoops"] },
@@ -58,6 +58,7 @@ export function draftProblems(s) {
   if (t.fields === "dates") return [...ab, ...(!d.start ? ["Start date"] : []), ...(!d.last ? ["Last date"] : d.start && d.last < d.start ? ["Last date after start"] : [])];
   const tempOk = () => { const v = parseFloat(String(d.temp).replace(",", ".")); return v >= 30 && v <= 45; };
   if (t.fields === "leavers") return [...(!d.left ? ["Amount left"] : []), ...(d.temp && !tempOk() ? ["Temperature 30–45 °C"] : [])];
+  if (t.fields === "oats") return d.temp && !tempOk() ? ["Temperature 30–45 °C"] : [];  // the amount may be genuinely unknown
   if (t.fields === "racing") return [...(!d.rdate ? ["Race day"] : []), ...(!d.course ? ["Racecourse"] : [])];
   if (t.fields === "temperature") { const v = parseFloat(String(d.temp).replace(",", ".")); return v >= 30 && v <= 45 ? [] : ["Temperature 30–45 °C"]; }
   return [];
@@ -91,13 +92,13 @@ const toEntry = (d, t) => {
   return { horse_id: d.horse.id, horse_name: d.horse.name, start_date: d.start || undefined, last_date: d.last || undefined,
     temperature: d.temp ? parseFloat(String(d.temp).replace(",", ".")) : undefined, note: (d.note || "").trim() || undefined,
     ...(race ? { race_date: d.race, days: d.days } : {}), ...(ant ? { antepsin_start: ant.start, antepsin_last: ant.last } : {}),
-    ...(t?.key === "antibiotics" ? { product: d.product } : {}), ...(t?.fields === "leavers" ? { amount_left: d.left } : {}),
+    ...(t?.key === "antibiotics" ? { product: d.product } : {}), ...(t?.fields === "leavers" || (t?.fields === "oats" && d.left) ? { amount_left: d.left === "other" ? (d.leftOther || "").trim() || undefined : d.left } : {}),
     ...(t?.fields === "racing" ? { race_date: d.rdate, racecourse: d.course, staff_ids: d.staff || [], staff_names: d.staffNames || [] } : {}) };
 };
 export const allEntries = (s) => [...s.entries, ...(draftValid(s) ? [toEntry(s.draft, tdef(s))] : [])];
 export const draftBlocked = (s) => !!s.draft.horse && !draftValid(s);
 const dm = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
-const baseLine = (t, e) => t.fields === "form" ? `${e.horse_name} — ${formSummary(t, e.values || {})}` : t.fields === "racing" ? `${e.horse_name} — ${e.racecourse} ${dm(e.race_date)}` : t.fields === "leavers" ? `${e.horse_name} — left ${scoops(e.amount_left)}${e.temperature != null ? ` · ${e.temperature}°` : ""}` : t.fields === "dates" ? `${e.horse_name} — ${e.product ? `${e.product} ` : ""}${dm(e.start_date)} to ${dm(e.last_date)}${e.antepsin_start ? ` · Antepsin ${dm(e.antepsin_start)} to ${dm(e.antepsin_last)}` : ""}${e.race_date ? ` · race ${dm(e.race_date)}` : ""}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
+const baseLine = (t, e) => t.fields === "form" ? `${e.horse_name} — ${formSummary(t, e.values || {})}` : t.fields === "racing" ? `${e.horse_name} — ${e.racecourse} ${dm(e.race_date)}` : t.fields === "leavers" ? `${e.horse_name} — left ${scoops(e.amount_left)}${e.temperature != null ? ` · ${e.temperature}°` : ""}` : t.fields === "oats" ? `${e.horse_name} — ${e.amount_left ? `left ${LEFT.includes(e.amount_left) ? scoops(e.amount_left) : e.amount_left}` : "amount not known"}${e.temperature != null ? ` · ${e.temperature}°` : ""}` : t.fields === "dates" ? `${e.horse_name} — ${e.product ? `${e.product} ` : ""}${dm(e.start_date)} to ${dm(e.last_date)}${e.antepsin_start ? ` · Antepsin ${dm(e.antepsin_start)} to ${dm(e.antepsin_last)}` : ""}${e.race_date ? ` · race ${dm(e.race_date)}` : ""}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
 export const entryLine = (t, e) => (e.note ? `${baseLine(t, e)} — ${e.note}` : baseLine(t, e));
 
 export function StructuredBar({ onOpen, open, resume, onDiscard }) {
@@ -220,9 +221,9 @@ function Chips({ f, value, onChange }) {
   );
 }
 
-// part "main": required fields and dates; "extra": the optional ones (shown under Add details); none: everything
-// advanced: preset to the normal answer (e.g. Requested) and only changed under Add details, for work already done
-export const isExtra = (f) => !!((!f.req || f.advanced) && !f.main && f.kind !== "date");
+// part "main": every operational field (conditional ones appear when they apply); "extra": only exceptional actions (recording work already done)
+// advanced: preset to the normal answer (e.g. Requested) and only changed under More options, for work already done
+export const isExtra = (f) => !!(f.advanced && !f.main);
 function FormFields({ t, v, setV, products, compact, part }) {
   const vis = t.form.filter((f) => shown(f, v) && (!part || (part === "extra") === isExtra(f))).sort((a, b) => (b.req ? 1 : 0) - (a.req ? 1 : 0));
   const dates = vis.filter((f) => f.kind === "date");
@@ -457,8 +458,9 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
   );
   const v = d.v || {};
   const hasExtra = t.fields === "form" && t.form.some((f) => isExtra(f) && shown(f, v));
-  const extraFilled = !!d.note || (t.fields === "leavers" && !!d.temp) || (t.fields === "form" && t.form.some((f) => isExtra(f) && shown(f, v) && v[f.k] && v[f.k] !== f.default));
-  const open = !sheet || more || extraFilled;  // optional details start folded away in the sheet
+  const extraFilled = t.fields === "form" && t.form.some((f) => isExtra(f) && shown(f, v) && v[f.k] && v[f.k] !== f.default);
+  const open = !sheet || more || extraFilled;  // only exceptional options start folded away in the sheet
+  const [noteOpen, setNoteOpen] = [!!d.note || !!d.noteOpen, (x) => setD({ noteOpen: x })];
   const tempInput = (
     <div className="flex items-center gap-2">
       <input ref={tempRef} type="text" inputMode="decimal" pattern="[0-9]*[.,]?[0-9]*" value={d.temp} placeholder="e.g. 38.2" enterKeyHint="done"
@@ -481,11 +483,13 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
         {ANTIBIOTICS.map((a) => <button key={a} type="button" onClick={() => setD({ product: a })} className={seg(d.product === a)} data-testid={`antibiotic-${a.replace(/\W+/g, "-").toLowerCase()}`}>{a}</button>)}
       </div></>}
       {t.fields === "racing" && <RacingTrip s={s} set={set} dateRef={dateRef} />}
-      {t.fields === "leavers" && <>
-        <Label>Amount left (scoops)</Label>
+      {(t.fields === "leavers" || t.fields === "oats") && <>
+        <Label>{t.fields === "oats" ? "Amount left (scoops, if known)" : "Amount left (scoops)"}</Label>
         <div className="flex gap-2" data-testid="leavers-amount">
-          {LEFT.map((a, i) => <button key={a} ref={i === 0 ? leftRef : undefined} type="button" onClick={() => { setD({ left: a }); setTimeout(() => tempRef.current?.focus(), 30); }} className={seg(d.left === a)} data-testid={`leavers-amount-${a.replace("/", "-")}`}>{a}</button>)}
+          {[...LEFT, ...(t.fields === "oats" ? ["other"] : [])].map((a, i) => <button key={a} ref={i === 0 ? leftRef : undefined} type="button" onClick={() => { setD({ left: d.left === a && t.fields === "oats" ? "" : a }); if (a !== "other") setTimeout(() => tempRef.current?.focus(), 30); }} className={seg(d.left === a)} data-testid={`leavers-amount-${a.replace("/", "-")}`}>{a === "1/2" ? "½" : a === "other" ? "Other" : a}</button>)}
         </div>
+        {d.left === "other" && <input value={d.leftOther || ""} onChange={(e) => setD({ leftOther: e.target.value.slice(0, 20) })} placeholder="e.g. 1½ scoops" className={`${fieldCls} mt-2`} data-testid="oats-amount-other" />}
+        <Label>Temperature (optional)</Label>{tempInput}
       </>}
       {t.fields === "dates" && (t.key !== "peptizole" || d.mode !== "race") && (
         <div className="grid grid-cols-2 gap-3">
@@ -495,14 +499,15 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
       )}
       {t.fields === "dates" && t.key === "peptizole" && <AntepsinToggle d={d} setD={setD} />}
       {t.fields === "temperature" && <><Label>Temperature</Label>{tempInput}</>}
-      {t.fields !== "racing" && (open ? <div data-testid="structured-details">
-        {t.fields === "form" && sheet && hasExtra && <FormFields t={t} v={v} setV={(nv) => setD({ v: nv })} products={REG.products} compact part="extra" />}
-        {t.fields === "leavers" && <><Label>Temperature (optional)</Label>{tempInput}</>}
-        <Label>Note (optional)</Label>
-        <input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.fields === "oats" || t.key === "oats_left" ? "e.g. left 2 scoops" : "Anything else to note"} autoCapitalize="sentences" enterKeyHint="done"
+      {t.fields !== "racing" && t.fields === "form" && sheet && hasExtra && (open ? <div data-testid="structured-details">
+        <FormFields t={t} v={v} setV={(nv) => setD({ v: nv })} products={REG.products} compact part="extra" />
+      </div> : <button type="button" onClick={() => setMore(true)}
+        className="mt-3 h-10 flex items-center gap-2 text-[14px] font-medium text-[#56625a] active:opacity-70" data-testid="structured-add-details"><Plus className="h-4 w-4" />More options (work already done)</button>)}
+      {t.fields !== "racing" && (noteOpen ? <div data-testid="structured-note"><Label>Note (optional)</Label>
+        <input ref={noteRef} value={d.note} onChange={(e) => setD({ note: e.target.value.slice(0, 200) })} placeholder={t.key === "oats_left" ? "e.g. picked at evening feed" : "Anything else to note"} autoCapitalize="sentences" enterKeyHint="done"
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} className={fieldCls} data-testid="structured-note-input" />
-      </div> : <button type="button" onClick={() => { setMore(true); setTimeout(() => noteRef.current?.scrollIntoView({ block: "nearest" }), 60); }}
-        className="mt-4 h-11 flex items-center gap-2 text-[15px] font-semibold text-[#18261e] active:opacity-70" data-testid="structured-add-details"><Plus className="h-[18px] w-[18px]" strokeWidth={2.5} />Add details</button>)}
+      </div> : <button type="button" onClick={() => { setNoteOpen(true); setTimeout(() => noteRef.current?.focus(), 60); }}
+        className="mt-3 h-10 flex items-center gap-2 text-[15px] font-semibold text-[#18261e] active:opacity-70" data-testid="structured-add-note"><Plus className="h-[18px] w-[18px]" strokeWidth={2.5} />Add note</button>)}
       {sheet && open && more && !extraFilled && <button type="button" onClick={() => setMore(false)} className="mt-2 h-10 flex items-center gap-2 text-[14px] font-medium text-[#56625a]" data-testid="structured-hide-details"><Minus className="h-4 w-4" />Hide details</button>}
       {draftProblems(s).length > 0 && <p className="mt-3 text-[13px] text-[#b42318]" data-testid="structured-missing-hint">Still needed: {draftProblems(s).join(", ")}</p>}
       {!sheet && t.fields !== "racing" && <button onClick={() => add()} disabled={!draftValid(s)} className="mt-2 text-[14px] font-medium disabled:opacity-40" style={{ color: BLUE }} data-testid="structured-add-to-list">+ Add horse to list</button>}

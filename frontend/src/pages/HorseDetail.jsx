@@ -6,7 +6,7 @@ import { api, errMsg, useFetch, fmtDT } from "@/lib/api";
 import { Spinner, ErrorNote, Btn, inputCls } from "@/components/Shell";
 import { useMe, can } from "@/App";
 import { OpSheet, shortDate } from "@/components/v3";
-import { SECTIONS, SECTION, sectionOf, medGroups, series } from "@/components/horse/records";
+import { SECTIONS, SECTION, sectionOf, obsSection, medGroups, series } from "@/components/horse/records";
 import { VIEWS, SectionCard, OpRow, StructRows, HasExtra, structFor } from "@/components/horse/SectionViews";
 import { typeDef, formSummary, useStructuredTypes } from "@/components/StructuredInput";
 
@@ -16,7 +16,7 @@ const opKey = (o) => o.reported_at || (o.history || []).slice(-1)[0]?.at || o.oc
 
 function Summary({ h }) {
   const ms = live(h.measurements), t = series(ms, "temperature").pop(), w = series(ms, "weight").pop();
-  const feed = live(h.observations).find((o) => o.category === "feeding" || /oats|feed/i.test(o.text || ""));
+  const feed = live(h.observations).find((o) => ["oats_left", "leavers"].includes(o.structured_type) || o.category === "feeding");
   const med = medGroups(live(h.treatments)).current;
   const given = (h.administrations || []).filter((a) => a.status === "given").sort((a, b) => (b.administered_on || b.local_date || "").localeCompare(a.administered_on || a.local_date || ""))[0];
   const cards = [
@@ -51,12 +51,14 @@ function sectionData(h, ops) {
   };
   const work = (k) => (h.work || []).filter((x) => x.section === k);
   const wl = (k) => { const x = work(k)[0]; return x ? `${x.title || ""} · ${({ done: "done", results_pending: "results pending", travelled: "travelled", requested: "requested" })[x.status] || x.status.replaceAll("_", " ")} ${dm(x.date)}` : null; };
+  const obs = live(h.observations), obsIn = (k) => obs.filter((o) => obsSection(o) === k).length;
   return {
     by,
     n: {
       medication: live(h.treatments).length + by.medication.filter((o) => !(o.links || []).some((l) => l.collection === "treatment_instructions")).length + structFor(h, "medication").length,
-      health: live(h.measurements).length + live(h.observations).length + by.health.filter((o) => !(o.links || []).some((l) => ["measurements", "observations"].includes(l.collection))).length + structFor(h, "health").length,
-      veterinary: live(h.vet).length + by.veterinary.length + structFor(h, "veterinary").length + work("veterinary").length, training: by.training.length + structFor(h, "training").length,
+      health: live(h.measurements).length + obsIn("health") + by.health.filter((o) => !(o.links || []).some((l) => ["measurements", "observations"].includes(l.collection))).length + structFor(h, "health").length,
+      veterinary: live(h.vet).length + by.veterinary.length + structFor(h, "veterinary").length + work("veterinary").length,
+      training: obsIn("training") + by.training.filter((o) => !(o.links || []).some((l) => l.collection === "observations")).length + structFor(h, "training").length,
       care: live(h.services).length + by.care.filter((o) => !(o.links || []).some((l) => l.collection === "service_requests")).length + structFor(h, "care").length + work("care").length,
       racing: by.racing.length + live(h.movements).length + (h.next_race ? 1 : 0) + work("racing").length,
     },
@@ -135,7 +137,7 @@ export default function HorseDetail() {
   const seenIds = new Set();
   const ops = live(all).filter((o) => !o.merged_into && !seenIds.has(o.id) && seenIds.add(o.id)).sort((a, b) => opKey(b).localeCompare(opKey(a)));
   // a chat entry that already became an activity is shown once, as that activity (with its live status)
-  h._opMsgs = new Set(ops.flatMap((o) => [o.source?.message_id, ...(Array.isArray(o.evidence) ? o.evidence.map((x) => x?.message_id) : [o.evidence?.message_id])]).filter(Boolean));
+  h._opKeys = new Set(ops.filter((o) => o.structured_type).flatMap((o) => (o.evidence || []).map((x) => `${o.structured_type}|${x?.message_id}`)));  // the same activity, by its category and message
   const d = sectionData(h, ops);
   const view = sp.get("s");
   const go = (s) => {
