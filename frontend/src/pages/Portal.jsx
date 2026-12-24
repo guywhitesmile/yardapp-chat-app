@@ -322,7 +322,7 @@ function NewTrip({ date, setDay }) {
   return (
     <section className="rounded-[16px] bg-white border border-[#e7e8e1] p-3 space-y-2.5" data-testid="trip-new-form">
       <input type="date" value={tripDate} onChange={(e) => setTripDate(e.target.value)} className="w-full h-11 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-date" />
-      <input value={f.destination} onChange={(e) => setF({ ...f, destination: e.target.value })} placeholder="Destination (e.g. Fethard Veterinary Hospital)" className="w-full h-11 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-destination" />
+      <input value={f.destination} onChange={(e) => setF({ ...f, destination: e.target.value })} placeholder="Destination (e.g. Fethard)" className="w-full h-11 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-destination" />
       <p className="text-[12px] font-bold uppercase text-[#6b746d]">Horses</p>
       <PickSearch items={(horses.data || []).map((h) => ({ id: h.id, name: h.name }))} picked={f.horse_ids} onToggle={(id) => toggle("horse_ids", id)} placeholder="Search horses" tid="trip-new-horse" chip={chip} />
       <p className="text-[12px] font-bold uppercase text-[#6b746d]">Staff (optional)</p>

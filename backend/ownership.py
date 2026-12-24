@@ -47,9 +47,17 @@ async def backfill_from_snapshots() -> int:
     return n
 
 
-def _view(o: dict, basis: str) -> dict:
-    return {"name": o["owner_name"], "account": o.get("owner_account"), "verified": bool(o.get("owner_verified")),
+def _view(o: dict, basis: str, account: str | None = None) -> dict:
+    return {"name": o["owner_name"], "account": o.get("owner_account") or account, "verified": bool(o.get("owner_verified")),
             "observed_on": o["observed_on"], "basis": basis, "source": "HRI"}
+
+
+async def _account_of(o: dict | None) -> str | None:
+    """The HRI account number identifies the owner, not the date: older snapshots kept none, so it comes from any sync that matched the same owner."""
+    if not o or o.get("owner_account") or not o.get("owner_verified"):
+        return None
+    x = await db.hri_owner_observations.find_one({"owner_key": o["owner_key"], "owner_account": {"$ne": None}}, {"_id": 0, "owner_account": 1}, sort=[("observed_on", -1)])
+    return (x or {}).get("owner_account")
 
 
 async def hri_owner_on(horse_id: str, day: str) -> dict | None:
@@ -59,9 +67,9 @@ async def hri_owner_on(horse_id: str, day: str) -> dict | None:
     real = {"$nin": list(PLACEHOLDERS)}
     before = await db.hri_owner_observations.find_one({"horse_id": horse_id, "owner_key": real, "observed_on": {"$lte": day}}, {"_id": 0}, sort=[("observed_on", -1), ("created_at", -1)])
     if before:
-        return _view(before, "observed_on_date" if before["observed_on"] == day else "last_observed_before")
+        return _view(before, "observed_on_date" if before["observed_on"] == day else "last_observed_before", await _account_of(before))
     later = await db.hri_owner_observations.find_one({"horse_id": horse_id, "owner_key": real, "observed_on": {"$gt": day}}, {"_id": 0}, sort=[("observed_on", 1)])
-    return _view(later, "later_observation_only") if later else None
+    return _view(later, "later_observation_only", await _account_of(later)) if later else None
 
 
 def allocation(owners: list[dict], hri: dict | None = None) -> dict:

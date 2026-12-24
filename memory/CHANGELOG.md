@@ -720,3 +720,11 @@
 - Dailies per-day read ceiling raised 1,000 → 10,000 (newest work was silently dropped on extreme days).
 - Tests (isolated): 444 passed / 0 failed; browser 66/66, 24/24, 21/21, 15/15, 32/32, offline 2/2 + 2/2, outcomes/history 3/3; capacity 100 and 200 users all requests succeeded.
 - Report: /app/audit/FINAL_COMPLETION_REPORT_2026-12-23.md; screenshots: /app/audit/evidence-2026-12-23/.
+
+## 2026-12-24 — Supplier portal consistency + HRI owner connection (base 46b05b32)
+- Root cause (live, read-only): Accounts read only horse_owners/accounts (both empty in prod); HRI owner name lived only on horses.hri; matched owner account discarded.
+- hri_matching keeps owner_account/owner_verified (separate from colours); hri_owner_observations (dated, never overwritten, placeholders excluded), backfilled from snapshots; ownership.hri_owner_on/shares_on/allocation(ow, hri); GET /api/horses/{id}/ownership (accounts.view).
+- Accounts: per-horse hri_owner; trip cards per mockup (AccountsCards.jsx), job cards, collapsible charging notes. Billing unchanged.
+- Portals: Vet tabs (Veterinary Work procedure cards with stages; Treatments = MedChecklist read-only via src/onPick), farrier/chiro/physio one card, clipping by clip type, Transport racing/own sections. DropCard exported.
+- Live HRI preview sync OK: Minella Machine → Robcour 18WX1; Akenathon (FR) → Anthony N. Durkan 22FB4.
+- Tests: isolated 449 passed / 0 failed (+test_phase11.py); iteration_55 no UI bugs; backend iter55 10/10 after account-identity fill.

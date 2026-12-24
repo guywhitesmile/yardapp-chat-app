@@ -1,0 +1,54 @@
+{
+  "summary": "Tested the redesigned supplier portals, the read-only Vet Treatments tab, Transport, Accounts and the HRI-owner ownership API. Everything was read-only on the preview DB. I switched roles with /api/preview-role and restored trainer at the end (checked: preview_role=trainer). The preview DB has no vet, farrier, clipping, chiro or physio jobs, no medication courses and no trips on 20-27 Dec, and Accounts is empty (€0, 'Nothing chargeable') on 23-12 and 24-12. So the populated layouts could not be tested in the browser. For these I checked only the empty states, the static structure and the code, and looked over the main agent's fictional evidence screenshots in /app/audit/evidence-2026-12-24. Backend: 8 of 10 pytest checks passed. The 2 failures are a mismatch between the spec and the data, not a code defect (see rca).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/horses/{id}/ownership?date=2026-12-23", "issue": "Name, basis ('observed_on_date'), verified=true and source 'HRI' are correct for Minella Machine (Robcour) and Akenathon (FR) (Anthony N. Durkan). But hri_owner.account is null, not the expected '18WX1' / '22FB4'. The stored hri_horses snapshots from 12, 22 and 23 Dec have no owner_account field; only the 24 Dec sync has it. On 24-12 the account is returned correctly. The brief's expectation of an account on 23-12 cannot be met without carrying the account back from a later date, which would mean inventing data. Decide which behaviour is wanted."},
+      {"endpoint": "ownership.observe", "issue": "Observations are written with $setOnInsert, so a later sync that brings an owner_account for the same owner and day can never fill in an account that was null. This is by design (earlier observations never change), but worth stating explicitly."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Transport - Add a non-racing trip form", "issues": ["Trip date uses the native browser <input type='date'> (trip-new-date) instead of the app/shadcn calendar used elsewhere", "At 360px the destination placeholder 'Destination (e.g. Fethard Veterinary Hospital)' is cut off"]},
+      {"screen": "All portals", "issues": ["The chosen day (useDay) carries over between role switches and reloads. After stepping back a day the portal reopens on an 'Earlier day' instead of today. That is fine for staff, but a supplier who opens the app the next morning may land on a stale day. Consider defaulting portals to today on a fresh load."]},
+      {"screen": "Vet Dailies tabs at 360px", "issues": ["'Treatments & Medication' wraps onto 2 lines in the tab pill (still readable, min-h holds; only cosmetic)"]}
+    ]
+  },
+  "passed_checks": [
+    "Vet portal at 390 and 360px: vet-tab-work and vet-tab-treatments render. The empty Work tab shows 'No veterinary work on this day'. No horizontal overflow.",
+    "Vet Treatments: the med-group-peptizole and med-group-antepsin cards show med-phase-*_starters/continuing/finishers rows with '· 0 horses' counts. Tapping a row opens med-section-peptizole_starters in place; vet-treatments-back returns to med-overview. The 'View only' note is shown. It matches /dailies/c/treatments visually.",
+    "API: as visiting_vet, /portal/vet/treatments returns read_only=true and can_manage=false. POSTs to /meds/administrations/{id}/correct, /meds/courses/{id}/amend and /meds/courses/{id}/cancel are refused with 403 (tested with nonexistent ids, so nothing could be written).",
+    "Farrier, Clipping, Chiropractor and Physio portals: correct titles and empty messages, no vet tabs, no overflow at 360px. The view-as list includes Chiropractor (portal) and Physio (portal).",
+    "Transport (driver): the trip-new form opens. Horse search finds 'Minella Machine'. Add trip stays disabled without a destination. Nothing was saved. Empty state shown, no overflow.",
+    "Accounts (trainer) on 24-12 and 23-12: 6 sections, no farrier section. Sections expand to 'Nothing chargeable on this day'. acct-notes-toggle shows acct-notes-body, and the text mentions the HRI owner and Yardman mapping. No overflow at 390 or 360.",
+    "Ownership API: structure (hri_owner, verified_shares, allocation, observations); allocation reason 'Yardman account mapping required' when there are no verified shares; 404 for an unknown horse; date 2020-01-01 gives basis later_observation_only; with no date it defaults to today.",
+    "Ownership and /accounts/day return 403 for visiting_vet, farrier and driver. The vet portal payload does not leak owner names or accounts."
+  ],
+  "not_testable_in_preview": [
+    "Vet Work cards with data (vet-count-*, vet-group-<slug> with -todo/-pending/-done, vet-tick, result-input, pending-btn, menu): no vet rows on any day from 20 to 26 Dec",
+    "med-open-* horse sheet with no manage actions: no medication courses. Covered only by the API flags and the 403 checks above.",
+    "transport-section-racing/custom headings, and horse-name wrapping inside a trip: no trips",
+    "Accounts TripCard and JobCard (acct-trip-*, acct-owner-*): Accounts is empty on both dates. The fictional evidence screenshots (accounts-360, vet-work-360, transport-360) look correct: trip card with destination, Own trip · Non-racing, miles box, one amber notice 'Yardman account mapping required for all 2 horses', owner '· HRI' under each horse, weights on the right, Driver and Staff boxes, long horse name and owner wrapping."
+  ],
+  "test_report_links": ["/app/backend/tests/test_iter55_ownership_accounts_portals.py", "/app/test_reports/pytest/iter55.xml"],
+  "action_items": [
+    "Decide whether hri_owner.account for a date should stay null when that day's snapshot had no account (current, faithful behaviour) or be filled from a later observation of the same owner, labelled as such. Then align the brief or the test expectation.",
+    "Optional: use the app calendar instead of the native date input in the Transport 'Add a non-racing trip' form",
+    "Optional: open supplier portals on today on a fresh load"
+  ],
+  "critical_code_review_comments": [
+    "portals.accounts_day calls own(h) per horse per job and per trip (each is a horse_owners query, an accounts query and 1-2 hri_owner_observations queries): N+1 queries. Fine at yard scale, but batch them if a day grows large.",
+    "Portal.jsx groupOf: a vet procedure name over 24 characters that is not in VET_PROCS goes to 'Other veterinary work', so free-text titles can hide what the procedure was. That is acceptable, but VET_PROCS duplicates the backend's Vet Board list; take it from the API to avoid drift.",
+    "Vet read-only mode depends on backend row flags (can_confirm/can_correct/can_manage); the server also rejects the writes (verified 403), which is good.",
+    "Ownership endpoint requires accounts.view, while /accounts/day requires accounts.daily. Both are consistent with the brief."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter55_ownership_accounts_portals.py"],
+  "success_rate": {"backend": "80% (8/10; both failures are the account-null-on-23-12 data/spec mismatch)", "frontend": "100% of the testable flows (empty states and read-only tabs); populated layouts not testable in preview"},
+  "seed_data_creation": "None. No trips, jobs, meds or chats were created. The pytest run uses the conftest autotest DB copy (X-Yard-Env: autotest) and only reads plus switches preview-role.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The preview main DB has no jobs, meds or trips on 20-27 Dec 2026, so portal and Accounts card layouts can only be verified on fictional data (/app/audit/evidence_portals_owners.py) or the autotest DB. Run the test file with: REACT_APP_BACKEND_URL=... pytest tests/test_iter55_ownership_accounts_portals.py -n 0 (it switches preview-role, so serial only, and restores trainer). Real-horse ownership: Minella Machine id 69602a27-d1a3-47ae-a7a2-44901924435d.",
+  "rca of the issue": "Account null on 23-12: hri_horses snapshots stored before 24-12 had no owner_account key. backfill_from_snapshots copies them into hri_owner_observations with owner_account=None (and owner_verified taken from the old 'verified' field). hri_owner_on(day) picks the observation from that day, so the account is null. Only the 24-12 hri_sync observation has 18WX1 / 22FB4. To reproduce: curl /api/horses/69602a27-d1a3-47ae-a7a2-44901924435d/ownership?date=2026-12-23 gives account null; the same call with date=2026-12-24 gives 18WX1."
+}
