@@ -231,6 +231,12 @@ async def still_relevant(n: dict) -> bool:
         return False
     if n.get("kind") == "work":
         return await _work_relevant(n, u)
+    if n.get("kind") in ("message", "mention"):  # removed from the chat, muted it, or the message was deleted: nothing is sent
+        m = re.match(r"^/chat/([^/?]+)", n.get("link") or "")
+        mem = m and await db.memberships.find_one({"channel_id": m.group(1), "user_id": n["user_id"]}, {"_id": 0, "muted": 1})
+        parts = (n.get("dedupe_key") or "").split(":")
+        msg = await db.messages.find_one({"id": parts[1]}, {"_id": 0, "deleted": 1}) if parts[0] == "msg" and len(parts) > 1 else {}
+        return bool(mem is not None and mem is not False and not mem.get("muted") and msg is not None and not msg.get("deleted"))
     if n.get("kind") not in ("reminder", "summary"):
         return True
     key = n.get("dedupe_key") or ""

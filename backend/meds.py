@@ -83,6 +83,11 @@ def last_scheduled(ins: dict) -> str:
     return end
 
 
+def first_scheduled(ins: dict) -> str:
+    """First day doses are due: the start, or the day the frequency was clarified (nobody could tick before then)."""
+    return max(ins["start_date"], (ins.get("course") or {}).get("clarified_on") or "")
+
+
 def schedulable(ins: dict) -> bool:
     return (ins.get("course") or {}).get("status") in ("scheduled", "cancelled")
 
@@ -180,7 +185,7 @@ def course_log(ins: dict, adms: dict) -> dict:
     days, have = [], set()
     if schedulable(ins):
         end = last_scheduled(ins) if ins.get("end_date") else min(last_scheduled(ins), today_local())  # an open course is listed up to today
-        d = _d(ins["start_date"])
+        d = _d(first_scheduled(ins))
         while d.isoformat() <= end and len(days) < 360:
             for dose in range(1, n + 1):
                 k = _dk(d.isoformat(), dose)
@@ -231,7 +236,7 @@ async def meds_day(date: str = "", member: dict = Depends(active_member)):
         for dose in range(1, n + 1):
             a = adms.get(c["id"], {}).get(_dk(day, dose))
             halt = halted_from(c)
-            live = (schedulable(c) and c["start_date"] <= day <= last_scheduled(c) and not (halt and day >= halt)
+            live = (schedulable(c) and first_scheduled(c) <= day <= last_scheduled(c) and not (halt and day >= halt)
                     and hstate.get(c["horse_id"]) not in ("departed", "left"))  # stopped or withdrawn: earlier doses stay as history, nothing more is due
             if not live and not a:
                 continue
@@ -335,7 +340,7 @@ async def confirm(body: ConfirmIn, member: dict = Depends(require_perm("meds.con
     if (await horse_states([ins["horse_id"]])).get(ins["horse_id"]) in ("gone", "departed", "left"):
         raise HTTPException(409, "This horse is no longer in the yard register — nothing more is due on this course")
     _d(body.date)
-    if ins["course"]["status"] != "scheduled" or not (ins["start_date"] <= body.date <= last_scheduled(ins)):
+    if ins["course"]["status"] != "scheduled" or not (first_scheduled(ins) <= body.date <= last_scheduled(ins)):
         raise HTTPException(409, "This course was cancelled — nothing more is due" if ins["course"]["status"] == "cancelled"
                             else "This horse is no longer scheduled for that day — the course was changed or cancelled")
     if body.date > today_local():
@@ -402,7 +407,7 @@ async def _adm_effects(doc: dict):
     when = doc.get("administered_at") or f"{doc.get('administered_on') or doc['scheduled_date']}T12:00:00+00:00"  # time not given: placed on its day
     late = "" if doc.get("administered_at") else f" — given on {doc.get('administered_on') or doc['scheduled_date']}, time not recorded, entered {str(doc.get('recorded_at'))[:16].replace('T', ' ')} UTC"
     await record_event(doc["administered_by"], f"administration.{doc['status']}", [doc["horse_id"]], when,
-                       f"{doc['product']} {what}{part} — confirmed by {by} (day {doc.get('day_no')} of {doc.get('course_days')}){late}",
+                       f"{doc['product']} {what}{part} — confirmed by {by} (day {doc.get('day_no')}{(' of ' + str(doc['course_days'])) if doc.get('course_days') else ', ongoing'}){late}",
                        ref={"collection": "administrations", "id": doc["id"]}, source=doc.get("source"), status="confirmed" if doc["status"] == "given" else "observed",
                        idem_key=f"adm|{doc['id']}")
     if ins.get("op_id"):
@@ -513,7 +518,7 @@ async def clarify(ins_id: str, body: ClarifyIn, member: dict = Depends(require_p
     h = {"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "action": "clarified", "status": "scheduled",
          "from": {"frequency": ins.get("frequency"), "dose": ins.get("dose"), "last_date": ins.get("end_date")}, "frequency": body.frequency.strip()[:60], "dose": dose, "last_date": last}
     r = await db.treatment_instructions.update_one({"id": ins_id, "course.status": "frequency_unclear"},
-                                                   {"$set": {"frequency": h["frequency"], "dose": dose, "end_date": last, "course.status": "scheduled", "course.doses": n, "updated_at": now_iso()},
+                                                   {"$set": {"frequency": h["frequency"], "dose": dose, "end_date": last, "course.status": "scheduled", "course.clarified_on": today_local(), "course.doses": n, "updated_at": now_iso()},
                                                     "$unset": {"course.unscheduled_reason": ""}, "$inc": {"version": 1}, "$push": {"course.history": h}})
     if not r.modified_count:
         raise HTTPException(409, "Someone else clarified this just now")

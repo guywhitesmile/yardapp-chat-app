@@ -65,9 +65,10 @@ export function draftProblems(s) {
 }
 const formValues = (t, v) => Object.fromEntries(t.form.filter((f) => shown(f, v) && v[f.k] !== undefined && v[f.k] !== "").map((f) => [f.k, f.kind === "number" ? parseFloat(String(v[f.k]).replace(",", ".")) : typeof v[f.k] === "string" ? v[f.k].trim() : v[f.k]]));
 export function formSummary(t, v) {
+  const open = (t.form || []).some((f) => f.k === "last" && !f.req) && v.start && !v.last;  // a course with no last day runs until stopped
   return (t.form || []).filter((f) => shown(f, v) && v[f.k] !== undefined && v[f.k] !== "" && !(f.quiet || []).includes(v[f.k])).map((f) => {
     const x = v[f.k];
-    if (f.kind === "date") return `${f.k === "last" ? "to " : ""}${x.slice(8, 10)}/${x.slice(5, 7)}`;
+    if (f.kind === "date") return `${f.k === "last" ? "to " : ""}${x.slice(8, 10)}/${x.slice(5, 7)}${open && f.k === "start" ? " onwards, until stopped" : ""}`;
     if (f.k === "kg") return `${x} kg`;
     if (f.k === "sq" || f.k === "gl") return `${f.k.toUpperCase()} ${x}`;
     return String(x);
@@ -241,7 +242,7 @@ function FormFields({ t, v, setV, products, compact, part }) {
       })}
       {dates.length > 0 && (
         <div className="grid grid-cols-2 gap-3 mt-1">
-          {dates.map((f) => <DateField key={f.k} label={f.k === "last" && !f.req ? "Last day (blank if ongoing)" : `${f.label}${f.req ? "" : " (optional)"}`} strong={f.k === "last" && (f.req || !!v[f.k])} value={v[f.k] || ""} min={f.after ? v[f.after] : undefined}
+          {dates.map((f) => <DateField key={f.k} label={f.k === "last" && !f.req ? "Last day (if known)" : `${f.label}${f.req ? "" : " (optional)"}`} strong={f.k === "last" && (f.req || !!v[f.k])} value={v[f.k] || ""} min={f.after ? v[f.after] : undefined}
             onChange={(x) => setV({ ...v, [f.k]: x, ...(f.k === "start" && v.last && v.last < x ? { last: "" } : {}) })} testid={`structured-date-${f.k}`} />)}
         </div>
       )}
@@ -494,7 +495,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
       {t.fields === "dates" && (t.key !== "peptizole" || d.mode !== "race") && (
         <div className="grid grid-cols-2 gap-3">
           <DateField label="Start date" value={d.start} onChange={(x) => setD({ start: x, last: d.last && d.last < x ? "" : d.last })} testid="structured-start-date" btnRef={dateRef} />
-          <DateField label={t.key === "antibiotics" ? "Last date (blank if ongoing)" : "Last date"} strong={t.key !== "antibiotics" || !!d.last} value={d.last} min={d.start || undefined} onChange={(x) => setD({ last: x })} testid="structured-last-date" />
+          <DateField label={t.key === "antibiotics" ? "Last date (if known)" : "Last date"} strong={t.key !== "antibiotics" || !!d.last} value={d.last} min={d.start || undefined} onChange={(x) => setD({ last: x })} testid="structured-last-date" />
         </div>
       )}
       {t.fields === "dates" && t.key === "peptizole" && <AntepsinToggle d={d} setD={setD} />}

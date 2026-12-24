@@ -38,6 +38,7 @@ export function OpRow({ op, hid, onOpen }) {
 const COURSE_PILL = {
   scheduled: { label: "Treatment scheduled", cls: "bg-[#E7F6EC] text-[#166534]" }, not_scheduled: { label: "Treatment instructed", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" },
   duplicate: { label: "Duplicate — not scheduled", cls: "bg-[#FEF3C7] text-[#92400E]" }, cancelled: { label: "Treatment cancelled", cls: "bg-[#F3F4F6] text-[#6B7280]" },
+  frequency_unclear: { label: "Needs clarification", cls: "bg-[#FDF3E7] text-[#7C4A12]" },
 };
 const DAY = {
   given: ["Administration confirmed", "text-[#15803D]"], not_given: ["Reported not given", "text-[#4B5563]"], not_confirmed: ["Administration not confirmed", "text-[#B45309]"],
@@ -48,13 +49,14 @@ const DAY = {
 function CourseLog({ c, id }) {
   return (
     <span className="block mt-2 rounded-[10px] bg-[#F7F8F6] px-2.5 py-1.5" data-testid={`course-log-${id}`}>
-      <small className="block text-[12px] text-[#6B7280]">{c.given}{c.open_ended ? "" : `/${c.total}`} confirmed{c.open_ended ? " · ongoing until stopped" : ""} · instructed by {c.issued_by_name || "chat"}{c.amended ? " · dates amended" : ""}</small>
+      {c.status === "frequency_unclear" ? <small className="block text-[12px] font-semibold text-[#7C4A12]" data-testid={`course-unclear-${id}`}>Not scheduled — needs someone who can amend medication to confirm how often</small>
+        : <small className="block text-[12px] text-[#6B7280]">{c.given}{c.open_ended ? "" : `/${c.total}`} confirmed{c.open_ended ? " · ongoing until stopped" : ""} · instructed by {c.issued_by_name || "chat"}{c.amended ? " · dates amended" : ""}</small>}
       {c.history.filter((h) => h.action !== "issued").map((h, i) => (
         <small key={i} className="block text-[12px] text-[#92400E]" data-testid={`course-change-${id}-${i}`}>{h.action === "amended" ? `Amended by ${h.by_name}: ${dm(h.from.start_date)}–${h.from.last_date ? dm(h.from.last_date) : "ongoing"} → ${dm(h.start_date)}–${h.last_date ? dm(h.last_date) : "ongoing"}` : h.action === "clarified" ? `Clarified by ${h.by_name}: ${h.frequency}${h.dose ? ` · ${h.dose}` : ""} (was “${h.from?.frequency || "no frequency"}”)` : `Cancelled by ${h.by_name}: ${h.reason}`}</small>))}
       {c.days.map((d) => {
         const [l, cls] = DAY[d.state] || [d.state, ""];
-        return (<span key={d.date} className="flex justify-between gap-2 text-[12.5px] py-[1px]" data-testid={`course-day-${id}-${d.date}`}>
-          <span className="text-[#4B5563] tnum shrink-0 whitespace-nowrap">{dm(d.date)}{d.outside_schedule ? " (outside current dates)" : ""}</span>
+        return (<span key={`${d.date}-${d.dose}`} className="flex justify-between gap-2 text-[12.5px] py-[1px]" data-testid={`course-day-${id}-${d.date}${c.doses > 1 ? `-${d.dose}` : ""}`}>
+          <span className="text-[#4B5563] tnum shrink-0 whitespace-nowrap">{dm(d.date)}{c.doses > 1 ? ` · dose ${d.dose}` : ""}{d.outside_schedule ? " (outside current dates)" : ""}</span>
           <span className={`font-semibold ${cls} text-right`}>{l}{d.adm?.tubes ? ` · ${d.adm.tubes} tube${d.adm.tubes === 1 ? "" : "s"}` : ""}{d.adm ? ` · ${d.adm.by_name} ${d.adm.administered_at ? fmtClock(d.adm.administered_at) : "(time not recorded)"}` : ""}</span>
         </span>);
       })}
@@ -74,7 +76,7 @@ function MedRow({ t, onOpen, past }) {
       <span className="flex items-center justify-between gap-2"><b className="text-[15.5px]">{t.product}</b><Pill k={pill || (reported ? { label: "Instruction · reported", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" } : { label: (t.status || "").replaceAll("_", " ") || "Recorded", cls: "bg-[#EEF2FF] text-[#3730A3]" })} /></span>
       <span className="grid grid-cols-2 gap-2 mt-1.5 text-[13.5px]">
         <span><small className="block text-[11.5px] text-[#6B7280]">Start</small>{dm(t.start_date)}</span>
-        <span><small className="block text-[11.5px] text-[#6B7280]">Last day</small><b className="text-[#B42318]">{dm(t.end_date)}</b></span>
+        <span><small className="block text-[11.5px] text-[#6B7280]">Last day</small>{t.end_date ? <b className="text-[#B42318]">{dm(t.end_date)}</b> : <b className="text-[#374151]">Ongoing</b>}</span>
       </span>
       {[t.dose && `${t.dose}${t.unit || ""}`, t.route, t.frequency, t.notes].filter(Boolean).length > 0 && <small className="block mt-1 text-[13px] text-[#4B5563]">{[t.dose && `${t.dose}${t.unit || ""}`, t.route, t.frequency, t.notes].filter(Boolean).join(" · ")}</small>}
       <span className="block mt-1"><ChatLink to={chatLink(t.source)} /></span>
@@ -307,26 +309,28 @@ function WorkCards({ h, section }) {
   });
 }
 
+export function StructRow({ e }) {
+  const t = typeDef(e.type), v = e.values || {};
+  const title = e.type === "stomach_scope" ? "Stomach scope" : e.type === "vet_board" ? v.procedure : e.type_label;
+  const k = v.kind === "update" ? { label: "Update", cls: "bg-[#FFF7ED] text-[#9A3412]" } : kindOf(KIND_STATE[v.kind] || "observed");
+  return (
+    <div className="py-3 border-b border-[#F0F1F3] flex items-start gap-3" data-testid={`rec-struct-${e.id}`}>
+      <span className="flex-1 min-w-0">
+        <b className="block text-[15px] font-medium leading-snug">{title}</b>
+        <span className="block text-[14px] text-[#374151]">{t ? formSummary(t, v) : ""}</span>
+        {v.note && <span className="block text-[13px] text-[#6B7280]">{v.note}</span>}
+        <span className="flex items-center gap-3 mt-1"><small className="text-[12.5px] text-[#6B7280]">{fmtDT(e.reported_at)} · {e.sender_name || ""}</small><ChatLink to={chatLink(e)} /></span>
+      </span>
+      <Pill k={k} />
+    </div>);
+}
+
 export function StructRows({ h, section }) {
   const rows = structFor(h, section);
   if (!rows.length) return null;
   return (<>
     <Sub>From the chats</Sub>
-    {rows.map((e) => {
-      const t = typeDef(e.type), v = e.values || {};
-      const title = e.type === "stomach_scope" ? "Stomach scope" : e.type === "vet_board" ? v.procedure : e.type_label;
-      const k = v.kind === "update" ? { label: "Update", cls: "bg-[#FFF7ED] text-[#9A3412]" } : kindOf(KIND_STATE[v.kind] || "observed");
-      return (
-        <div key={e.id} className="py-3 border-b border-[#F0F1F3] flex items-start gap-3" data-testid={`rec-struct-${e.id}`}>
-          <span className="flex-1 min-w-0">
-            <b className="block text-[15px] font-medium leading-snug">{title}</b>
-            <span className="block text-[14px] text-[#374151]">{t ? formSummary(t, v) : ""}</span>
-            {v.note && <span className="block text-[13px] text-[#6B7280]">{v.note}</span>}
-            <span className="flex items-center gap-3 mt-1"><small className="text-[12.5px] text-[#6B7280]">{fmtDT(e.reported_at)} · {e.sender_name || ""}</small><ChatLink to={chatLink(e)} /></span>
-          </span>
-          <Pill k={k} />
-        </div>);
-    })}
+    {rows.map((e) => <StructRow key={e.id} e={e} />)}
   </>);
 }
 

@@ -162,7 +162,7 @@ function StructuredTable({ s }) {
             {e.values?.product && <p className="text-[13.5px] leading-[17px] font-semibold text-[#7a4b12]" data-testid={`msg-antibiotic-${e.horse_id}`}>{e.values.product}</p>}
             {e.values?.race_date && <p className="text-[13px] leading-[17px] text-[#56625a]" data-testid={`msg-race-${e.horse_id}`}>Race {dmy(e.values.race_date)} · {e.values.days} {e.values.days === 1 ? "day" : "days"}</p>}
             {e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>
-          {dates && <><p className="text-right tabular-nums">{dmy(e.values.start_date)}</p><p className="text-right tabular-nums font-bold text-[#b42318]">{e.values.last_date ? dmy(e.values.last_date) : "Ongoing"}</p></>}
+          {dates && <><p className="text-right tabular-nums">{dmy(e.values.start_date)}</p>{e.values.last_date ? <p className="text-right tabular-nums font-bold text-[#b42318]">{dmy(e.values.last_date)}</p> : <p className="text-right font-semibold text-[#374151]">Ongoing</p>}</>}
           {e.values?.antepsin_start && <>
             <p className="text-[13.5px] font-semibold text-[#2b3d57] pl-2.5 border-l-2 border-[#2b3d57]" data-testid={`msg-antepsin-${e.horse_id}`}>Antepsin</p>
             <p className="text-right tabular-nums text-[15px] text-[#2b3d57]">{dmy(e.values.antepsin_start)}</p><p className="text-right tabular-nums text-[15px] font-bold text-[#b42318]">{dmy(e.values.antepsin_last)}</p>

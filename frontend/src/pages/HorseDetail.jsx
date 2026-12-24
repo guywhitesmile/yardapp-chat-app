@@ -7,7 +7,7 @@ import { Spinner, ErrorNote, Btn, inputCls } from "@/components/Shell";
 import { useMe, can } from "@/App";
 import { OpSheet, shortDate } from "@/components/v3";
 import { SECTIONS, SECTION, sectionOf, obsSection, medGroups, series } from "@/components/horse/records";
-import { VIEWS, SectionCard, OpRow, StructRows, HasExtra, structFor } from "@/components/horse/SectionViews";
+import { VIEWS, SectionCard, OpRow, StructRows, StructRow, HasExtra, structFor } from "@/components/horse/SectionViews";
 import { typeDef, formSummary, useStructuredTypes } from "@/components/StructuredInput";
 
 const live = (xs) => (xs || []).filter((x) => !x.withdrawn);
@@ -70,6 +70,15 @@ function sectionData(h, ops) {
     },
   };
 }
+
+// the latest five from the chats: operations plus entries kept only as the chat entry (bandages, trot-ups), newest first
+function Recent({ h, ops, hid, onOpen }) {
+  const st = SECTIONS.flatMap((s) => structFor(h, s.key)).map((e) => ({ at: e.reported_at || "", e }));
+  const items = [...ops.map((o) => ({ at: opKey(o), o })), ...st].sort((a, b) => (b.at > a.at ? 1 : -1)).slice(0, 5);
+  if (!items.length) return <p className="text-[14px] text-[#56625a] py-2">Nothing recorded from the chats yet.</p>;
+  return <div data-testid="horse-recent">{items.map((x) => (x.o ? <OpRow key={x.o.id} op={x.o} hid={hid} onOpen={onOpen} /> : <StructRow key={x.e.id} e={x.e} />))}</div>;
+}
+
 
 function Row({ title, onClick, testid }) {
   return <button onClick={onClick} className="w-full flex items-center justify-between py-[14px] border-b border-[#e7e8e1] text-left active:bg-[#eef1ea]" data-testid={testid}><b className="text-[16px] font-bold text-[#18261e]">{title}</b><ChevronRight className="h-[18px] w-[18px] text-[#9aa39c]" /></button>;
@@ -177,7 +186,7 @@ export default function HorseDetail() {
       <Sec>Horse record</Sec>
       <div data-testid="horse-sections">{SECTIONS.map((s) => <SectionCard key={s.key} s={s} n={d.n[s.key]} latest={d.latest[s.key]} onOpen={() => go(s.key)} />)}</div>
       <Sec>Recent activity</Sec>
-      {ops.length ? <div data-testid="horse-recent">{ops.slice(0, 5).map((o) => <OpRow key={o.id} op={o} hid={id} onOpen={setOpen} />)}</div> : <p className="text-[14px] text-[#56625a] py-2">Nothing recorded from the chats yet.</p>}
+      <Recent h={h} ops={ops} hid={id} onOpen={setOpen} />
       <div className="mt-3">
         <Row title="Full history" onClick={() => go("history")} testid="horse-full-history" />
         <Row title="Details" onClick={() => go("details")} testid="horse-details" />

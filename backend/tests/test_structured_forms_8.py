@@ -34,7 +34,7 @@ class TestTypes:
         r = api(None).get("/api/structured/types")
         assert r.status_code == 200
         d = r.json()
-        assert set(d["forms"]) == {"vet_board", "trot_up", "weights", "bandages", "stomach_scope", "other_medication", "clipping", "farrier"}
+        assert set(d["forms"]) == {"vet_board", "trot_up", "weights", "bandages", "stomach_scope", "other_medication", "clipping", "farrier", "chiropractor", "physio"}
         assert len(d["top"]) == 4
         assert isinstance(d["products"], list)
 
@@ -52,7 +52,7 @@ class TestValidation:
         ("other_medication", {"product": "Bute", "status": "Started", "start": "2026-12-10", "last": "2026-12-01"}, "before"),
         ("other_medication", {"status": "Started", "start": TODAY}, "medication"),
         ("clipping", {"status": "Clipped", "date": "not-a-date"}, "date"),
-        ("farrier", {"activity": "Lost shoe", "date": TODAY}, "status"),
+        ("farrier", {"activity": "Lost shoe", "status": "Bogus", "date": TODAY}, "status"),  # a missing status now defaults to Requested; an invalid one is refused
         ("stomach_scope", {"mode": "Record result", "date": TODAY}, "result"),
     ])
     def test_rejects(self, api, t, vals, frag):
