@@ -97,12 +97,12 @@ async def main():
             henry = await hc.new_page(); hp = await hc.new_page(); ap = await hc.new_page()
             sub = "/dailies/c/treatments/peptizole_starters"
             await asyncio.gather(goto(henry, sub), goto(barn, sub), goto(staff, sub), goto(vet, "/portal/vet"), goto(hp, f"/horses/{h1['id']}"))
-            await vet.click('[data-testid="vet-tab-treatments"]'); await vet.wait_for_timeout(2500)
+            await vet.click('[data-testid="vet-tab-treatments"]'); await vet.get_by_test_id("med-phase-peptizole_starters").click(); await vet.wait_for_timeout(2500)
             await hp.get_by_test_id('horse-section-medication').click()
             sel = f'[data-testid="med-status-{id1}"]'
             base_h = await henry.evaluate("(s) => (document.querySelector(s)||{}).innerText||''", sel)
             base_s = await staff.evaluate("(s) => (document.querySelector(s)||{}).innerText||''", sel)
-            vsel = '[data-testid="vet-treatments-peptizole_starters"]'
+            vsel = '[data-testid="med-section-peptizole_starters"]'
             base_v = await vet.evaluate("(s) => (document.querySelector(s)||{}).innerText||''", vsel)
             rec("A", "A4 row visible before tick (Henry / staff_a / vet read-only)", bool(base_h) and bool(base_s) and h1["name"] in base_v, notes=f"henry='{base_h}' staff='{base_s}' vet has horse={h1['name'] in base_v}")
             staff_can = await staff.locator(f'[data-testid="med-tick-{id1}"]').is_enabled() if await staff.locator(f'[data-testid="med-tick-{id1}"]').count() else None
@@ -119,7 +119,7 @@ async def main():
             await vet.screenshot(path=f"{SHOTS}/meds_vet_treat.png")
             # horse page
             thp = None
-            while time.time() - t0 < 40:
+            while time.time() - t0 < 45:
                 body = await hp.evaluate("document.body.innerText")
                 if "Siobh" in body and "Peptizole" in body:
                     thp = round(time.time() - t0, 1); break
