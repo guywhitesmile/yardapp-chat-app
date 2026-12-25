@@ -1,0 +1,56 @@
+"""Independent adversarial tests, fictional isolated database only."""
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from test_t63_transport_workflow import *
+
+def make(tag,n=2,driver=A):
+    second_driver()
+    c=course(tag)
+    hs=declare(c,n)
+    go_racing(c,hs,driver=driver)
+    return hs,trips(c=c)[0]
+
+def test_no_silent_unconfirmed_horses_at_completion():
+    hs,t=make("IND pending")
+    json_ok(tick(A,t,"horse",hs[0]["id"],went=True))
+    r=post(A,"action",t,action="complete")
+    assert r.status_code in (409,422), "Completion allowed while another planned horse has no travel decision"
+
+def test_clear_reason():
+    hs,t=make("IND clear")
+    json_ok(tick(A,t,"horse",hs[0]["id"],went=False,reason="Wrong reason"))
+    json_ok(tick(A,t,"horse",hs[0]["id"],went=False,reason=""))
+    h=next(h for h in trips(c=t["racecourse"])[0]["horses"] if h["id"]==hs[0]["id"])
+    assert not h.get("reason"), h
+
+def test_duplicate_parallel_same_operation():
+    hs,t=make("IND duplicate",1)
+    cid=str(uuid.uuid4())
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        res=list(pool.map(lambda _:tick(A,t,"horse",hs[0]["id"],went=True,client_id=cid).status_code,range(8)))
+    assert all(x==200 for x in res),res
+    assert len([e for e in events(hs[0]["id"]) if e.startswith("Travelled")])==1
+
+def test_office_and_driver_same_staff_concurrent():
+    hs,t=make("IND staff",1)
+    s=staff(1)[0]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        res=list(pool.map(lambda u:post(u,"staff",t,action="add",staff_id=s["user_id"]).status_code,[A,OFFICE]))
+    x=trips(c=t["racecourse"])[0]
+    assert sum(y["id"]==s["user_id"] for y in x["staff"])==1
+    assert sum(y["action"]=="staff_add" for y in x["history"])==1,res
+
+def test_same_client_id_different_trip_not_silent_success():
+    hs,t=make("IND cid one",1)
+    hs2,t2=make("IND cid two",1)
+    cid=str(uuid.uuid4())
+    json_ok(tick(A,t,"horse",hs[0]["id"],went=True,client_id=cid))
+    r=tick(A,t2,"horse",hs2[0]["id"],went=True,client_id=cid)
+    assert r.status_code in (409,422) or trips(c=t2["racecourse"])[0]["horses"][0]["went"] is True
+
+def test_cancel_after_completion_no_duplicate():
+    hs,t=make("IND completed",1)
+    json_ok(tick(A,t,"horse",hs[0]["id"],went=True))
+    json_ok(post(A,"action",t,action="complete"))
+    assert post(OFFICE,"action",t,action="cancel",reason="error").status_code==409
+    assert len(acc(t["id"]))==1
