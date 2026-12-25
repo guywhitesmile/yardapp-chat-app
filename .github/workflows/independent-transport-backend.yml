@@ -5,6 +5,7 @@ on:
       - audit/transport-acceptance-2026-12-25
     paths:
       - 'audit/test_independent_mapping_followup.py'
+      - 'audit/test_independent_transport_adversarial.py'
       - '.github/workflows/independent-transport-backend.yml'
   workflow_dispatch:
 permissions:

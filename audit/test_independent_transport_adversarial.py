@@ -1,7 +1,7 @@
 """Independent adversarial tests, fictional isolated database only."""
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from test_t63_transport_workflow import *
+from test_t63_transport_workflow import (A,B,OFFICE,TRAINER,second_driver,course,declare,go_racing,trips,tick,post,acc,events,staff,json_ok)
 
 def make(tag,n=2,driver=A):
     second_driver()

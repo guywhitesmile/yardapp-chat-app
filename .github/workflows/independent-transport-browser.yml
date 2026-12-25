@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/independent-transport-browser.yml'
       - 'audit/independent_screen_to_screen.py'
+      - 'audit/independent_transport_offline.py'
   workflow_dispatch:
 permissions:
   contents: read

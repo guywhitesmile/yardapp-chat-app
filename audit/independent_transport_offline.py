@@ -1,7 +1,8 @@
 """Browser transport offline replay, fictional database only."""
 import asyncio
 from playwright.async_api import async_playwright
-from evidence_transport_workflow import seed,A,day,req,context,go,DB
+from pathlib import Path
+exec(compile(Path(__file__).with_name('evidence_transport_workflow.py').read_text().rsplit('raise SystemExit',1)[0], 'transport_fixtures', 'exec'))
 async def run():
     c,hs,t=seed("OFFLINE-IND",1,A)
     h=hs[0];tid=t["id"]
