@@ -755,3 +755,11 @@
 - Going Racing: "+ Add note" (one note for the trip, carried on every horse ticked); shown once on the chat card, Transport Dailies and the driver portal.
 - Tests: auditor test_independent_ongoing_courses.py 5/5, independent_new_form_checks.py 25/25, independent_history_and_multihorse.py 3/3; new test_t59_recheck_fixes.py 3/3; full audit run 488 passed / 0 failed; iteration_59 all three pass in preview browser.
 
+
+## 2026-12-25 — Accounts UI redesign (presentation only)
+- Files: frontend/src/pages/AccountsDay.jsx, frontend/src/components/AccountsCards.jsx. No backend, API, data, pricing or permission change.
+- Two levels: compact tappable summary rows (horse/destination bold, what was done underneath, quantity, € or small amber "Price to be set", chevron) and one shared detail bottom sheet (structured-input sheet pattern: slide-up, close top-right, scrolls inside, page scroll locked, Escape closes). Sheet state lives on the page: sections stay expanded, date and scroll position unchanged, no refetch.
+- Racing / Transport: "Custom Trip" / "Racing", horses count, km, same-destination trips numbered "1 of 2" (never merged). Trip sheet: distance panel, horses with owner/HRI result/weight, Driver + Staff panels, review warning. Pricing banners removed everywhere; section headers show € only when known (the "N to price" count stays).
+- Medication: one row per confirmed administration. Jobs (vet, clipping, chiro, physio): row per job; sheet shows completed, date/time, done by, result, notes (previously not shown), record source, charge, owners per horse, review warning. Owner warnings amber, record warnings red.
+- Evidence: audit/evidence_accounts_redesign.py, 24/24 checks at 360/390/430; screenshots in audit/evidence-accounts-redesign/. Regression: Accounts-related audit test files 370 passed / 0 failed; independent_browser 66/66; independent_screen_to_screen 82/82; independent_live_views 15/15; independent_meds_current pass.
+
