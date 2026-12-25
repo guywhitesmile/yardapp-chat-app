@@ -1,0 +1,87 @@
+name: Independent YardApp final backend recheck
+on:
+  push:
+    branches:
+      - audit/transport-reliability-2026-12-25
+    paths:
+      - 'audit/test_independent_mapping_followup.py'
+      - 'audit/test_independent_transport_adversarial.py'
+      - '.github/workflows/independent-transport-backend.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [existing, edge, ongoing, 100, 200, transport_adversarial]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      mongo:
+        image: mongo:7.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1})'"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      AUDIT_CAPACITY: '${{ matrix.suite }}'
+      MONGO_URL: mongodb://127.0.0.1:27017
+      DB_NAME: yardapp_audit
+      AUDIT_DB_NAME: yardapp_audit
+      AUDIT_PORT: '8030'
+      TZ: Europe/Dublin
+      PYTHONUNBUFFERED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install audit runtime (no provider credentials)
+        run: |
+          python -m pip install --disable-pip-version-check 'fastapi==0.110.1' 'uvicorn==0.25.0' 'motor==3.7.1' 'pymongo<4.15' 'pydantic>=2.7,<3' requests pytest python-dotenv python-multipart pyjwt cryptography httpx playwright openpyxl pypdf pillow pywebpush email-validator boto3 python-jose pandas python-dateutil pillow-heif
+      - name: Isolated fictional database and backend
+        run: |
+          python audit/audit_env.py setup
+          python audit/audit_env.py start
+          curl --retry 10 --retry-connrefused --fail http://127.0.0.1:8030/api/health
+          sleep 3
+      - name: Run existing and additional acceptance checks
+        shell: bash
+        run: |
+          set -o pipefail
+          if [ "${{ matrix.suite }}" = "existing" ]; then
+            python audit/audit_env.py test -q --tb=short --junitxml=../audit-existing.xml | tee audit-existing.log
+          elif [ "${{ matrix.suite }}" = "transport_adversarial" ]; then
+            cd audit
+            python -m pytest -p no:cacheprovider -c pytest.ini test_independent_transport_adversarial.py -s -q --tb=short
+          elif [ "${{ matrix.suite }}" = "ongoing" ]; then
+            cd audit
+            python -m pytest -p no:cacheprovider -c pytest.ini test_independent_ongoing_courses.py test_t59_recheck_fixes.py -s -q --tb=short
+          elif [ "${{ matrix.suite }}" = "100" ] || [ "${{ matrix.suite }}" = "200" ]; then
+            cd audit
+            python -m pytest -p no:cacheprovider -c pytest.ini test_independent_capacity.py -s -q --tb=short
+          else
+            cd audit
+            python -m pytest -p no:cacheprovider -c pytest.ini test_independent_mapping_followup.py test_independent_supplier_push.py test_independent_portal_matrix.py test_independent_post_corrections.py test_independent_intelligence_final.py test_independent_edge_cases.py test_independent_shared_wifi.py test_t58_message_push_sendtime.py -s -q --tb=short --junitxml=../audit-edge.xml | tee ../audit-edge.log
+          fi
+      - name: Retain isolated test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-${{ matrix.suite }}
+          path: |
+            audit-*.xml
+            audit-*.log
+            /tmp/yardapp_audit.log
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Stop and remove fictional database
+        if: always()
+        run: python audit/audit_env.py teardown
+
+# Acceptance run for pinned 43eb6daa3e8f32135fa1ee40806b036b8eb4299c (test-only).
