@@ -30,7 +30,7 @@ async def verify():
                 dlg=p.get_by_test_id("acct-trip-sheet")
                 await dlg.wait_for()
                 body=await dlg.inner_text()
-                check(f"{width} trip {i}: all horse names and weights",all(h["name"] in body and (not h.get("weight_kg") or f'{h["weight_kg"]} kg' in body) for h in t0["horses"]))
+                check(f"{width} trip {i}: all horse names and weights",all(h["name"] in body and (not h.get("weight_kg") or f'{h["weight_kg"]:g} kg' in body) for h in t0["horses"]))
                 check(f"{width} trip {i}: owner details",all((not (h.get("hri_owner") or {}).get("name") or h["hri_owner"]["name"] in body) and (not (h.get("owner_status") or {}).get("warning") or h["owner_status"]["warning"] in body) for h in t0["horses"]))
                 check(f"{width} trip {i}: no repetitive pricing banner","Price to be set" not in body)
                 await dlg.get_by_role("button",name="Close").click()
