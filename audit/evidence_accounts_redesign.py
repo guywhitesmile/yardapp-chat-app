@@ -70,7 +70,7 @@ def seed():
     done("chiropractor", "audit_chiropractor", t, jj, result="AUDIT pelvis realigned")
     # transport: two custom trips to the same destination, one elsewhere, and a racing trip
     for hs, km, dest in (([jj, mx, nobody], 100, "AUDIT Fethard"), ([lng], 104, "AUDIT Fethard"), ([ak], 60, "AUDIT Monksgrange")):
-        body = {"client_id": f"AUDIT_{uuid.uuid4()}", "date": t, "destination": dest, "horse_ids": [h["id"] for h in hs], "total_km": km}
+        body = {"client_id": f"AUDIT_{uuid.uuid4()}", "date": t, "destination": dest, "horse_ids": [h["id"] for h in hs], "total_km": km, **({"notes": "AUDIT collect the X-rays from reception on the way back"} if km == 100 else {})}
         trip = next(x for x in req(DR, "/api/portal/transport/custom", method="post", json=body)["trips"] if {h["id"] for h in x["horses"]} == {h["id"] for h in hs})
         for h in hs:
             req(DR, "/api/portal/transport/tick", method="post", json={"date": t, "racecourse": trip["racecourse"], "trip_id": trip["id"], "kind": "horse", "id": h["id"], "went": True, "weight_kg": 524})
@@ -107,6 +107,7 @@ async def sheet(p, row, sid, name, w):
     await p.get_by_test_id(row).click()
     await p.get_by_test_id(sid).wait_for(timeout=8000)
     await shot(p, name, w)
+    p._sheet_text = await p.get_by_test_id(sid).inner_text()
     locked = await p.evaluate("() => document.documentElement.style.overflow") == "hidden"
     await p.get_by_test_id(f"{sid}-close").click()
     await p.get_by_test_id(sid).wait_for(state="detached", timeout=5000)
@@ -141,7 +142,14 @@ async def main():
             n0 = len(fetches)
             locked, same = await sheet(p, f"acct-trip-{ci}", "acct-trip-sheet", "03-custom-trip-sheet", w)
             check(f"{w}px custom trip sheet locks the page and returns to the same place", locked and same)
+            check(f"{w}px custom trip sheet shows its note", "AUDIT collect the X-rays from reception on the way back" in p._sheet_text)
+            row = await p.get_by_test_id(f"acct-trip-{ci}").inner_text()
+            check(f"{w}px trip with an unresolved owner shows 'Owner to check'", "Owner to check" in row, row.replace(chr(10), " | "))
+            clean = [i for i, x in enumerate(trips) if not any(h.get("owner_status", {}).get("warning") for h in x["horses"])]
+            rows_clean = [await p.get_by_test_id(f"acct-trip-{i}").inner_text() for i in clean]
+            check(f"{w}px trips with known owners show no owner line", all("Owner to check" not in r for r in rows_clean) and len(clean) >= 2)
             await sheet(p, f"acct-trip-{ri}", "acct-trip-sheet", "04-racing-trip-sheet", w)
+            check(f"{w}px racing trip sheet shows the Going Racing note", "AUDIT leave by 9" in p._sheet_text)
             vi = next(i for i, j in enumerate(secs["veterinary"]["jobs"]) if j.get("notes"))
             await p.get_by_test_id(f"acct-veterinary-{vi}").scroll_into_view_if_needed()
             await p.get_by_test_id(f"acct-veterinary-{vi}").click(); await p.get_by_test_id("acct-job-sheet").wait_for()

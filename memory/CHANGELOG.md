@@ -763,3 +763,9 @@
 - Medication: one row per confirmed administration. Jobs (vet, clipping, chiro, physio): row per job; sheet shows completed, date/time, done by, result, notes (previously not shown), record source, charge, owners per horse, review warning. Owner warnings amber, record warnings red.
 - Evidence: audit/evidence_accounts_redesign.py, 24/24 checks at 360/390/430; screenshots in audit/evidence-accounts-redesign/. Regression: Accounts-related audit test files 370 passed / 0 failed; independent_browser 66/66; independent_screen_to_screen 82/82; independent_live_views 15/15; independent_meds_current pass.
 
+## 2026-12-25 — Accounts: two trip corrections
+- Racing / Transport row shows a small amber "Owner to check" when any horse that travelled has an unresolved owner warning (same as Veterinary); per-horse details stay in the sheet.
+- Trip sheet shows existing racing and custom-trip notes; the Accounts response now passes through the trip's existing `notes` (portals.py trip_rows, read-only, no new records).
+- Tests: evidence_accounts_redesign.py 36/36 at 360/390/430; Accounts-related audit tests 370 passed / 0 failed.
+
+

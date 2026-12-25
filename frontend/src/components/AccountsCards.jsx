@@ -98,6 +98,7 @@ export function TripRow({ t, i, nth, onOpen }) {
   const d = tripDist(t), n = t.horses.length;
   const sub = [tripKind(t), `${n} horse${n === 1 ? "" : "s"}`, t.journey > 1 && `Lorry ${t.journey}`, nth && !(t.journey > 1) && nth].filter(Boolean).join(" · ");
   return <Row title={t.racecourse} sub={sub} onOpen={onOpen} testid={`acct-trip-${i}`} flag={t.review ? "Check before charging" : null}
+    warn={t.horses.some((h) => h.owner_status?.warning) ? "Owner to check" : null}
     right={d ? <b className="text-[15.5px] font-bold tnum text-[#18261e]" data-testid={`acct-trip-miles-${i}`}>{d.v} km</b> : <small className={`text-[12.5px] font-semibold ${AMBER}`} data-testid={`acct-trip-miles-${i}`}>Distance not set</small>}
     below={<PriceTag amount={t.amount} testid={`acct-trip-price-${i}`} />} />;
 }
@@ -119,6 +120,7 @@ export function TripSheet({ t, i, nth, onClose }) {
         </div>
       ))}
       <div className="flex gap-2 mt-3"><Panel label="Driver" value={t.driver} testid={`acct-trip-driver-${i}`} /><Panel label="Staff" value={t.staff.join(", ")} testid={`acct-trip-staff-${i}`} /></div>
+      {t.notes?.length > 0 && <Field label="Notes" stack testid={`acct-trip-notes-${i}`}>{t.notes.join("\n")}</Field>}
       <Review text={t.review} testid={`acct-trip-review-${i}`} />
     </AcctSheet>
   );

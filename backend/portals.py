@@ -636,7 +636,7 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
         if went and (t.get("kind") != "custom" or t.get("completed")):  # a custom trip counts once the driver has confirmed it complete
             trip_rows.append({"id": f"trip:{t['id']}", "racecourse": t["racecourse"], "kind": t.get("kind", "racing"), "journey": t["journey"], "km_return": t["km_return"],
                               "km_set": t["km_one_way"] is not None, "driver_km": t.get("driver_km"), "driver": t["driver"], "horses": went,
-                              "staff": [s["name"] for s in t["staff"] if s.get("went")], "amount": None, "chargeability": "rule_to_agree",
+                              "staff": [s["name"] for s in t["staff"] if s.get("went")], "notes": t.get("notes") or [], "amount": None, "chargeability": "rule_to_agree",
                               "review": "Going Racing message was deleted after the driver confirmed — check" if any(h.get("source_withdrawn") and h.get("went") for h in t["horses"]) else None})
 
     def tot(items):
