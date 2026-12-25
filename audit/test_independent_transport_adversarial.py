@@ -1,7 +1,7 @@
 """Independent adversarial tests, fictional isolated database only."""
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from test_t63_transport_workflow import (A,B,OFFICE,TRAINER,second_driver,course,declare,go_racing,trips,tick,post,acc,events,staff,json_ok)
+from test_t63_transport_workflow import (A,B,OFFICE,TRAINER,second_driver,course,declare,go_racing,trips,tick,post,acc,events,staff,json_ok,call,today)
 
 def make(tag,n=2,driver=A):
     second_driver()
@@ -54,3 +54,20 @@ def test_cancel_after_completion_no_duplicate():
     json_ok(post(A,"action",t,action="complete"))
     assert post(OFFICE,"action",t,action="cancel",reason="error").status_code==409
     assert len(acc(t["id"]))==1
+
+def test_legacy_lorry_endpoint_cannot_move_other_drivers_horse():
+    hs,t=make("IND legacy",1)
+    r=call(B,"POST","/api/portal/transport/journey",json={"date":today(),"racecourse":t["racecourse"],"horse_id":hs[0]["id"],"journey":3})
+    assert r.status_code in (403,404,409,410,422), "Removed UI still exposes a writable legacy endpoint"
+
+def test_later_instruction_does_not_move_completed_horse_to_new_trip():
+    hs,t=make("IND stable",1)
+    json_ok(tick(A,t,"horse",hs[0]["id"],went=True))
+    json_ok(post(A,"action",t,action="complete"))
+    before=acc(t["id"])
+    assert len(before)==1
+    go_racing(t["racecourse"],hs,driver=B)
+    after=acc(t["id"])
+    assert len(after)==1 and after[0]["driver"]==before[0]["driver"], "New chat instruction rewrote completed travel"
+    current=trips(c=t["racecourse"])
+    assert all(not x.get("completed") or (x.get("assigned_driver") or {}).get("id")==A for x in current), "Completed journey inherited new planned driver"
