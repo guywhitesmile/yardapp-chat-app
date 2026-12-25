@@ -12,6 +12,15 @@ def second_driver():
                                                   "name": "Second Driver (fictional)", "email": f"{B}@example.invalid"}}, upsert=True)  # a second fictional driver (audit DB only)
 
 
+def settle(user, trip_id, day=None):
+    """What the driver confirms before Trip completed: anyone not ticked stayed home (marked explicitly, never assumed)."""
+    x = next(y for y in json_ok(call(user, "GET", f"/api/portal/transport?date={day or today()}"))["trips"] if y["id"] == trip_id)
+    for kind, rows in (("horse", x["horses"]), ("staff", x["staff"])):
+        for r in rows:
+            if r.get("went") is None:
+                json_ok(call(user, "POST", "/api/portal/transport/tick", json={"date": day or today(), "racecourse": x["racecourse"], "trip_id": trip_id, "kind": kind, "id": r["id"], "went": False}))
+
+
 def tick(user, trip, h, **kw):
     return call(user, "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": COURSE, "trip_id": trip, "kind": "horse", "id": h["id"], **kw})
 
@@ -57,6 +66,7 @@ def test_two_drivers_same_racecourse_keep_separate_journeys():
     daily = {t["id"]: t for t in json_ok(call(TRAINER, "GET", f"/api/dailies2?date={today()}"))["trips"] if t["racecourse"] == COURSE}
     assert set(daily) == {a["id"], b["id"]}
     for u, x in ((A, a), (B, b)):
+        settle(u, x["id"])
         json_ok(call(u, "POST", "/api/portal/transport/action", json={"date": today(), "trip_id": x["id"], "action": "complete"}))
     acc = {t["id"]: t for s in json_ok(call(TRAINER, "GET", f"/api/accounts/day?date={today()}"))["sections"] if s["key"] == "racing_transport" for t in s["trips"] if t["racecourse"] == COURSE}
     assert set(acc) == {f"trip:{a['id']}", f"trip:{b['id']}"}

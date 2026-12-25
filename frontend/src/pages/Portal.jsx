@@ -213,7 +213,8 @@ export function Weight({ h, save }) {
   const [v, setV] = useState(h.weight_kg != null ? String(h.weight_kg) : "");
   const commit = () => {
     const n = parseFloat(v.replace(",", "."));
-    if (!v.trim() || n === h.weight_kg) return;
+    if (!v.trim()) { if (h.weight_kg != null) save({ weight_kg: null }); return; }  // emptied: the wrong weight is cleared
+    if (n === h.weight_kg) return;
     if (!(n >= 250 && n <= 800)) { toast.error("Enter the weight in kg (250–800)"); return; }
     save({ weight_kg: n });
   };

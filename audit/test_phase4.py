@@ -6,6 +6,7 @@ import uuid
 
 from test_journeys import DB, D, call, cid, horse, meds_rows, structured, today
 from test_phase3 import ADMIN, OLD, _events, _native, _on, _sim, _sugs
+from test_t60_two_drivers import settle
 
 VET, CHIRO, PHYSIO, DRIVER = "audit_visiting_vet", "audit_chiropractor", "audit_physio", "audit_driver"
 
@@ -188,6 +189,7 @@ def test_driver_custom_trip_journey():
     assert not [x for x in _acct("racing_transport")["trips"] if x["id"] == f"trip:{t['id']}"]
     assert tick("horse", h["id"], went=True).status_code == 200
     assert not [x for x in _acct("racing_transport")["trips"] if x["id"] == f"trip:{t['id']}"]  # not until the trip is completed
+    settle(DRIVER, t["id"])  # anyone not ticked is marked as not travelled before completing
     assert act("complete").status_code == 200 and act("complete").status_code == 200
     a = [x for x in _acct("racing_transport")["trips"] if x["id"] == f"trip:{t['id']}"]
     assert len(a) == 1 and a[0]["kind"] == "custom" and [x["name"] for x in a[0]["horses"]] == [h["name"]] and a[0]["amount"] is None and a[0]["driver_km"]["value"] == 64

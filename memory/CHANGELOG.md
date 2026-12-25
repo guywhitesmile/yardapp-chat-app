@@ -777,3 +777,14 @@
 - Frontend: components/JourneyEditor.jsx (shared by Driver Portal and Henry's Dailies "Manage / Correct journey"), outbox type "transport" for no-signal changes; horse history shows reason, cancellation and changes.
 - Tests: full audit regression 499 passed / 0 failed (capacity load test excluded: needs AUDIT_CAPACITY); new t60–t63 (11 scenario tests); evidence_transport_workflow 14/14, evidence_driver_portal 18/18, evidence_accounts_redesign 36/36. Report: audit/TRANSPORT_WORKFLOW_REPORT_2026-12-25.md. Existing tests updated only where Accounts now requires Trip completed for racing.
 
+
+## 2026-12-25 — Transport reliability corrections (independent audit of 090e6fd)
+- Atomic operation ledger (`transport_ops`: claim → done / released, bound to user + operation + journey + payload fingerprint; stale claim takeover after 20 s).
+- Permanent journey identity: `transport_slots` (one journey number per planned driver per course/day, never renumbered); horses pinned to the journey they were recorded on (`transport_journeys`); completion freezes driver attribution; new horses for a driver whose journey is closed start their next journey.
+- `/api/portal/transport/journey` retired (410); historical lorry placements still honoured.
+- Trip completed requires every horse and person marked; Driver Portal asks once and marks the rest "didn't go" on confirmation.
+- Conditional (state-checked) updates for staff, horses, notes, destination, km, cancel, reinstate, reschedule, reassign and ticks; identical repeats add no history.
+- Clearing: reason, weight (measurement withdrawn, history kept), km (`clear`), note.
+- `/api/portal/staff` → `is_driver` (main or secondary role); Going Racing driver picker and Reassign use it. Chats Going Racing message links to the recorded journey.
+- Results: independent adversarial 8/8, new t64 11/11, full regression 518/0, evidence 22/22 + 18/18 + 36/36. Report: audit/TRANSPORT_RELIABILITY_REPORT_2026-12-25.md.
+

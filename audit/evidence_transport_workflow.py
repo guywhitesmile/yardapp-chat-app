@@ -13,6 +13,7 @@ OUT = Path(__file__).parent / "evidence-transport-workflow"
 OUT.mkdir(exist_ok=True)
 A, B = "audit_driver", "audit_driver_b"
 AN, BN = "Lorry Driver (fictional)", "Second Driver (fictional)"
+OFFICE_STAFF = "demo_racing"  # authorised staff (racing office) Dailies
 _d = DB.users.find_one({"user_id": A}, {"_id": 0})
 DB.users.update_one({"user_id": B}, {"$set": {**{k: v for k, v in _d.items() if k not in ("user_id", "id", "name", "email")}, "user_id": B, "id": B,
                                               "name": BN, "email": f"{B}@example.invalid"}}, upsert=True)
@@ -130,7 +131,60 @@ async def main():
             check(f"{h['name']} history shows '{want}'", want in ht, ht[:400])
             await p.screenshot(path=str(OUT / shot), full_page=True)
         await cx.close()
-        # 7. a cancelled journey, as its driver sees it
+        # 6b. more corrections by Henry after completion: wrong staff member, km, driver attribution, then every screen
+        req(TR, "/api/portal/transport/tick", method="post", json={"date": day(), "racecourse": c, "trip_id": tid, "kind": "staff", "id": STAFF[4]["user_id"], "went": False})
+        req(TR, "/api/portal/transport/miles", method="post", json={"date": day(), "trip_id": tid, "km": 268})
+        req(TR, "/api/portal/transport/action", method="post", json={"date": day(), "trip_id": tid, "action": "reassign", "driver_id": B, "reason": "B drove the return leg"})
+        cx, p = await context(b, TR)
+        await go(p, f"/accounts/day?date={day()}"); await p.get_by_test_id("acct-toggle-racing_transport").click(); await p.wait_for_timeout(800)
+        await p.locator("[data-testid^='acct-trip-']").filter(has_text=c).first.click(); await p.wait_for_timeout(900)
+        sheet = await p.locator("body").inner_text()
+        check("Accounts after corrections: one row, corrected driver, km and staff", sheet.count(c) >= 1 and BN in sheet and "268" in sheet and STAFF[4]["name"] not in sheet and STAFF[3]["name"] in sheet, sheet[-700:])
+        rows = [x for s in req(TR, f"/api/accounts/day?date={day()}")["sections"] if s["key"] == "racing_transport" for x in s["trips"] if x["racecourse"] == c and x["horses"]]
+        check("Accounts holds exactly one charge row for the journey", len(rows) == 1 and [h["name"] for h in rows[0]["horses"]] == [h1["name"], h3["name"]], rows)
+        await p.screenshot(path=str(OUT / "10-accounts-after-corrections.png"), full_page=True)
+        ch = DB.channels.find_one({"name": "Racing"})["id"]
+        await go(p, f"/chat/{ch}"); await p.wait_for_timeout(2500)
+        msg = p.locator("[data-testid='msg-racing-meeting']").filter(has_text=c).first
+        await msg.scroll_into_view_if_needed()
+        bubble = await msg.locator("xpath=ancestor::div[.//*[@data-testid='msg-racing-driver']][1]").inner_text()
+        check("Chats: the original instruction is unchanged (planned driver B, original staff) and links to the recorded journey",
+              f"Driver: {BN}" in bubble and all(s["name"] in bubble for s in STAFF[:3]) and "see the journey as recorded" in bubble, bubble)
+        await p.screenshot(path=str(OUT / "11-chats-original-instruction.png"))
+        await cx.close()
+        for user, shot in ((OFFICE_STAFF, "12-racing-office-dailies.png"),):
+            cx, p = await context(b, user)
+            await go(p, f"/dailies/c/racing_movements?date={day()}"); await p.wait_for_timeout(2500)
+            if not await p.get_by_test_id(f"daily-trip-completed-{tid}").is_visible():
+                await p.get_by_test_id(f"daily-trip-{c}-2-toggle").click()
+            await p.get_by_test_id(f"daily-trip-history-{tid}").locator("summary").click(); await p.wait_for_timeout(300)
+            dtxt = await p.locator(f"[data-testid='daily-trip-{c}-2']").inner_text()
+            check("racing office Dailies: corrected driver and km, corrections listed", f"Driver: {BN}" in dtxt and "268 km" in dtxt and "Driver corrected from" in dtxt and "Correction" in dtxt, dtxt[-500:])
+            await p.screenshot(path=str(OUT / shot), full_page=True); await cx.close()
+        cx, p = await context(b, A)
+        await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000); await p.wait_for_timeout(1200)
+        pt = await p.locator(f"[data-trip-id='{tid}']").inner_text()
+        check("Driver Portal (A): corrected journey shown read-only", f"Driver: {BN}" in pt and "268 km" in pt and await p.get_by_test_id(f"trip-horse-tick-{h1['id']}").is_disabled(), pt[:300])
+        await cx.close()
+        cx, p = await context(b, TR)
+        await go(p, "/horses/" + h1["id"]); await p.get_by_test_id("horse-detail").wait_for(timeout=20000)
+        await p.get_by_test_id("horse-section-racing").click(); await p.wait_for_timeout(1200)
+        await p.get_by_test_id(f"rec-work-racing_trip-{day()}").first.click(); await p.wait_for_timeout(500)
+        ht = await p.get_by_test_id("horse-view-racing").inner_text()
+        check("horse history: corrected weight and the corrections listed", "507" in ht and "Correction" in ht, ht[:500])
+        await p.screenshot(path=str(OUT / "13-history-corrected.png"), full_page=True); await cx.close()
+        # 6c. completing with a horse not marked: the driver confirms it stayed home, nothing assumed
+        c3, (k1, k2), t3 = seed("W3", 2, A)
+        cx, p = await context(b, A)
+        await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000); await p.wait_for_timeout(1200)
+        await p.get_by_test_id(f"trip-horse-tick-{k1['id']}").click(); await p.wait_for_timeout(800)
+        await p.get_by_test_id(f"trip-complete-{t3['id']}").click(); await p.wait_for_timeout(500)
+        box = await text(p, f"trip-complete-check-{t3['id']}")
+        check("Trip completed asks about the horse not marked, by name", k2["name"] in box and "stay home" in box, box)
+        await p.screenshot(path=str(OUT / "14-complete-asks-unmarked.png"))
+        await p.get_by_test_id(f"trip-complete-rest-didnt-go-{t3['id']}").click(); await p.wait_for_timeout(2000)
+        check("after confirming: completed, the horse shows Didn't go", await p.get_by_test_id(f"trip-completed-{t3['id']}").count() == 1 and await p.get_by_test_id(f"trip-didnt-go-{k2['id']}").count() == 1)
+        await cx.close()
         c2, (k,), t2 = seed("W2", 1, A)
         req(TR, "/api/portal/transport/action", method="post", json={"date": day(), "trip_id": t2["id"], "action": "cancel", "reason": "Meeting abandoned (frost)"})
         cx, p = await context(b, A)

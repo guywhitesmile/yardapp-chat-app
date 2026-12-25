@@ -6,7 +6,7 @@ import uuid
 from test_journeys import DB, D, call, structured, today
 from test_audit_findings import LOOP
 from test_independent_portal_matrix import new_horse, json_ok, TRAINER
-from test_t60_two_drivers import A, B, second_driver
+from test_t60_two_drivers import A, B, second_driver, settle
 
 OFFICE = "demo_racing"
 AN, BN = "Lorry Driver (fictional)", "Second Driver (fictional)"
@@ -146,6 +146,7 @@ def test_s2_office_corrects_a_completed_journey():
     json_ok(tick(A, t, "horse", h1["id"], went=True, weight_kg=500))
     json_ok(tick(A, t, "staff", s[0]["user_id"], went=True))
     json_ok(post(A, "miles", t, km=150))
+    settle(A, t["id"])  # h2 marked as not travelled
     json_ok(post(A, "action", t, action="complete"))
     (before,) = acc(t["id"])
     # the driver can no longer change it
@@ -277,6 +278,7 @@ def test_s6_reliability_races_duplicates_stale_and_permissions():
     assert s[0]["user_id"] in {x["id"] for x in t["staff"]} and t["driver_km"]["value"] == 233 and t["driver_note"] == "Two horse trip"
     assert next(h for h in t["horses"] if h["id"] == h2["id"])["reason"] == "Lame"
     # two people confirming at once: one confirmation, one completion event
+    settle(A, t["id"])
     res = []
     th = [threading.Thread(target=lambda u=u: res.append(post(u, "action", t, action="complete").status_code)) for u in (A, A, B, TRAINER)]
     [x.start() for x in th]

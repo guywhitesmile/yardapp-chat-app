@@ -3,7 +3,7 @@ racing and custom; no duplicates; the planned list in the instruction is kept; e
 confirmed as travelled reach Accounts; no edits after a custom trip is completed."""
 from test_journeys import DB, call, structured, today
 from test_independent_portal_matrix import new_horse, json_ok, TRAINER
-from test_t60_two_drivers import A, B, second_driver
+from test_t60_two_drivers import A, B, second_driver, settle
 
 COURSE = "Ballinrobe Racecourse"  # a course no other test uses
 
@@ -44,6 +44,7 @@ def test_driver_swaps_staff_on_the_same_racing_journey():
     # confirmed travel only: horse and the replacement ticked, the kept groom not ticked
     tick("horse", h["id"], went=True, weight_kg=498)
     tick("staff", repl["user_id"], went=True)
+    settle(B, t0["id"])  # the kept groom is marked as not travelled
     json_ok(call(B, "POST", "/api/portal/transport/action", json={"date": today(), "trip_id": t0["id"], "action": "complete"}))
     acc = [t for s in json_ok(call(TRAINER, "GET", f"/api/accounts/day?date={today()}"))["sections"] if s["key"] == "racing_transport" for t in s["trips"] if t["racecourse"] == COURSE]
     assert len(acc) == 1 and acc[0]["staff"] == [repl["name"]] and [x["id"] for x in acc[0]["horses"]] == [h["id"]] and acc[0]["horses"][0]["weight_kg"] == 498

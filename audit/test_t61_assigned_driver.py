@@ -4,7 +4,7 @@ and only confirmed travel reaches Accounts."""
 from test_journeys import DB, call, structured, today
 from test_audit_findings import LOOP
 from test_independent_portal_matrix import new_horse, json_ok, TRAINER
-from test_t60_two_drivers import A, B, second_driver
+from test_t60_two_drivers import A, B, second_driver, settle
 
 COURSE = "Sligo Racecourse"  # a course no other test uses
 
@@ -67,6 +67,7 @@ def test_assigned_driver_staff_alert_reassign_and_confirmed_only(monkeypatch):
     json_ok(call(A, "POST", "/api/portal/transport/miles", json={"date": today(), "trip_id": ts[A]["id"], "km": 240}))
     assert not acc()  # ticked, not yet confirmed complete
     for u in (A, B):
+        settle(u, ts[u]["id"])
         json_ok(call(u, "POST", "/api/portal/transport/action", json={"date": today(), "trip_id": ts[u]["id"], "action": "complete"}))
     rows = {t["driver"]: t for t in acc()}
     assert set(rows) == {"Second Driver (fictional)", "Lorry Driver (fictional)"}

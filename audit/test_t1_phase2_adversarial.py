@@ -92,9 +92,9 @@ def test_journey_move_blocked_when_weight_recorded_and_bad_inputs():
     w = call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": course, "trip_id": t["id"], "kind": "horse", "id": b["id"], "weight_kg": 480})
     assert w.status_code == 200, w.text
     mv = call("audit_driver", "POST", "/api/portal/transport/journey", json={"date": today(), "racecourse": course, "horse_id": b["id"], "journey": 2})
-    assert mv.status_code == 409, mv.text
-    assert call("audit_driver", "POST", "/api/portal/transport/journey", json={"date": today(), "racecourse": course, "horse_id": a["id"], "journey": 4}).status_code == 422
-    assert call("audit_driver", "POST", "/api/portal/transport/journey", json={"date": today(), "racecourse": "Nowhere", "horse_id": a["id"], "journey": 2}).status_code == 404
+    assert mv.status_code == 410, mv.text  # the lorry-number move is retired
+    assert call("audit_driver", "POST", "/api/portal/transport/journey", json={"date": today(), "racecourse": course, "horse_id": a["id"], "journey": 4}).status_code == 410
+    assert call("audit_driver", "POST", "/api/portal/transport/journey", json={"date": today(), "racecourse": "Nowhere", "horse_id": a["id"], "journey": 2}).status_code == 410
     assert call("audit_farrier", "POST", "/api/portal/transport/journey", json={"date": today(), "racecourse": course, "horse_id": a["id"], "journey": 2}).status_code == 403
     # weight alone: still no Accounts trip
     assert not [x for x in accounts()[0]["racing_transport"]["trips"] if x["racecourse"] == course]

@@ -240,6 +240,11 @@ def test_going_racing_transport_hri():
     if staff:
         call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": "Leopardstown", "kind": "staff", "id": staff[0]["user_id"], "went": True})
     assert not [t for t in accounts()[0]["racing_transport"]["trips"] if t["racecourse"] == "Leopardstown"]  # ticked but not yet confirmed complete
+    lt = next(x for x in call("audit_driver", "GET", f"/api/portal/transport?date={today()}").json()["trips"] if x["id"] == f"{today()}|Leopardstown")
+    for kind, rows in (("horse", lt["horses"]), ("staff", lt["staff"])):  # the driver marks anyone not ticked as not travelled
+        for r in rows:
+            if r.get("went") is None:
+                assert call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": "Leopardstown", "trip_id": lt["id"], "kind": kind, "id": r["id"], "went": False}).status_code == 200
     assert call("audit_driver", "POST", "/api/portal/transport/action", json={"date": today(), "trip_id": f"{today()}|Leopardstown", "action": "complete"}).status_code == 200
     t = next(t for t in accounts()[0]["racing_transport"]["trips"] if t["racecourse"] == "Leopardstown")
     assert t["racecourse"] == "Leopardstown" and t["km_return"] == 386.2 and t["driver"] and t["amount"] is None  # fixture distance was entered as 120 miles: shown as 193.1 km each way

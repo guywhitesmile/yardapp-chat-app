@@ -133,7 +133,7 @@ export function Journey({ t, date, setTrip, setDay, future, same }) {
       ))}
       {ed && <AddPick url="/portal/staff" on={new Set(t.staff.map((s) => s.id))} label="Add staff" tid={`trip-staff-add-${t.id}`} map={(s) => ({ id: s.user_id, name: s.name })} add={(id) => post("/portal/transport/staff", { action: "add", staff_id: id })} />}
       {t.notes.length > 0 && <p data-testid={`trip-notes-${t.id}`} className="px-4 py-2.5 border-t border-[#e7e8e1] text-[13.5px] text-[#56625a]">{t.notes.join(" · ")}</p>}
-      {!future && ed && <TripFoot t={t} post={post} />}
+      {!future && ed && <TripFoot t={t} post={post} tick={tick} />}
       {t.completed && !t.office && <p className="px-4 py-2.5 border-t border-[#e7e8e1] text-[13px] font-semibold text-[#15803D]" data-testid={`trip-completed-${t.id}`}>Completed · {t.completed.by}</p>}
       {t.office && <OfficeBar t={t} post={post} />}
       <Changes t={t} />
@@ -142,21 +142,34 @@ export function Journey({ t, date, setTrip, setDay, future, same }) {
 }
 
 // actual km, the driver's note, and confirming the journey
-function TripFoot({ t, post }) {
+function TripFoot({ t, post, tick }) {
   const [km, setKm] = useState("");
   const [note, setNote] = useState(null);
+  const [ask, setAsk] = useState(false);
+  const left = [...t.horses.filter((h) => h.went == null).map((h) => ({ kind: "horse", ...h })), ...t.staff.filter((s) => s.went == null).map((s) => ({ kind: "staff", ...s }))];
+  const finish = async () => {
+    for (const x of left) await tick(x.kind, x.id, { went: false });  // the driver said so: these stayed home
+    await post("/portal/transport/action", { action: "complete" });
+    setAsk(false);
+  };
   return (
     <div className="px-4 py-2.5 border-t border-[#e7e8e1] space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <input value={km} onChange={(e) => setKm(e.target.value)} inputMode="decimal" placeholder="Total trip km" className={`w-[130px] ${field}`} data-testid={`trip-miles-input-${t.id}`} />
         <button type="button" onClick={() => { const n = parseFloat(km); if (n >= 0) { post("/portal/transport/miles", { km: n }); setKm(""); } }} className="h-10 px-3 rounded-[10px] border border-[#cfd8cc] text-[13.5px] font-semibold" data-testid={`trip-miles-save-${t.id}`}>Save km</button>
+        {t.driver_km && <button type="button" onClick={() => post("/portal/transport/miles", { clear: true })} className="h-10 px-2 text-[13px] font-semibold text-[#6b746d]" data-testid={`trip-miles-clear-${t.id}`}>Clear km</button>}
         {note === null && <button type="button" onClick={() => setNote(t.driver_note || "")} className="h-10 px-2 text-[13.5px] font-semibold text-[#1f3a2e]" data-testid={`trip-note-edit-${t.id}`}>{t.driver_note ? "Edit note" : "+ Add note"}</button>}
       </div>
       {note !== null && <div className="flex gap-2">
         <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note about this journey" className={`flex-1 ${field}`} data-testid={`trip-note-input-${t.id}`} />
         <button type="button" onClick={() => { post("/portal/transport/note", { text: note }); setNote(null); }} className="h-10 px-3 rounded-[10px] border border-[#cfd8cc] text-[13.5px] font-semibold" data-testid={`trip-note-save-${t.id}`}>Save</button></div>}
-      {t.completed ? null : <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => post("/portal/transport/action", { action: "complete" })} className="h-10 px-3 rounded-[10px] bg-[#15803D] text-white text-[13.5px] font-semibold" data-testid={`trip-complete-${t.id}`}>Trip completed</button>
+      {t.completed ? null : ask ? <div className="rounded-[12px] bg-[#FEF3C7] p-3 text-[13.5px] text-[#92400E] space-y-2" data-testid={`trip-complete-check-${t.id}`}>
+        <p>Not marked yet: <b>{left.map((x) => x.name).join(", ")}</b>. Did they stay home?</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={finish} className="h-10 px-3 rounded-[10px] bg-[#15803D] text-white text-[13.5px] font-semibold" data-testid={`trip-complete-rest-didnt-go-${t.id}`}>Yes, didn't go — complete trip</button>
+          <button type="button" onClick={() => setAsk(false)} className="h-10 px-3 text-[13.5px] font-semibold text-[#1f3a2e]" data-testid={`trip-complete-back-${t.id}`}>Back</button>
+        </div></div> : <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => (left.length ? setAsk(true) : post("/portal/transport/action", { action: "complete" }))} className="h-10 px-3 rounded-[10px] bg-[#15803D] text-white text-[13.5px] font-semibold" data-testid={`trip-complete-${t.id}`}>Trip completed</button>
         {t.kind === "custom" && !t.office && <button type="button" onClick={() => post("/portal/transport/custom/action", { action: "cancel" })} className="h-10 px-3 text-[13.5px] font-semibold text-[#B42318]" data-testid={`trip-cancel-${t.id}`}>Cancel trip</button>}
       </div>}
     </div>
@@ -180,7 +193,7 @@ function OfficeBar({ t, post }) {
       </div>
       {mode === "reassign" && <div className="flex gap-2">
         <select value={v.driver_id} onChange={(e) => setV({ ...v, driver_id: e.target.value })} className={`flex-1 ${field}`} data-testid={`trip-reassign-select-${t.id}`}>
-          <option value="">Choose driver</option>{(staff.data || []).filter((u) => u.role === "driver" && u.user_id !== t.assigned_driver?.id).map((u) => <option key={u.user_id} value={u.user_id}>{u.name}</option>)}</select>
+          <option value="">Choose driver</option>{(staff.data || []).filter((u) => u.is_driver && u.user_id !== t.assigned_driver?.id).map((u) => <option key={u.user_id} value={u.user_id}>{u.name}</option>)}</select>
         <button type="button" disabled={!v.driver_id} onClick={() => go("reassign")} className="h-10 px-3 rounded-[10px] bg-[#1f3a2e] text-white text-[13.5px] font-semibold disabled:opacity-50" data-testid={`trip-reassign-save-${t.id}`}>Save</button></div>}
       {(mode === "cancel" || mode === "move") && <div className="flex flex-wrap gap-2">
         {mode === "move" && <input type="date" value={v.new_date} onChange={(e) => setV({ ...v, new_date: e.target.value })} className={field} data-testid={`trip-move-date-${t.id}`} />}

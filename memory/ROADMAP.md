@@ -1,7 +1,7 @@
 # YardApp — ROADMAP (prioritised backlog; updated 2026-12-25)
 
 ## P0 (before a controlled pilot)
-- Owner: Save to GitHub on branch 23rd-dec; independent review of the transport workflow (audit/TRANSPORT_WORKFLOW_REPORT_2026-12-25.md, screenshots audit/evidence-transport-workflow/ and audit/evidence-driver-portal/), the Accounts redesign, the recheck v2 and screen-to-screen corrections; then approve publishing.
+- Owner: Save to GitHub on branch 23rd-dec; independent review of the transport reliability corrections (audit/TRANSPORT_RELIABILITY_REPORT_2026-12-25.md) and the transport workflow (audit/TRANSPORT_WORKFLOW_REPORT_2026-12-25.md, screenshots audit/evidence-transport-workflow/ and audit/evidence-driver-portal/), the Accounts redesign, the recheck v2 and screen-to-screen corrections; then approve publishing.
 - After publishing: racing journeys from 2026-12-25 reach Accounts only after the driver taps Trip completed — tell drivers.
 - Physical phone: transport change made offline, then reconnect (server side applies once; not yet tried on a device).
 - After publishing: confirm the Fethard 23 Dec trip shows Robcour / Anthony N. Durkan in Accounts; confirm schedules registered (incl. the two AI reviews), 03:15 backup success, yard-clock jobs.

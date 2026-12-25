@@ -130,6 +130,8 @@ function RacingCard({ s }) {
       {v.driver && <p className="mt-2 pt-1.5 border-t border-[#e3e5e8] text-[14px] leading-[19px] text-[#56625a]" data-testid="msg-racing-driver"><b className="text-[#18261e]">Driver:</b> {v.driver.name}</p>}
       {v.staff?.length > 0 && <p className="mt-2 pt-1.5 border-t border-[#e3e5e8] text-[14px] leading-[19px] text-[#56625a]" data-testid="msg-racing-staff"><b className="text-[#18261e]">Staff:</b> {v.staff.map((x) => x.name).join(", ")}</p>}
       {shared && <p className="mt-2 pt-1.5 border-t border-[#e3e5e8] text-[14px] leading-[19px] text-[#56625a]" data-testid="msg-racing-note"><b className="text-[#18261e]">Note:</b> {notes[0]}</p>}
+      {v.race_date && <a href={`/dailies/c/racing_movements?date=${v.race_date}`} onClick={(e) => { e.preventDefault(); e.stopPropagation(); window.history.pushState({}, "", `/dailies/c/racing_movements?date=${v.race_date}`); window.dispatchEvent(new PopStateEvent("popstate")); }}
+        className="mt-2 inline-block text-[13px] font-semibold text-[#1f3a2e] underline" data-testid="msg-racing-journey-link">This is the original instruction · see the journey as recorded</a>}
     </div>
   );
 }

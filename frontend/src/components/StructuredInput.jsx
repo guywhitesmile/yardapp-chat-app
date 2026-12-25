@@ -300,7 +300,7 @@ export const raceLine = (v) => [v?.race && `Race ${v.race}`, v?.off_time].filter
 // Going Racing: one optional driver, searched from the active Driver-role employees; change or remove it any time before posting
 function DriverPick({ staff, d, setTrip }) {
   const [q, setQ] = useState("");
-  const drivers = (staff || []).filter((u) => u.role === "driver");
+  const drivers = (staff || []).filter((u) => u.is_driver);
   const n = q.trim().toLowerCase();
   const hits = n ? drivers.filter((u) => u.name.toLowerCase().includes(n)).slice(0, 8) : [];
   const pickD = (u) => { setTrip({ driver: u?.user_id || "", driverName: u?.name || "" }, true); setQ(""); };
@@ -350,7 +350,7 @@ function RacingTrip({ s, set, dateRef }) {
   const pull = () => api.post("/portal/declarations/refresh").then(() => { toast.success("Checking HRI — this takes about a minute"); setTimeout(reload, 60000); }).catch((e) => toast.error(errMsg(e)));
   const matches = q.trim() ? (staff || []).filter((u) => !sel.includes(u.user_id) && u.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8) : [];
   const dupNames = new Set((staff || []).map((u) => u.name).filter((n, i, a) => a.indexOf(n) !== i));
-  const who = (u) => `${u.name}${u.role === "driver" ? " (driver)" : dupNames.has(u.name) ? ` (${u.role === "wheniwork" ? (u.positions || [])[0] || "When I Work" : u.role.replace("_", " ")})` : ""}`;
+  const who = (u) => `${u.name}${u.is_driver ? " (driver)" : dupNames.has(u.name) ? ` (${u.role === "wheniwork" ? (u.positions || [])[0] || "When I Work" : u.role.replace("_", " ")})` : ""}`;
   return (
     <div className="mt-1 space-y-2.5" data-testid="racing-trip">
       <div className="grid grid-cols-2 gap-2">

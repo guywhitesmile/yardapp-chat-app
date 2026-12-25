@@ -78,13 +78,14 @@ def test_two_separate_lorries_to_one_racecourse():
                                                {"horse_id": b["id"], "race_date": today(), "racecourse": "Listowel"}], channel="Racing")
     assert len(trip("Listowel")["horses"]) == 2  # routine: one lorry, no extra input
     mv = call("audit_driver", "POST", "/api/portal/transport/journey", json={"date": today(), "racecourse": "Listowel", "horse_id": b["id"], "journey": 2})
-    assert mv.status_code == 200, mv.text
+    assert mv.status_code == 410, mv.text  # lorry numbers retired: nobody can move a horse between journeys this way any more
+    DB.transport_journeys.insert_one({"date": today(), "racecourse": "Listowel", "horse_id": b["id"], "journey": 2, "by": "historical lorry 2"})  # a lorry-2 placement made before the change
     t1, t2 = trip("Listowel"), trip("Listowel", 2)
-    assert [x["id"] for x in t1["horses"]] == [a["id"]] and [x["id"] for x in t2["horses"]] == [b["id"]] and t1["id"] != t2["id"]
+    assert [x["id"] for x in t1["horses"]] == [a["id"]] and [x["id"] for x in t2["horses"]] == [b["id"]] and t1["id"] != t2["id"]  # historical journeys kept
     tick(t1, "horse", a["id"], went=True)
     tick(t2, "horse", b["id"], went=True)
     again = call("audit_driver", "POST", "/api/portal/transport/journey", json={"date": today(), "racecourse": "Listowel", "horse_id": b["id"], "journey": 1})
-    assert again.status_code == 409  # a confirmed horse is never silently moved between journeys
+    assert again.status_code == 410  # a confirmed horse is never moved between journeys
     for x in (t1, t2):
         assert call("audit_driver", "POST", "/api/portal/transport/action", json={"date": today(), "trip_id": x["id"], "action": "complete"}).status_code == 200
     rows = [x for x in accounts()[0]["racing_transport"]["trips"] if x["racecourse"] == "Listowel"]
