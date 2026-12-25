@@ -262,6 +262,7 @@ const WORK_PILL = {
   travelled: { label: "Travelled", cls: "bg-[#E7F6EC] text-[#166534]" }, did_not_travel: { label: "Did not travel", cls: "bg-[#FEF2F2] text-[#B91C1C]" },
   planned: { label: "Planned", cls: "bg-white text-[#4B5563] ring-1 ring-[#D1D5DB]" }, result: { label: "Ran", cls: "bg-[#F5F3FF] text-[#6D28D9]" },
   cancelled: { label: "Cancelled", cls: "bg-[#FEF2F2] text-[#B91C1C]" }, postponed: { label: "Postponed", cls: "bg-[#FFF7ED] text-[#9A3412]" }, not_done: { label: "Not done", cls: "bg-[#FEF2F2] text-[#B91C1C]" },
+  removed: { label: "Taken off trip", cls: "bg-[#F3F4F6] text-[#374151]" },
 };
 
 function WorkCard({ w, h }) {
@@ -276,6 +277,8 @@ function WorkCard({ w, h }) {
         <b className="block text-[15px] leading-snug">{w.title || WORK_LABEL[w.kind]}</b>
         {w.result && <span className="block text-[14px] text-[#18261e]" data-testid="rec-work-result">{w.kind.endsWith("trip") || w.kind === "race_result" ? `Result: ${w.result}` : `Findings: ${w.result}`}</span>}
         {w.notes && <span className="block text-[13.5px] text-[#374151]">Notes: {w.notes}</span>}
+        {w.reason && <span className="block text-[13px] text-[#B91C1C]" data-testid="rec-work-reason">Didn't travel: {w.reason}</span>}
+        {w.cancelled && <span className="block text-[13px] text-[#B91C1C]" data-testid="rec-work-cancelled">Journey cancelled: {w.cancelled.reason} — {w.cancelled.by}</span>}
         {lifeLines(w.lifecycle).map((l, i) => <span key={i} className="block text-[13px] text-[#9A3412]" data-testid={`rec-work-life-${i}`}>{l}</span>)}
         {w.instruction_withdrawn && <span className="block text-[12.5px] text-[#9A3412]">Recorded after the instruction was withdrawn</span>}
         <small className="block text-[12.5px] text-[#6B7280] mt-0.5">{shortDate(w.date)}{w.by ? ` · ${w.by}` : ""}{w.at ? ` · ${fmtDT(w.at)}` : ""}</small>
@@ -283,6 +286,7 @@ function WorkCard({ w, h }) {
           {instr && <span className="block">Instruction: {instr}{st.sender_name ? ` — ${st.sender_name}` : ""}</span>}
           {extra.map((x) => <span key={x} className="block">{x}</span>)}
           {w.completed && <span className="block">Trip completed — {w.completed.by}</span>}
+          {(w.changes || []).map((x, i) => <span key={i} className="block text-[#6B7280]" data-testid={`rec-work-change-${i}`}>{x}</span>)}
           {st && <ChatLink to={chatLink(st)} />}
         </span>}
       </span>

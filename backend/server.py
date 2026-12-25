@@ -33,7 +33,7 @@ INDEXES = {
                         I("instruction_id", "scheduled_date")],
     "treatment_instructions": [U("id"), I("horse_id")], "measurements": [I("horse_id", "occurred_at"), I("local_date")],
     "vet_jobs": [U("date", "row_id")], "farrier_jobs": [U("date", "row_id")], "clipping_jobs": [U("date", "row_id")], "chiropractor_jobs": [U("date", "row_id")], "physio_jobs": [U("date", "row_id")],
-    "professional_history": [U("key"), I("horse_id", "profession", "date")], "visit_import_batches": [U("id")], "transport_trips": [U("id")], "transport_journeys": [U("date", "racecourse", "horse_id")], "intelligence_suggestions": [U("fp"), I("status", "created_at")],
+    "professional_history": [U("key"), I("horse_id", "profession", "date")], "visit_import_batches": [U("id")], "transport_trips": [U("id")], "transport_ops": [U("client_id")], "transport_journeys": [U("date", "racecourse", "horse_id")], "intelligence_suggestions": [U("fp"), I("status", "created_at")],
     "service_requests": [I("horse_id", "status")], "audit": [I("at"), I("entity", "entity_id")],
     "mailbox_ingestions": [U("message_id")], "staff_assignments": [I("barn_id", "shift")],
     "import_batches": [U("committed_checksum", partialFilterExpression={"committed_checksum": {"$type": "string"}})],

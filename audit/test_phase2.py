@@ -44,6 +44,7 @@ def test_staff_only_confirmations_never_reach_accounts():
     assert not [x for x in accounts()[0]["racing_transport"]["trips"] if x["racecourse"] == "Kilbeggan"]  # staff alone: no trip
     assert "staff_only" not in accounts()[0]["racing_transport"]
     assert tick(t, "horse", h["id"], went=True).status_code == 200
+    assert call("audit_driver", "POST", "/api/portal/transport/action", json={"date": today(), "trip_id": t["id"], "action": "complete"}).status_code == 200
     rows = [x for x in accounts()[0]["racing_transport"]["trips"] if x["racecourse"] == "Kilbeggan"]
     assert len(rows) == 1 and staff[0]["name"] in rows[0]["staff"] and rows[0]["amount"] is None and rows[0]["chargeability"] == "rule_to_agree"
 
@@ -64,6 +65,7 @@ def test_travelled_but_did_not_run_keeps_travel_history():
     tick(trip("Laytown"), "horse", h["id"], went=True)
     DB.hri_results.insert_one({"key": f"{today()}|Laytown|{h['name'].casefold()}", "date": today(), "racecourse": "Laytown", "horse_name": h["name"], "non_runner": True})
     DB.hri_result_meetings.update_one({"date": today(), "racecourse": "Laytown"}, {"$set": {"complete": True}}, upsert=True)
+    assert call("audit_driver", "POST", "/api/portal/transport/action", json={"date": today(), "trip_id": trip("Laytown")["id"], "action": "complete"}).status_code == 200
     row = next(x for x in accounts()[0]["racing_transport"]["trips"] if x["racecourse"] == "Laytown")
     assert [x["name"] for x in row["horses"]] == [h["name"]]  # genuine travel stays even though the horse did not run
 
@@ -83,6 +85,8 @@ def test_two_separate_lorries_to_one_racecourse():
     tick(t2, "horse", b["id"], went=True)
     again = call("audit_driver", "POST", "/api/portal/transport/journey", json={"date": today(), "racecourse": "Listowel", "horse_id": b["id"], "journey": 1})
     assert again.status_code == 409  # a confirmed horse is never silently moved between journeys
+    for x in (t1, t2):
+        assert call("audit_driver", "POST", "/api/portal/transport/action", json={"date": today(), "trip_id": x["id"], "action": "complete"}).status_code == 200
     rows = [x for x in accounts()[0]["racing_transport"]["trips"] if x["racecourse"] == "Listowel"]
     assert sorted(x["journey"] for x in rows) == [1, 2] and len({x["id"] for x in rows}) == 2
 

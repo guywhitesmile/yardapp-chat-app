@@ -82,16 +82,20 @@ async def horse_work(hid: str) -> list:
         w["message_id"] = _mid(o.get("evidence"))
         _lifecycle(w, o, hid)
     res = {(r["date"], r.get("racecourse")): r for r in await find_all("hri_results", {"horse_id": hid}, limit=300)}
-    trips = await find_all("transport_trips", {"$or": [{f"horses.{hid}": {"$exists": True}}, {"horse_ids": hid}], "withdrawn": {"$ne": True}},
+    trips = await find_all("transport_trips", {"$or": [{f"horses.{hid}": {"$exists": True}}, {"horse_ids": hid}, {"horses_added": hid}], "withdrawn": {"$ne": True}},
                            sort=[("date", -1)], limit=300)
     import portals
     for t in trips:
         hx = (t.get("horses") or {}).get(hid) or {}
         r = res.pop((t["date"], t.get("racecourse")), None)
+        st = "cancelled" if t.get("cancelled") else "removed" if hid in (t.get("horses_removed") or []) else "travelled" if hx.get("went") else "did_not_travel" if hx.get("went") is False else "planned"
         out.append({"kind": "custom_trip" if t.get("kind") == "custom" else "racing_trip", "section": "racing", "date": t["date"],
-                    "title": t.get("destination") or t.get("racecourse"), "status": "travelled" if hx.get("went") else "did_not_travel" if hx.get("went") is False else "planned",
+                    "title": t.get("destination") or t.get("racecourse"), "status": st, "reason": hx.get("reason"), "cancelled": t.get("cancelled"),
                     "by": hx.get("by") or t.get("driver_name"), "at": hx.get("at"), "weight_kg": hx.get("weight_kg"),
-                    "km": (portals._driver_km(t) or {}).get("value"), "standard_km": portals._km(t.get("km_one_way"), t.get("miles_one_way")), "notes": t.get("notes"),
+                    "km": (portals._driver_km(t) or {}).get("value"), "standard_km": portals._km(t.get("km_one_way"), t.get("miles_one_way")),
+                    "notes": " · ".join(x for x in (t.get("notes"), t.get("driver_note")) if x) or None,
+                    "changes": [f"{'Correction: ' if x.get('correction') else ''}{x['detail']} — {x.get('by')}" for x in t.get("history") or []
+                                if x.get("id") == hid or x.get("correction") or x["action"] in ("reassign", "cancel", "reinstate", "reschedule", "destination")],
                     "completed": t.get("completed"), "result": (f"{r.get('place') or ('Non-runner' if r.get('non_runner') else '')} — {r.get('race_name') or ''}".strip(" —") if r else None)})
     for (d, course), r in res.items():  # ran with no recorded lorry trip (e.g. before transport was used)
         out.append({"kind": "race_result", "section": "racing", "date": d, "title": course, "status": "result",

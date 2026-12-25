@@ -84,6 +84,7 @@ def seed():
     trip = next(x for x in req(DR, f"/api/portal/transport?date={t}")["trips"] if x["racecourse"] == "Roscommon")
     for h, kg in zip(rc, (498, 512)):
         req(DR, "/api/portal/transport/tick", method="post", json={"date": t, "racecourse": "Roscommon", "trip_id": trip["id"], "kind": "horse", "id": h["id"], "went": True, "weight_kg": kg})
+    req(DR, "/api/portal/transport/action", method="post", json={"date": t, "trip_id": trip["id"], "action": "complete"})  # racing journeys reach Accounts once confirmed
     return t
 
 

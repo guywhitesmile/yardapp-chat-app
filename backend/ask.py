@@ -201,7 +201,7 @@ async def _racing(member, p, today) -> dict:
     day = p.get("date") or today
     lines = []
     for t in await portals.trips(day):
-        lines.append(f"{t['racecourse']}{' (lorry ' + str(t['journey']) + ')' if t['journey'] > 1 else ''} on {day}:")
+        lines.append(f"{t['racecourse']}{' (driver ' + t['driver'] + ')' if t['journey'] > 1 and t.get('driver') else ''} on {day}:")
         for h in t["horses"]:
             went = "travelled (driver confirmed)" if h.get("went") else "did not travel (driver)" if h.get("went") is False else "planned — not confirmed by the driver"
             r = h.get("hri")

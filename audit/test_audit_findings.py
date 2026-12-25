@@ -169,6 +169,7 @@ def test_confirmed_journey_survives_withdrawn_message_and_mileage_is_kept():
     decl = {"horse_id": h["id"], "horse_name": h["name"]}
     r = structured("demo_racing", "going_racing", [{"horse_id": decl["horse_id"], "race_date": today(), "racecourse": "Fairyhouse"}], channel="Racing")
     call("audit_driver", "POST", "/api/portal/transport/tick", json={"date": today(), "racecourse": "Fairyhouse", "kind": "horse", "id": decl["horse_id"], "went": True})
+    assert call("audit_driver", "POST", "/api/portal/transport/action", json={"date": today(), "trip_id": f"{today()}|Fairyhouse", "action": "complete"}).status_code == 200  # racing journeys count once confirmed
     call("demo_trainer", "POST", "/api/accounts/racecourses", json={"name": "Fairyhouse", "km": 999})
     delete("demo_racing", r.json()["id"])
     trips = [x for x in accounts()[0]["racing_transport"]["trips"] if x["racecourse"] == "Fairyhouse"]

@@ -1,5 +1,5 @@
 # YardApp — PRD, architecture and standing rules
-Last updated: 2026-12-23 (final corrections). Dated history: memory/CHANGELOG.md. Backlog: memory/ROADMAP.md.
+Last updated: 2026-12-25 (transport amendment workflow). Dated history: memory/CHANGELOG.md. Backlog: memory/ROADMAP.md.
 
 ## Original problem statement
 "YardApp — full build specification for Emergent, Version 2.0 | 2 December 2026 | Henry de Bromhead Racing" — a complete, integrated, mobile-first operational platform for a professional Irish racing yard of about 200 horses, replacing operational WhatsApp administration. Chats is the default landing screen (white iOS reference: seven exact groups, Ask YardApp or Search, chips, Archived, floating nav Chats/Tasks/Dailies/Horses/You). Feed with intelligent AI capture → human-confirmed records; intelligent tasks and reminders; horse register and history; Dailies with expandable Accounts; treatments, monitoring, vet, feed and exercise; clipping, farrier and chiropractor; racing; travel; staff, health and safety; accounts and billing; invoice inbox; mandatory duplicate prevention; Yardman adapter and migration; data architecture; roles, security and privacy; offline and reliability; acceptance tests 1–14. (The full specification text is held in the conversation and is authoritative.)
@@ -22,6 +22,7 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 - Accounts-by-day is the only Accounts system. Farrier work is never owner-chargeable. Peptizole €18 per confirmed tube, Antepsin €6.25 per confirmed tube. Temperatures, weights, feeding and trot-ups are non-chargeable.
 - No invented prices, transport formula, ownership shares, historical allocations or Yardman mappings. Historical imports create neither appointments nor charges.
 - Completions bind to the exact source activity; never guess between similar open work. Result-required vet work stays Results Pending.
+- Transport (2026-12-25): the office (trainer, admin, racing_office) plans; the driver records and confirms; Accounts shows confirmed travel only. One journey record per trip ID (no numbered lorries; never merged by destination/date/driver). Racing journeys need "Trip completed" from 2026-12-25 (earlier ones count on ticks). Only the assigned/recording driver edits a journey before completion; after completion only the office corrects it (logged as corrections, original confirmation kept). Office: reassign, cancel (reason), reinstate, reschedule (custom only). Going Racing message never edited. Undeclared extra horses on racing journeys: out of scope for now.
 - Inactive (departed/archived/merged) horses get no new work; history stays.
 - Soft deletion only; never drop production data. Credentials never in source, reports, screenshots or logs.
 

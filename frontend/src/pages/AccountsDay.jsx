@@ -80,8 +80,13 @@ export default function AccountsDay() {
   const { data: d, error, loading, reload } = useFetch(`/accounts/day?date=${date}`, [date], { every: 15000 });
   const sec = (k) => d.sections.find((s) => s.key === k);
   const trips = d?.sections.find((s) => s.key === "racing_transport")?.trips || [];
-  // same destination twice the same day: number them so each trip stays distinct (never merged)
-  const nth = (t, i) => { const same = trips.filter((x) => x.racecourse === t.racecourse); return same.length > 1 ? `${trips.slice(0, i + 1).filter((x) => x.racecourse === t.racecourse).length} of ${same.length}` : null; };
+  // same destination twice the same day: name the driver when the drivers differ, otherwise number them (each trip stays distinct, never merged)
+  const nth = (t, i) => {
+    const same = trips.filter((x) => x.racecourse === t.racecourse);
+    if (same.length < 2) return null;
+    const ds = same.map((x) => x.driver || "");
+    return t.driver && new Set(ds).size === ds.length ? `Driver ${t.driver}` : `${trips.slice(0, i + 1).filter((x) => x.racecourse === t.racecourse).length} of ${same.length}`;
+  };
   return (
     <div className="max-w-[560px] mx-auto pb-32 bg-[#f8f7f2] min-h-[calc(100dvh-var(--sat))]" data-testid="accounts-day">
       <DailiesHeader title="Accounts" date={date} setDate={(x) => { setSel(null); setDate(x); }} back="/you" backLabel="You" />

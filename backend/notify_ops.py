@@ -33,13 +33,13 @@ def _link(category: str, day: str) -> str:
     return f"/portal/{PORTAL[category]}?date={day}"
 
 
-async def _send_group(category: str, day: str, title: str, lines: list, key: str, actor_id: str | None):
+async def _send_group(category: str, day: str, title: str, lines: list, key: str, actor_id: str | None, only: set | None = None):
     if not lines or not (await cfg())["enabled"]:
         return 0
     n = 0
     body = "; ".join(lines[:6]) + (f" and {len(lines) - 6} more" if len(lines) > 6 else "")
     for u in await team(category):
-        if u == actor_id:
+        if u == actor_id or (only is not None and u not in only):  # only the assigned people, still within the team (active, right role)
             continue
         if await notify.notify(u, title, body, _link(category, day), urgent=False, dedupe_key=f"{key}:{u}", kind="work"):
             n += 1
@@ -63,14 +63,17 @@ async def work_requested(message_id: str, member: dict):
                     f"{', '.join(hs.get(h, {}).get('name', '?') for h in p.get('horse_ids') or [])}: {(p.get('text') or '').split(' · ')[0]}")
         for (cat, verb, day), lines in groups.items():
             await _send_group(cat, day, f"{WORD[cat].capitalize()} work {verb} for {day}", lines, f"req:{message_id}:{cat}:{verb}:{day}", member["user_id"])
-        # racing travel asked for in the chat: the drivers hear once per course and day
+        # racing travel asked for in the chat: the assigned driver hears (all drivers when none is assigned yet), once per course and day
         trips = {}
         for e in await find_all("structured_entries", {"message_id": message_id, "type": "going_racing", "withdrawn": {"$ne": True}}, limit=100):  # the type the chat saves
             v = e.get("values") or {}
-            trips.setdefault((v.get("race_date"), v.get("racecourse")), []).append((await horses_by_id([e.get("horse_id")])).get(e.get("horse_id"), {}).get("name", "?"))
-        for (day, course), names in trips.items():
+            g = trips.setdefault((v.get("race_date"), v.get("racecourse")), {"names": [], "drivers": set()})
+            g["names"].append((await horses_by_id([e.get("horse_id")])).get(e.get("horse_id"), {}).get("name", "?"))
+            g["drivers"].add((v.get("driver") or {}).get("id"))
+        for (day, course), g in trips.items():
             if day and course:
-                await _send_group("transport", day, f"Racing travel to {course} on {day}", [", ".join(names)], f"req:{message_id}:transport:{day}:{course}", member["user_id"])
+                only = None if None in g["drivers"] else g["drivers"]
+                await _send_group("transport", day, f"Racing travel to {course} on {day}", [", ".join(g["names"])], f"req:{message_id}:transport:{day}:{course}", member["user_id"], only)
     except Exception as e:
         log.error("work_requested %s: %s", message_id, e)
 
@@ -84,6 +87,15 @@ async def trip_requested(trip: dict, member: dict):
                           [", ".join(hs.get(h, {}).get("name", "?") for h in trip.get("horse_ids") or [])], f"trip:{trip['id']}", member["user_id"])
     except Exception as e:
         log.error("trip_requested %s: %s", trip.get("id"), e)
+
+
+async def trip_changed(trip: dict, verb: str, only: set | None, member: dict, seq: str):
+    """A journey reassigned, cancelled or moved: its driver hears (every driver when nobody is assigned)."""
+    try:
+        await _send_group("transport", trip["date"], f"Trip to {trip['racecourse']} on {trip['date']} {verb}", [", ".join(h["name"] for h in trip.get("horses") or [])],
+                          f"tchg:{seq.split(':')[0]}:{seq.split(':')[-1]}:{trip['id']}", member["user_id"], only)
+    except Exception as e:
+        log.error("trip_changed %s: %s", trip.get("id"), e)
 
 
 async def work_changed(op_id: str, action: str, horse_ids: list, member: dict, new_date: str | None):
@@ -124,7 +136,7 @@ async def outstanding(day: str, member: dict | None = None) -> dict:
     out["meds"] = [r for s in m.get("sections") or [] for r in s.get("rows") or [] if r.get("state") in ("due", "not_confirmed")]
     for t in d.get("trips") or []:  # horses come as a list from the trip functions
         hs = list((t.get("horses") or {}).values()) if isinstance(t.get("horses"), dict) else t.get("horses") or []
-        if not t.get("completed") and any(h.get("went") is None for h in hs):
+        if not t.get("completed") and not t.get("cancelled") and hs:
             out["transport"].append(t)
     return out
 
@@ -148,8 +160,11 @@ async def reminder_lines(day: str, o: dict) -> dict:
         for u in await team(cat):  # performed, waiting for results: ask for the results, never to repeat the work
             add(u, f"results to enter for {_names(rows)}", _link(cat, day))
     if o["transport"]:
-        for u in await team("transport"):
-            add(u, f"{len(o['transport'])} trip{'s' if len(o['transport']) != 1 else ''} not confirmed", _link("transport", day))
+        drivers = await team("transport")
+        mine = {u: [t for t in o["transport"] if (t.get("assigned_driver") or {}).get("id") in (None, u)] for u in drivers}  # each driver: their own journeys and unassigned ones
+        for u, ts in mine.items():
+            if ts:
+                add(u, f"{len(ts)} trip{'s' if len(ts) != 1 else ''} not confirmed", _link("transport", day))
     if o["meds"]:
         from core import PERMS
         roles = sorted(PERMS["meds.confirm"])
@@ -216,10 +231,21 @@ async def _work_relevant(n: dict, u: dict) -> bool:
     if parts[0] == "req" and len(parts) > 3 and parts[3] == "requested" and cat != "transport":
         return bool(await db.plans.find_one({"source.message_id": parts[1], "category": cat, "status": "planned", "withdrawn": {"$ne": True}}, {"_id": 1}))
     if parts[0] == "req" and cat == "transport" and len(parts) > 3 and parts[3] not in ("requested", "cancelled", "changed"):  # racing travel from a Going Racing chat entry: only while that entry stands
-        return bool(await db.structured_entries.find_one({"message_id": parts[1], "type": "going_racing", "withdrawn": {"$ne": True}}, {"_id": 1}))
+        if not await db.structured_entries.find_one({"message_id": parts[1], "type": "going_racing", "withdrawn": {"$ne": True}}, {"_id": 1}):
+            return False
+        import portals
+        ts = [t for t in await portals.trips(parts[3]) if t["racecourse"] == ":".join(parts[4:-1]) and not t.get("cancelled")] if len(parts) > 5 else []
+        return not ts or any((t.get("assigned_driver") or {}).get("id") in (None, u.get("user_id")) for t in ts)  # not if the journey went to another driver
+    if parts[0] == "tchg" and len(parts) > 3:
+        t = await db.transport_trips.find_one({"id": ":".join(parts[3:-1])}, {"_id": 0, "assigned_driver": 1, "cancelled": 1, "completed": 1})
+        if not t:
+            return False
+        if parts[1] == "assign":
+            return (t.get("assigned_driver") or {}).get("id") == u.get("user_id") and not t.get("cancelled") and not t.get("completed")
+        return parts[1] == "cancel" or not t.get("cancelled")
     if parts[0] == "trip" and len(parts) > 1:
-        t = await db.transport_trips.find_one({"id": parts[1]}, {"_id": 0, "id": 1, "withdrawn": 1, "completed": 1})
-        return t is not None and not t.get("withdrawn") and not t.get("completed")
+        t = await db.transport_trips.find_one({"id": parts[1]}, {"_id": 0, "id": 1, "withdrawn": 1, "completed": 1, "cancelled": 1})
+        return t is not None and not t.get("withdrawn") and not t.get("completed") and not t.get("cancelled")
     return True
 
 

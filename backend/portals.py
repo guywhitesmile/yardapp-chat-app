@@ -1,5 +1,6 @@
 """Vet, Farrier, Clipping and Transport portals (their own dailies, ticked by the visiting vet / lorry driver), racecourse distances,
 and the day-by-day Accounts summary of chargeable items for Henry."""
+import functools
 from collections import defaultdict
 from datetime import date as _date
 from typing import Optional
@@ -66,6 +67,13 @@ async def staff_named(ids: list) -> list[dict]:
     if any(i not in by for i in ids):
         raise HTTPException(422, "Choose staff from the list")
     return [{"id": i, "name": by[i]} for i in dict.fromkeys(ids)]
+
+
+async def driver_named(uid_: str) -> dict:
+    u = await db.users.find_one({"user_id": uid_, "active": {"$ne": False}, "$or": [{"role": "driver"}, {"extra_roles": "driver"}]}, {"_id": 0, "user_id": 1, "name": 1})
+    if not u:
+        raise HTTPException(422, "Choose the driver from the list")
+    return {"id": u["user_id"], "name": u["name"]}
 
 
 async def racing_staff_list() -> list[dict]:
@@ -439,19 +447,33 @@ async def trips(day: str) -> list[dict]:
     ents = await find_all("structured_entries", {"type": "going_racing", "values.race_date": day, "withdrawn": {"$in": [True, False, None]}}, sort=[("reported_at", 1)], limit=500)
     state = {t["id"]: t for t in await find_all("transport_trips", {"date": day})}
     lorry = {(j["racecourse"], j["horse_id"]): j["journey"] for j in await find_all("transport_journeys", {"date": day})}
+    plan, drivers = {}, {}  # the planned driver per horse (latest instruction wins); each planned driver at a course has their own journey
+    for e in ents:
+        if not e.get("withdrawn"):
+            plan[(e["values"]["racecourse"], e["horse_id"])] = e["values"].get("driver")
+    for (c, _h), dv in plan.items():
+        if dv:
+            drivers.setdefault(c, [])
+            if dv["id"] not in drivers[c]:
+                drivers[c].append(dv["id"])
     kms = {c["name"]: c["km"] for c in await courses()}
     out = {}
     for e in ents:
         c = e["values"]["racecourse"]
-        n = lorry.get((c, e["horse_id"]), 1)
+        dv = plan.get((c, e["horse_id"]))
+        n = lorry.get((c, e["horse_id"])) or (drivers[c].index(dv["id"]) + 2 if dv else 1)  # unassigned horses stay on their own journey
         tid = _trip_id(day, c, n)
         st = state.get(tid, {})
         ticked = (st.get("horses") or {}).get(e["horse_id"], {}).get("went") is not None
         if e.get("withdrawn") and not ticked:
             continue  # a withdrawn plan drops off; a journey the driver already confirmed stays (marked for review)
         snap = _km(st.get("km_one_way"), st.get("miles_one_way"))  # the distance at the time of travel, so later changes don't rewrite old days
-        t = out.setdefault(tid, {"id": tid, "date": day, "racecourse": c, "journey": n, "km_one_way": snap if snap is not None else kms.get(c), "horses": {}, "staff": {}, "notes": []})
+        t = out.setdefault(tid, {"id": tid, "date": day, "racecourse": c, "journey": n, "km_one_way": snap if snap is not None else kms.get(c), "horses": {}, "staff": {}, "notes": [], "messages": []})
+        if e.get("message_id") and e["message_id"] not in t["messages"]:  # the original instructions, unchanged
+            t["messages"].append(e["message_id"])
         t["horses"].setdefault(e["horse_id"], {"id": e["horse_id"], "name": e["horse_name"], **({"source_withdrawn": True} if e.get("withdrawn") else {})})
+        if dv and not t.get("planned_driver") and n == (drivers[c].index(dv["id"]) + 2):
+            t["planned_driver"] = dv
         for s in e["values"].get("staff") or []:
             t["staff"].setdefault(s["id"], {"id": s["id"], "name": s["name"]})
         if e["values"].get("note") and e["values"]["note"] not in t["notes"]:  # a trip note on every horse shows once
@@ -460,20 +482,28 @@ async def trips(day: str) -> list[dict]:
     import hri_results
     ran = await hri_results.ran_on(day)
     custom = [t for t in state.values() if t.get("kind") == "custom" and not t.get("withdrawn")]
-    hn = await horses_by_id({h for t in custom for h in t.get("horse_ids") or []})
+    hn = await horses_by_id({h for t in custom for h in (t.get("horse_ids") or []) + (t.get("horses_added") or [])})
     un = {s["user_id"]: {"name": s["name"]} for s in await racing_staff_list()} if custom else {}
     for t in custom:  # a driver's own non-racing journey: same trip record, same ticks, same Dailies / Accounts path
         out[t["id"]] = {"id": t["id"], "date": day, "racecourse": t["destination"], "destination": t["destination"], "kind": "custom", "journey": 1, "km_one_way": None,
-                        "horses": {h: {"id": h, "name": hn.get(h, {}).get("name", "?")} for h in t.get("horse_ids") or []},
+                        "horses": {h: {"id": h, "name": hn.get(h, {}).get("name", "?")} for h in [*(t.get("horse_ids") or []), *(t.get("horses_added") or [])] if h not in (t.get("horses_removed") or [])},
                         "staff": {s: {"id": s, "name": un.get(s, {}).get("name", "?")} for s in t.get("staff_ids") or []},
                         "notes": [t["notes"]] if t.get("notes") else [], "completed": t.get("completed"), "created_by_name": t.get("created_by_name")}
     for t in out.values():
         st = state.get(t["id"], {})
+        for sid in st.get("staff_removed") or []:  # the driver's staff changes on this journey (the planned list in the instruction is kept)
+            t["staff"].pop(sid, None)
+        if st.get("staff_added"):
+            nm = {s["user_id"]: s["name"] for s in await racing_staff_list()}
+            for sid in st["staff_added"]:
+                t["staff"].setdefault(sid, {"id": sid, "name": nm.get(sid, "?"), "added": True})
         hs = [{**h, **(st.get("horses") or {}).get(h["id"], {}), "hri": ran(t["racecourse"], h["name"])} for h in t["horses"].values()]
         sf = [{**s, **(st.get("staff") or {}).get(s["id"], {})} for s in t["staff"].values()]
         m = t["km_one_way"]
         res.append({**t, "kind": t.get("kind", "racing"), "horses": hs, "staff": sf, "km_return": round(m * 2, 1) if m else None, "driver": st.get("driver_name"), "updated_at": st.get("updated_at"),
-                    "driver_km": _driver_km(st)})
+                    "driver_km": _driver_km(st), "driver_id": st.get("driver_id"), "assigned_driver": st.get("assigned_driver") or t.get("planned_driver"),
+                    "completed": st.get("completed"), "cancelled": st.get("cancelled"), "history": st.get("history") or [], "driver_note": st.get("driver_note"),
+                    "notes": [*t["notes"], *([st["driver_note"]] if st.get("driver_note") else [])]})
     return sorted(res, key=lambda t: (t.get("kind") == "custom", t["racecourse"], t["journey"]))
 
 
@@ -502,13 +532,302 @@ async def set_journey(body: JourneyIn, member: dict = Depends(require_perm("port
     return {"date": day, "today": today_local(), "trips": await trips(day)}
 
 
+# ---------------- journey amendments: the office plans, the driver records what happened, Accounts follows confirmed travel ----------------
+OFFICE = {"admin", "trainer", "racing_office"}
+RACING_CONFIRM_FROM = "2026-12-25"  # racing journeys from this day count in Accounts once the driver confirms the trip; earlier ones counted on ticks
+
+
+def _is_office(member: dict) -> bool:
+    return bool({member.get("role"), *(member.get("extra_roles") or [])} & OFFICE)
+
+
+def _guard(t: dict, member: dict, ticks: bool = False) -> bool:
+    """Who may change this journey now. Returns True when the change is an office correction of a completed journey."""
+    if t.get("cancelled"):
+        raise HTTPException(409, "This journey was cancelled")
+    if _is_office(member):
+        return bool(t.get("completed"))
+    if t.get("completed"):
+        raise HTTPException(409, "This journey is already completed — the racing office can correct it")
+    a = t.get("assigned_driver")
+    if a and a["id"] != member["user_id"]:
+        raise HTTPException(403, f"This journey is assigned to {a['name']}")
+    if (not ticks or t.get("kind") == "custom") and t.get("driver_id") and t["driver_id"] != member["user_id"]:
+        raise HTTPException(403, f"This journey is being recorded by {t.get('driver') or 'another driver'}")
+    return False
+
+
+def _ann(t: dict, member: dict) -> dict:
+    try:
+        _guard(t, member, ticks=True)
+        ok = True
+    except HTTPException:
+        ok = False
+    return {**t, "can_edit": ok, "office": _is_office(member)}
+
+
+async def _out(day: str, member: dict) -> dict:
+    return {"date": day, "today": today_local(), "trips": [_ann(t, member) for t in await trips(day)]}
+
+
+async def _one(day: str, trip_id: str, member: dict) -> dict:
+    return _ann(next(x for x in await trips(day) if x["id"] == trip_id), member)
+
+
+async def _trip(day: str, trip_id: str) -> dict:
+    t = next((x for x in await trips(day) if x["id"] == trip_id), None)
+    if not t:
+        raise HTTPException(404, "Journey not found — it may have moved or been changed, refresh")
+    return t
+
+
+def _hist(member: dict, action: str, detail: str, correction: bool = False) -> dict:
+    return {"at": now_iso(), "by": member.get("name"), "by_id": member["user_id"], "action": action, "detail": detail, **({"correction": True} if correction else {})}
+
+
+def _once(fn):
+    """A change resent after lost signal (same client_id) is applied once; the repeat just returns the current day."""
+    @functools.wraps(fn)
+    async def run(body, member):
+        cid = (body.client_id or "")[:80]
+        if cid and await db.transport_ops.find_one({"client_id": cid}, {"_id": 1}):
+            return await _out(_day(body.date), member)
+        r = await fn(body, member)
+        if cid:
+            await db.transport_ops.update_one({"client_id": cid}, {"$setOnInsert": {"client_id": cid, "by": member["user_id"], "at": now_iso(), "trip_id": getattr(body, "trip_id", None)}}, upsert=True)
+        return r
+    return run
+
+
+async def _save(t: dict, op: dict, entry: dict | None = None, extra_filter: dict | None = None):
+    """One update to the journey's own record (created on first change for a racing journey), with its history line."""
+    op.setdefault("$set", {}).update({"date": t["date"], "updated_at": now_iso(), **({} if t.get("kind") == "custom" else {"racecourse": t["racecourse"]})})
+    if t.get("kind") != "custom":
+        op.setdefault("$setOnInsert", {})["km_one_way"] = t["km_one_way"]
+    if entry:
+        op.setdefault("$push", {})["history"] = entry
+    return await db.transport_trips.update_one({"id": t["id"], **(extra_filter or {})}, op, upsert=not extra_filter)
+
+
+class StaffEditIn(BaseModel):
+    client_id: Optional[str] = None
+    date: str
+    trip_id: str
+    action: str  # add | remove
+    staff_id: str
+
+
+@router.post("/portal/transport/staff")
+@_once
+async def edit_trip_staff(body: StaffEditIn, member: dict = Depends(require_perm("portal.transport"))):
+    """The driver changes who travels (e.g. a sick groom replaced) on the same journey, before it is completed; every change is kept."""
+    day = _day(body.date)
+    t = await _trip(day, body.trip_id)
+    if body.action not in ("add", "remove"):
+        raise HTTPException(422, "Unknown change")
+    fix = _guard(t, member)
+    on = {s["id"] for s in t["staff"]}
+    if body.action == "add":
+        if body.staff_id in on:
+            raise HTTPException(409, "Already on this journey")
+        name = (await staff_named([body.staff_id]))[0]["name"]
+        op = {"$addToSet": {"staff_added": body.staff_id}, "$pull": {"staff_removed": body.staff_id}}
+    else:
+        if body.staff_id not in on:
+            raise HTTPException(404, "Not on this journey")
+        name = next(s["name"] for s in t["staff"] if s["id"] == body.staff_id)
+        op = {"$addToSet": {"staff_removed": body.staff_id}, "$pull": {"staff_added": body.staff_id}, "$unset": {f"staff.{body.staff_id}": ""}}
+    await _save(t, op, {**_hist(member, f"staff_{body.action}", f"{'Added' if body.action == 'add' else 'Removed'} {name} (staff)", fix), "id": body.staff_id, "name": name})
+    return await _one(day, t["id"], member)
+
+
+class HorseEditIn(BaseModel):
+    client_id: Optional[str] = None
+    date: str
+    trip_id: str
+    action: str  # add | remove
+    horse_id: str
+
+
+@router.post("/portal/transport/horse")
+@_once
+async def edit_trip_horse(body: HorseEditIn, member: dict = Depends(require_perm("portal.transport"))):
+    """A custom trip's horses can change before it is confirmed (or be corrected by the office). Racing runners come from the
+    declarations and Going Racing: a runner that stayed home is ticked Didn't go, never removed."""
+    day = _day(body.date)
+    t = await _trip(day, body.trip_id)
+    if t.get("kind") != "custom":
+        raise HTTPException(422, "Racing runners come from Going Racing — tick Didn't go for a horse that stayed home")
+    if body.action not in ("add", "remove"):
+        raise HTTPException(422, "Unknown change")
+    fix = _guard(t, member)
+    on = {h["id"] for h in t["horses"]}
+    if body.action == "add":
+        if body.horse_id in on:
+            raise HTTPException(409, "Already on this journey")
+        hs = await horses_by_id({body.horse_id})
+        if not hs:
+            raise HTTPException(422, "Unknown horse")
+        await require_active([body.horse_id])
+        name = hs[body.horse_id]["name"]
+        op = {"$pull": {"horses_removed": body.horse_id}}
+        if body.horse_id not in (await db.transport_trips.find_one({"id": t["id"]}, {"_id": 0, "horse_ids": 1}) or {}).get("horse_ids", []):
+            op["$addToSet"] = {"horses_added": body.horse_id}
+    else:
+        if body.horse_id not in on:
+            raise HTTPException(404, "Not on this journey")
+        if len(on) == 1:
+            raise HTTPException(409, "A trip needs at least one horse — cancel the trip instead")
+        name = next(h["name"] for h in t["horses"] if h["id"] == body.horse_id)
+        op = {"$addToSet": {"horses_removed": body.horse_id}, "$pull": {"horses_added": body.horse_id}, "$unset": {f"horses.{body.horse_id}": ""}}
+    await _save(t, op, {**_hist(member, f"horse_{body.action}", f"{'Added' if body.action == 'add' else 'Removed'} {name}", fix), "id": body.horse_id})
+    if fix or body.action == "remove":
+        await record_event(member["user_id"], "transport.amended", [body.horse_id], now_iso(),
+                           f"{'Added to' if body.action == 'add' else 'Removed from'} the trip to {t['racecourse']} on {day}{' (correction)' if fix else ''} — {member.get('name')}",
+                           ref={"collection": "transport_trips", "id": t["id"]}, status="observed")
+    return await _one(day, t["id"], member)
+
+
+class TripTextIn(BaseModel):
+    client_id: Optional[str] = None
+    date: str
+    trip_id: str
+    text: str = ""
+
+
+@router.post("/portal/transport/note")
+@_once
+async def trip_note(body: TripTextIn, member: dict = Depends(require_perm("portal.transport"))):
+    """The driver's own note on the journey, kept beside (never replacing) the note in the Going Racing instruction."""
+    day = _day(body.date)
+    t = await _trip(day, body.trip_id)
+    fix = _guard(t, member)
+    text = " ".join(body.text.split())[:500]
+    if text == (t.get("driver_note") or ""):
+        return await _one(day, t["id"], member)
+    await _save(t, {"$set": {"driver_note": text or None}}, _hist(member, "note", f"Note: {text}" if text else "Note removed", fix))
+    return await _one(day, t["id"], member)
+
+
+@router.post("/portal/transport/destination")
+@_once
+async def trip_destination(body: TripTextIn, member: dict = Depends(require_perm("portal.transport"))):
+    day = _day(body.date)
+    t = await _trip(day, body.trip_id)
+    if t.get("kind") != "custom":
+        raise HTTPException(422, "A racing journey's racecourse comes from Going Racing")
+    fix = _guard(t, member)
+    dest = " ".join(body.text.split())[:120]
+    if not dest:
+        raise HTTPException(422, "Enter the destination")
+    if dest != t["destination"]:
+        await _save(t, {"$set": {"destination": dest, "racecourse": dest}}, _hist(member, "destination", f"Destination changed from {t['destination']} to {dest}", fix))
+    return await _one(day, t["id"], member)
+
+
+class JourneyActionIn(BaseModel):
+    client_id: Optional[str] = None
+    date: str
+    trip_id: str
+    action: str  # complete | cancel | reinstate | reschedule | reassign
+    reason: Optional[str] = None
+    new_date: Optional[str] = None
+    driver_id: Optional[str] = None
+
+
+async def _complete(day: str, t: dict, member: dict):
+    c = t.get("completed")
+    if c and c.get("by_id") == member["user_id"]:
+        return  # the same confirmation sent twice (no signal, double tap)
+    _guard(t, member)
+    if c:
+        raise HTTPException(409, f"Already completed by {c.get('by')}")
+    if day > today_local():
+        raise HTTPException(422, "A trip can only be completed on or after its date")
+    went = [h for h in t["horses"] if h.get("went")]
+    if not went:
+        raise HTTPException(409, "Tick at least one horse that travelled before completing the trip")
+    await _save(t, {})
+    done = {"by": member.get("name"), "by_id": member["user_id"], "at": now_iso()}
+    r = await _save(t, {"$set": {"completed": done}}, _hist(member, "complete", "Trip completed"), {"completed": None, "cancelled": None})
+    if not r.modified_count:
+        now = await db.transport_trips.find_one({"id": t["id"]}, {"_id": 0, "completed": 1, "cancelled": 1}) or {}
+        if (now.get("completed") or {}).get("by_id") == member["user_id"]:
+            return
+        raise HTTPException(409, "This journey was cancelled" if now.get("cancelled") else f"Already completed by {(now.get('completed') or {}).get('by')}")
+    await record_event(member["user_id"], "transport.trip_completed", [h["id"] for h in went], now_iso(), f"Trip to {t['racecourse']} completed — {member.get('name')}",
+                       ref={"collection": "transport_trips", "id": t["id"]}, idem_key=f"tripdone|{t['id']}")
+
+
+@router.post("/portal/transport/action")
+@_once
+async def journey_action(body: JourneyActionIn, member: dict = Depends(require_perm("portal.transport"))):
+    """Completing a journey (its driver), and the office's reassign, cancel, reinstate and reschedule — always on the same journey record."""
+    import notify_ops
+    day = _day(body.date)
+    t = await _trip(day, body.trip_id)
+    if body.action == "complete":
+        await _complete(day, t, member)
+        return await _out(day, member)
+    if body.action not in ("cancel", "reinstate", "reschedule", "reassign"):
+        raise HTTPException(422, "Unknown action")
+    if not _is_office(member):
+        raise HTTPException(403, "Only Henry, an admin or the racing office can do this")
+    reason = " ".join((body.reason or "").split())[:300]
+    hids = [h["id"] for h in t["horses"]]
+    a = t.get("assigned_driver") or ({"id": t["driver_id"], "name": t.get("driver")} if t.get("driver_id") else None)
+    if body.action == "cancel":
+        if t.get("cancelled"):
+            return await _out(day, member)
+        if t.get("completed"):
+            raise HTTPException(409, "This journey is completed — correct it instead")
+        if not reason:
+            raise HTTPException(422, "Give a reason for cancelling")
+        await _save(t, {"$set": {"cancelled": {"by": member.get("name"), "by_id": member["user_id"], "at": now_iso(), "reason": reason}}}, _hist(member, "cancel", f"Cancelled — {reason}"))
+        await record_event(member["user_id"], "transport.cancelled", hids, now_iso(), f"Trip to {t['racecourse']} on {day} cancelled — {reason} ({member.get('name')})",
+                           ref={"collection": "transport_trips", "id": t["id"]}, status="observed", idem_key=f"tripcancel|{t['id']}|{len(t['history'])}")
+        await notify_ops.trip_changed(t, f"cancelled — {reason}", {a["id"]} if a else None, member, f"cancel:{len(t['history'])}")
+    elif body.action == "reinstate":
+        if not t.get("cancelled"):
+            raise HTTPException(409, "This journey is not cancelled")
+        await db.transport_trips.update_one({"id": t["id"]}, {"$unset": {"cancelled": ""}, "$set": {"updated_at": now_iso()},
+                                                              "$push": {"history": _hist(member, "reinstate", "Reinstated" + (f" — {reason}" if reason else ""))}})
+    elif body.action == "reschedule":
+        _guard(t, member)
+        if t.get("kind") != "custom":
+            raise HTTPException(422, "A racing journey follows its race date — post a new Going Racing instruction for another race")
+        if t.get("completed"):
+            raise HTTPException(409, "This journey is completed — correct it instead")
+        nd = _day(body.new_date or "")
+        if nd == day or not reason:
+            raise HTTPException(422, "Choose a different date and give a reason")
+        await db.transport_trips.update_one({"id": t["id"]}, {"$set": {"date": nd, "updated_at": now_iso()}, "$push": {"history": _hist(member, "reschedule", f"Moved from {day} to {nd} — {reason}")}})
+        await record_event(member["user_id"], "transport.rescheduled", hids, now_iso(), f"Trip to {t['racecourse']} moved from {day} to {nd} — {reason} ({member.get('name')})",
+                           ref={"collection": "transport_trips", "id": t["id"]}, status="observed", idem_key=f"tripmove|{t['id']}|{len(t['history'])}")
+        await notify_ops.trip_changed({**t, "date": nd}, f"moved to {nd} — {reason}", {a["id"]} if a else None, member, f"move:{len(t['history'])}")
+    else:
+        if t.get("cancelled"):
+            raise HTTPException(409, "This journey was cancelled")
+        d = await driver_named(body.driver_id or "")
+        if a and a["id"] == d["id"]:
+            return await _out(day, member)
+        fix = bool(t.get("completed"))
+        was = (a or {}).get("name") or "nobody"
+        st = {"assigned_driver": d, **({"driver_id": d["id"], "driver_name": d["name"]} if fix else {})}
+        op = {"$set": st, **({} if fix else {"$unset": {"driver_id": "", "driver_name": ""}})}
+        await _save(t, op, _hist(member, "reassign", f"{'Driver corrected' if fix else 'Reassigned'} from {was} to {d['name']}" + (f" — {reason}" if reason else ""), fix))
+        if not fix:
+            await notify_ops.trip_changed(t, f"assigned to you (was {was})", {d["id"]}, member, f"assign:{len(t['history'])}")
+    return await _out(day, member)
+
+
 @router.get("/portal/transport")
 async def transport_day(date: str = "", member: dict = Depends(require_perm("portal.transport"))):
-    day = _day(date)
-    return {"date": day, "today": today_local(), "trips": await trips(day)}
+    return await _out(_day(date), member)
 
 
 class TickIn(BaseModel):
+    client_id: Optional[str] = None
     date: str
     racecourse: str
     kind: str  # horse | staff
@@ -516,9 +835,48 @@ class TickIn(BaseModel):
     went: Optional[bool] = None
     weight_kg: Optional[float] = None
     trip_id: Optional[str] = None  # which lorry, when there is more than one to the same racecourse
+    reason: Optional[str] = None  # why a planned horse did not travel
+
+
+async def _own_journey(day: str, t: dict, body, member: dict) -> dict:
+    """Each driver ticks the horses they carried: a horse ticked by a second driver at the same racecourse moves to that driver's own journey
+    (its own trip id, staff, km and completion). Routine single-lorry trips never move; historical journeys are untouched."""
+    if t.get("kind") == "custom" or body.kind != "horse" or (body.went is None and body.weight_kg is None) or not _is_driver(member):
+        return t  # office users (trainer, racing office, admin) correct a tick in place, never start a journey
+    st = await db.transport_trips.find_one({"id": t["id"]}, {"_id": 0, "driver_id": 1, "driver_name": 1}) or {}
+    owner = st.get("driver_id") or (f"name:{st['driver_name']}" if st.get("driver_name") else (t.get("assigned_driver") or {}).get("id"))
+    if owner in (member["user_id"], f"name:{member.get('name')}"):
+        return t
+    h = next(x for x in t["horses"] if x["id"] == body.id)
+    if owner and (h.get("went") is not None or h.get("weight_kg") is not None):
+        raise HTTPException(409, f"{h['name']} is already recorded by {st.get('driver_name') or 'another driver'} on their journey")
+    same = [x for x in await trips(day) if x.get("kind") != "custom" and x["racecourse"] == t["racecourse"]]
+    mine = None
+    for x in same:
+        if x["id"] != t["id"] and (await _owned_by(x["id"], member) or (x.get("assigned_driver") or {}).get("id") == member["user_id"]):
+            mine = x
+            break
+    if not owner and (not mine or await db.transport_journeys.find_one({"date": day, "racecourse": t["racecourse"], "horse_id": body.id}, {"_id": 1})):
+        return t  # nobody's journey yet and this driver has none here (or it was placed on this journey deliberately): tick in place
+    used = {x["journey"] for x in same} | {j["journey"] for j in await find_all("transport_journeys", {"date": day, "racecourse": t["racecourse"]})}
+    n = mine["journey"] if mine else max(used | {1}) + 1
+    await db.transport_journeys.update_one({"date": day, "racecourse": t["racecourse"], "horse_id": body.id},
+                                           {"$set": {"journey": n, "by": member.get("name"), "at": now_iso(), "auto": True}}, upsert=True)
+    await db.transport_trips.update_one({"id": t["id"]}, {"$unset": {f"horses.{body.id}": ""}})
+    return next(x for x in await trips(day) if x["id"] == _trip_id(day, t["racecourse"], n))
+
+
+def _is_driver(member: dict) -> bool:
+    return "driver" in {member.get("role"), *(member.get("extra_roles") or [])}
+
+
+async def _owned_by(trip_id: str, member: dict) -> bool:
+    st = await db.transport_trips.find_one({"id": trip_id}, {"_id": 0, "driver_id": 1, "driver_name": 1}) or {}
+    return st.get("driver_id") == member["user_id"] or (not st.get("driver_id") and st.get("driver_name") == member.get("name"))
 
 
 @router.post("/portal/transport/tick")
+@_once
 async def transport_tick(body: TickIn, member: dict = Depends(require_perm("portal.transport"))):
     day = _day(body.date)
     t = next((x for x in await trips(day) if (x["id"] == body.trip_id if body.trip_id else x["racecourse"] == body.racecourse and x["journey"] == 1)), None)
@@ -528,22 +886,40 @@ async def transport_tick(body: TickIn, member: dict = Depends(require_perm("port
         raise HTTPException(422, "Enter the weight in kg (250–800)")
     if day > today_local():
         raise HTTPException(422, "Tick on the day of racing")
+    fix = _guard(t, member, ticks=True)
+    t = await _own_journey(day, t, body, member)
     key = f"{'horses' if body.kind == 'horse' else 'staff'}.{body.id}"
-    upd = {f"{key}.by": member.get("name"), f"{key}.at": now_iso(), "driver_name": member.get("name"), "updated_at": now_iso(), "date": day, "racecourse": body.racecourse}
+    upd = {f"{key}.by": member.get("name"), f"{key}.at": now_iso(), "updated_at": now_iso(), "date": day, "racecourse": body.racecourse}
+    st = await db.transport_trips.find_one({"id": t["id"]}, {"_id": 0, "driver_id": 1, "driver_name": 1}) or {}
+    if _is_driver(member) and not fix and (await _owned_by(t["id"], member) or not (st.get("driver_id") or st.get("driver_name")) and (t.get("assigned_driver") or {}).get("id") in (None, member["user_id"])):  # the journey's driver is the one who started it (or was assigned)
+        upd.update({"driver_name": member.get("name"), "driver_id": member["user_id"]})
     if body.went is not None:
         upd[f"{key}.went"] = body.went
+    reason = " ".join((body.reason or "").split())[:300]
+    if body.went is False and reason:
+        upd[f"{key}.reason"] = reason
+    name = next(x["name"] for x in t["horses" if body.kind == "horse" else "staff"] if x["id"] == body.id)
+    entry = None
+    if fix or reason:
+        what = "travelled" if body.went else "did not travel" + (f" — {reason}" if reason else "") if body.went is not None else f"weight {body.weight_kg:g} kg"
+        entry = {**_hist(member, "tick", f"{name}: {what}", fix), "id": body.id}
     if body.weight_kg is not None:
         upd[f"{key}.weight_kg"] = round(body.weight_kg, 1)  # a weight alone is not taken as proof the horse travelled (Went is ticked separately)
     op = {"$set": upd, "$setOnInsert": {"km_one_way": t["km_one_way"]}}
+    if body.went:
+        op["$unset"] = {f"{key}.reason": ""}
     p = None
     if body.kind == "horse" and (body.went is not None or body.weight_kg is not None):  # owed to the horse's record, cleared only once written
         p = {"token": uid(), "at": now_iso(), "horse_id": body.id, "went": body.went, "weight_kg": round(body.weight_kg, 1) if body.weight_kg is not None else None,
-             "by": member["user_id"], "by_name": member.get("name"), "date": day, "racecourse": body.racecourse}
+             "by": member["user_id"], "by_name": member.get("name"), "date": day, "racecourse": t["racecourse"], **({"reason": reason} if reason and body.went is False else {}),
+             **({"correction": True} if fix else {})}
         op["$push"] = {"pending": p}
+    if entry:
+        op.setdefault("$push", {})["history"] = entry
     await db.transport_trips.update_one({"id": t["id"]}, op, upsert=True)
     if p:
         await _travel_effects(t["id"], p)
-    return next(x for x in await trips(day) if x["id"] == t["id"])
+    return await _one(day, t["id"], member)
 
 
 async def _travel_effects(trip_id: str, p: dict):
@@ -552,7 +928,7 @@ async def _travel_effects(trip_id: str, p: dict):
     hid, day, course = p["horse_id"], p["date"], p["racecourse"]
     if p.get("went") is not None:
         await record_event(p["by"], "transport.travelled" if p["went"] else "transport.not_travelled", [hid], p["at"],
-                           f"{'Travelled' if p['went'] else 'Did not travel'} to {course} — confirmed by {p.get('by_name')} (lorry portal)",
+                           f"{'Corrected: ' if p.get('correction') else ''}{'Travelled' if p['went'] else 'Did not travel'} to {course}{' — ' + p['reason'] if p.get('reason') else ''} — {'corrected' if p.get('correction') else 'confirmed'} by {p.get('by_name')} (lorry portal)",
                            ref={"collection": "transport_trips", "id": trip_id}, status="confirmed" if p["went"] else "observed", idem_key=f"trip|{p['token']}")
     if p.get("weight_kg") is not None:  # the racing weight also goes in the horse's weights (one reading per trip, corrected in place)
         cid, kg = f"trip|{trip_id}|{hid}", p["weight_kg"]
@@ -633,7 +1009,7 @@ async def accounts_day(date: str = "", member: dict = Depends(require_perm("acco
         for h in t["horses"]:
             if h.get("went"):
                 went.append({"id": h["id"], "name": h["name"], "weight_kg": h.get("weight_kg"), "hri": h.get("hri"), **(await own(h["id"]))})
-        if went and (t.get("kind") != "custom" or t.get("completed")):  # a custom trip counts once the driver has confirmed it complete
+        if went and not t.get("cancelled") and (t.get("completed") or (t.get("kind") != "custom" and day < RACING_CONFIRM_FROM)):  # counts once the driver confirms the trip complete
             trip_rows.append({"id": f"trip:{t['id']}", "racecourse": t["racecourse"], "kind": t.get("kind", "racing"), "journey": t["journey"], "km_return": t["km_return"],
                               "km_set": t["km_one_way"] is not None, "driver_km": t.get("driver_km"), "driver": t["driver"], "horses": went,
                               "staff": [s["name"] for s in t["staff"] if s.get("went")], "notes": t.get("notes") or [], "amount": None, "chargeability": "rule_to_agree",
@@ -681,7 +1057,7 @@ async def custom_trip(body: CustomTripIn, member: dict = Depends(require_perm("p
     tid = f"custom|{body.client_id}"
     doc = {"id": tid, "kind": "custom", "date": day, "racecourse": dest, "destination": dest, "horse_ids": list(dict.fromkeys(body.horse_ids)),
            "staff_ids": list(dict.fromkeys(body.staff_ids)), "notes": (body.notes or "").strip()[:500] or None, "created_by": member["user_id"],
-           "created_by_name": member.get("name"), "driver_name": member.get("name"), "created_at": now_iso(), "updated_at": now_iso(), "km_one_way": None}
+           "created_by_name": member.get("name"), "driver_name": member.get("name"), "driver_id": member["user_id"], "created_at": now_iso(), "updated_at": now_iso(), "km_one_way": None}
     if total is not None:
         doc["driver_km"] = {"value": round(total, 1), "by": member.get("name"), "at": now_iso(), "kind": "total_trip"}
     r = await db.transport_trips.update_one({"id": tid}, {"$setOnInsert": doc}, upsert=True)  # a resend (no signal) is the same trip
@@ -692,12 +1068,14 @@ async def custom_trip(body: CustomTripIn, member: dict = Depends(require_perm("p
 
 
 class TripActionIn(BaseModel):
+    client_id: Optional[str] = None
     date: str
     trip_id: str
     action: str  # complete | cancel
 
 
 @router.post("/portal/transport/custom/action")
+@_once
 async def custom_trip_action(body: TripActionIn, member: dict = Depends(require_perm("portal.transport"))):
     day = _day(body.date)
     t = next((x for x in await trips(day) if x["id"] == body.trip_id and x.get("kind") == "custom"), None)
@@ -705,24 +1083,20 @@ async def custom_trip_action(body: TripActionIn, member: dict = Depends(require_
         raise HTTPException(404, "Trip not found")
     went = [h for h in t["horses"] if h.get("went")]
     if body.action == "complete":
-        if day > today_local():
-            raise HTTPException(422, "A trip can only be completed on or after its date")
-        if not went:
-            raise HTTPException(409, "Tick at least one horse that travelled before completing the trip")
-        r = await db.transport_trips.update_one({"id": t["id"], "completed": None}, {"$set": {"completed": {"by": member.get("name"), "at": now_iso()}, "updated_at": now_iso()}})
-        if r.modified_count:
-            await record_event(member["user_id"], "transport.trip_completed", [h["id"] for h in went], now_iso(), f"Trip to {t['destination']} completed — {member.get('name')}",
-                               ref={"collection": "transport_trips", "id": t["id"]}, idem_key=f"tripdone|{t['id']}")
-    elif body.action == "cancel":
+        await _complete(day, t, member)
+    elif body.action == "cancel":  # the driver withdraws their own trip that never happened
+        _guard(t, member)
         if went or t.get("completed"):
             raise HTTPException(409, "Horses are already ticked as travelled — untick them first")
-        await db.transport_trips.update_one({"id": t["id"]}, {"$set": {"withdrawn": True, "withdrawn_by": member.get("name"), "withdrawn_at": now_iso()}})
+        await db.transport_trips.update_one({"id": t["id"]}, {"$set": {"withdrawn": True, "withdrawn_by": member.get("name"), "withdrawn_at": now_iso()},
+                                                              "$push": {"history": _hist(member, "withdraw", "Trip withdrawn by its driver")}})
     else:
         raise HTTPException(422, "Unknown action")
-    return {"date": day, "today": today_local(), "trips": await trips(day)}
+    return await _out(day, member)
 
 
 class DriverMilesIn(BaseModel):
+    client_id: Optional[str] = None
     date: str
     trip_id: str
     km: Optional[float] = None
@@ -730,17 +1104,20 @@ class DriverMilesIn(BaseModel):
 
 
 @router.post("/portal/transport/miles")
+@_once
 async def driver_miles(body: DriverMilesIn, member: dict = Depends(require_perm("portal.transport"))):
     """The driver's actual total trip distance in km, kept alongside (never replacing) the standard racecourse distance."""
     day = _day(body.date)
-    t = next((x for x in await trips(day) if x["id"] == body.trip_id), None)
+    t = await _trip(day, body.trip_id)
     km = _km(body.km, body.miles)
-    if not t or km is None or not 0 <= km <= 3200:
+    if km is None or not 0 <= km <= 3200:
         raise HTTPException(422, "Trip or distance not valid")
+    fix = _guard(t, member)
     v = {"value": round(km, 1), "by": member.get("name"), "at": now_iso()}
-    await db.transport_trips.update_one({"id": t["id"]}, {"$set": {"driver_km": {**v, "kind": "total_trip"}, "date": day, "racecourse": t["racecourse"], "updated_at": now_iso()},
-                                                           "$setOnInsert": {"km_one_way": t["km_one_way"]}, "$push": {"km_history": v}}, upsert=True)
-    return {"date": day, "today": today_local(), "trips": await trips(day)}
+    old = (t.get("driver_km") or {}).get("value")
+    await _save(t, {"$set": {"driver_km": {**v, "kind": "total_trip"}}, "$push": {"km_history": v}},
+                _hist(member, "km", f"Actual km {old:g} → {v['value']:g}" if old is not None else f"Actual km {v['value']:g}", fix))
+    return await _out(day, member)
 
 
 # ---------------- Chiropractor and Physio: the shared professional portal ----------------

@@ -181,6 +181,12 @@ export const outbox = {
       window.dispatchEvent(new CustomEvent("ya:med", { detail: { item } }));
       return null;
     }
+    if (item.type === "transport") {  // a Driver Portal change made without signal: sent once (the server ignores a repeat of the same change)
+      await api.post(item.url, { ...item.payload, client_id: item.client_id }, by);
+      outbox.remove(item.client_id);
+      window.dispatchEvent(new CustomEvent("ya:transport", { detail: { item } }));
+      return null;
+    }
     const at = { client_created_at: item.created_at };
     const r = item.type === "structured"
       ? await api.post(`/channels/${item.channel_id}/structured`, { client_id: item.client_id, ...item.payload, ...at }, by)

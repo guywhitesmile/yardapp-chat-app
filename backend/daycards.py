@@ -65,5 +65,6 @@ async def racing(day: str) -> list:
     import portals
     return [{"id": t["id"], "kind": t.get("kind", "racing"), "driver_km": t.get("driver_km"), "completed": t.get("completed"),
              "racecourse": t["racecourse"], "km_return": t["km_return"], "driver": t["driver"], "notes": t["notes"],
-             "horses": [{"id": h["id"], "name": h["name"], "went": h.get("went"), "weight_kg": h.get("weight_kg"), "hri": h.get("hri")} for h in t["horses"]],
-             "staff": [{"id": s["id"], "name": s["name"], "went": s.get("went")} for s in t["staff"]]} for t in await portals.trips(day)]
+             "horses": [{"id": h["id"], "name": h["name"], "went": h.get("went"), "weight_kg": h.get("weight_kg"), "hri": h.get("hri"), "reason": h.get("reason")} for h in t["horses"]],
+             "staff": [{"id": s["id"], "name": s["name"], "went": s.get("went")} for s in t["staff"]], "history": t.get("history") or [], "cancelled": t.get("cancelled"), "assigned_driver": t.get("assigned_driver"), "planned_driver": t.get("planned_driver"),
+             "messages": t.get("messages") or [], "journey": t.get("journey", 1)} for t in await portals.trips(day)]

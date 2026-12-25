@@ -63,6 +63,7 @@ class EntryIn(BaseModel):
     amount_left: Optional[str] = None  # Leavers: scoops left
     racecourse: Optional[str] = None  # Going Racing
     staff_ids: Optional[list[str]] = None
+    driver_id: Optional[str] = None  # Going Racing: the planned driver (optional, an active Driver-role employee)
 
     @field_validator("note")
     @classmethod
@@ -108,7 +109,7 @@ def _line(t: str, name: str, e: dict) -> str:
         s = f"{name} — left {scoops(v['amount_left'])}" + (f" · {v['temperature_c']:g}°" if v.get("temperature_c") is not None else "")
         return f"{s} — {e['note']}" if e.get("note") else s
     if f == "racing":
-        s = f"{name} — {e['values']['racecourse']} {_dm(e['values']['race_date'])}"
+        s = f"{name} — {e['values']['racecourse']} {_dm(e['values']['race_date'])}" + (f" — driver {e['values']['driver']['name']}" if e['values'].get('driver') else "")
         return f"{s} — {e['note']}" if e.get("note") else s
     to = lambda d: f"to {_dm(d)}" if d else "onwards, until stopped"  # noqa: E731
     s = f"{name} — {_dm(e['start_date'])} {to(e['last_date'])}" if f == "dates" else f"{name} — {e['temperature']:g}°" if f == "temperature" else name
@@ -388,7 +389,8 @@ async def _validate(member, body: StructuredIn) -> list[dict]:
             if not decl:  # only horses HRI shows as declared for that day and course
                 raise HTTPException(422, f"{h['name']} is not declared at {e.racecourse} on that day in HRI")
             staff = await portals.staff_named(e.staff_ids or [])
-            vals = {"race_date": e.race_date, "racecourse": e.racecourse, "staff": staff, **({"note": e.note} if e.note else {}),
+            drv = await portals.driver_named(e.driver_id) if e.driver_id else None
+            vals = {"race_date": e.race_date, "racecourse": e.racecourse, "staff": staff, **({"driver": drv} if drv else {}), **({"note": e.note} if e.note else {}),
                     **({"race": decl.get("race"), "off_time": decl.get("off_time")} if decl.get("race") or decl.get("off_time") else {})}
             out.append({"horse_id": h["id"], "horse_name": h["name"], "values": vals, "note": e.note})
             continue

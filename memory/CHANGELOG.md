@@ -769,3 +769,11 @@
 - Tests: evidence_accounts_redesign.py 36/36 at 360/390/430; Accounts-related audit tests 370 passed / 0 failed.
 
 
+
+## 2026-12-25 — Transport: numbered lorries removed, Going Racing race times, planned driver/staff, full amendment workflow
+- Lorry 1/2/3 removed from Driver Portal, Dailies and Accounts; each driver ticks the horses they carried (own journey, own trip ID); legacy `journey` values kept.
+- Going Racing: "Race Time: 1.40pm" (HRI off-time, TBC if none) under each declared horse; optional Driver (Driver-role employees) and Staff travelling (searchable). Assigned driver alerted and gets the journey pre-filled.
+- Journey amendments (backend/portals.py): `_guard` (who may change it), unified `history` on the journey record, endpoints /portal/transport/staff, /horse (custom), /note, /destination, /action (complete | cancel | reinstate | reschedule | reassign), tick `reason` for Didn't go, `_once` client_id replay protection (transport_ops, unique). Racing journeys need Trip completed for Accounts from 2026-12-25 (RACING_CONFIRM_FROM). Cancelled journeys: no Accounts row, no reminder; reminders go to each journey's assigned driver; alerts for reassignment/cancel/move (notify_ops.trip_changed) and send-time relevance (old driver's alerts suppressed).
+- Frontend: components/JourneyEditor.jsx (shared by Driver Portal and Henry's Dailies "Manage / Correct journey"), outbox type "transport" for no-signal changes; horse history shows reason, cancellation and changes.
+- Tests: full audit regression 499 passed / 0 failed (capacity load test excluded: needs AUDIT_CAPACITY); new t60–t63 (11 scenario tests); evidence_transport_workflow 14/14, evidence_driver_portal 18/18, evidence_accounts_redesign 36/36. Report: audit/TRANSPORT_WORKFLOW_REPORT_2026-12-25.md. Existing tests updated only where Accounts now requires Trip completed for racing.
+

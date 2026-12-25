@@ -9,8 +9,9 @@ import { DailiesHeader, useDay } from "@/pages/Dailies";
 import { OutcomeMenu, OutcomeNote } from "@/components/OutcomeMenu";
 import { DropCard } from "@/pages/DailyCategory";
 import { MedChecklist } from "@/components/MedChecklist";
+import { Journey } from "@/components/JourneyEditor";
 
-const Tick = ({ on, onClick, testid, disabled }) => (
+export const Tick = ({ on, onClick, testid, disabled }) => (
   <button type="button" onClick={onClick} disabled={disabled} aria-pressed={on} data-testid={testid}
     className={`h-11 w-11 shrink-0 grid place-items-center rounded-[12px] border-2 transition-colors active:scale-95 ${on ? "bg-[#15803D] border-[#15803D] text-white" : "bg-white border-[#c9d4c4] text-transparent"} disabled:opacity-50`}>
     <Check className="h-6 w-6" strokeWidth={3} />
@@ -208,7 +209,7 @@ export function HriResult({ r, testid }) {
     {r.ran ? `Ran${r.place ? ` · ${r.place}` : ""}` : "Did not run"}</span>;
 }
 
-function Weight({ h, save }) {
+export function Weight({ h, save }) {
   const [v, setV] = useState(h.weight_kg != null ? String(h.weight_kg) : "");
   const commit = () => {
     const n = parseFloat(v.replace(",", "."));
@@ -225,63 +226,8 @@ function Weight({ h, save }) {
   );
 }
 
-function Trip({ t, date, setTrip, setDay, future }) {
-  const send = async (kind, id, body) => {
-    try { setTrip((await api.post("/portal/transport/tick", { date, racecourse: t.racecourse, trip_id: t.id, kind, id, ...body })).data); } catch (e) { toast.error(errMsg(e)); }
-  };
-  const lorry = async (id, journey) => {
-    try { setDay((await api.post("/portal/transport/journey", { date, racecourse: t.racecourse, horse_id: id, journey })).data); } catch (e) { toast.error(errMsg(e)); }
-  };
-  return (
-    <section className="rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1]" data-testid={`trip-${t.racecourse}${t.journey > 1 ? `-${t.journey}` : ""}`}>
-      <div className="px-4 py-3 text-white" style={{ background: t.kind === "custom" ? "#4b5d3a" : "#2b3d57" }}>
-        <h2 className="text-[22px] font-extrabold tracking-[-0.2px]">{t.racecourse}{t.journey > 1 && <span className="text-white/70"> · lorry {t.journey}</span>}{t.kind === "custom" && <span className="text-white/70 text-[14px] font-semibold"> · own trip</span>}</h2>
-        <p className="text-[13.5px] text-white/80" data-testid={`trip-miles-${t.racecourse}`}>{t.kind === "custom" ? "Non-racing journey" : t.km_return != null ? `${t.km_return} km there & back (standard)` : "Distance not set yet"}
-          {t.driver_km && <span data-testid={`trip-driver-miles-${t.id}`}> · driver: {t.driver_km.value} km total</span>}</p>
-      </div>
-      <p className="flex items-center gap-1.5 px-4 pt-3 pb-1 text-[12px] font-bold uppercase tracking-[0.05em] text-[#6b746d]"><Truck className="h-3.5 w-3.5" />Horses on the lorry · {t.horses.filter((h) => h.went).length}/{t.horses.length}</p>
-      {t.horses.map((h) => (
-        <div key={h.id} className="flex items-center gap-3 px-4 py-2 border-t border-[#eef0ea]" data-testid={`trip-horse-${h.id}`}>
-          <Tick on={!!h.went} onClick={() => send("horse", h.id, { went: !h.went })} disabled={future} testid={`trip-horse-tick-${h.id}`} />
-          <b className="flex-1 min-w-0 text-[16px] font-bold text-[#18261e] break-words leading-[1.2]">{h.name} <HriResult r={h.hri} testid={`trip-hri-${h.id}`} /></b>
-          {!future && <Weight h={h} save={(b) => send("horse", h.id, b)} />}
-          {!h.went && h.weight_kg == null && (
-            <select value={t.journey} onChange={(e) => lorry(h.id, Number(e.target.value))} aria-label="Lorry" className="h-8 rounded-[8px] border border-[#d9ddd3] bg-white text-[12.5px] text-[#56625a] px-1" data-testid={`trip-lorry-${h.id}`}>
-              {[1, 2, 3].map((n) => <option key={n} value={n}>Lorry {n}</option>)}
-            </select>)}
-        </div>
-      ))}
-      <p className="flex items-center gap-1.5 px-4 pt-3 pb-1 text-[12px] font-bold uppercase tracking-[0.05em] text-[#6b746d] border-t border-[#e7e8e1]"><Users className="h-3.5 w-3.5" />Staff going · {t.staff.filter((s) => s.went).length}/{t.staff.length}</p>
-      {!t.staff.length && <p className="px-4 pb-3 text-[14px] text-[#8a948c]">No staff named in the chat</p>}
-      {t.staff.map((s) => (
-        <div key={s.id} className="flex items-center gap-3 px-4 py-2 border-t border-[#eef0ea]" data-testid={`trip-staff-${s.id}`}>
-          <Tick on={!!s.went} onClick={() => send("staff", s.id, { went: !s.went })} disabled={future} testid={`trip-staff-tick-${s.id}`} />
-          <span className="flex-1 text-[16px] font-semibold text-[#18261e]">{s.name}</span>
-        </div>
-      ))}
-      {t.notes.length > 0 && <p data-testid={`trip-notes-${t.id}`} className="px-4 py-2.5 border-t border-[#e7e8e1] text-[13.5px] text-[#56625a]">{t.notes.join(" · ")}</p>}
-      {!future && <TripFoot t={t} date={date} setDay={setDay} />}
-    </section>
-  );
-}
-
-// actual total trip mileage (kept beside the standard distance), and completion of a driver's own trip
-function TripFoot({ t, date, setDay }) {
-  const [miles, setMiles] = useState("");
-  const post = async (url, body) => { try { setDay((await api.post(url, { date, trip_id: t.id, ...body })).data); } catch (e) { toast.error(errMsg(e)); } };
-  return (
-    <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 border-t border-[#e7e8e1]">
-      <input value={miles} onChange={(e) => setMiles(e.target.value)} inputMode="decimal" placeholder="Total trip km" className="w-[130px] h-10 rounded-[10px] border border-[#cfd8cc] px-2 text-[15px]" data-testid={`trip-miles-input-${t.id}`} />
-      <button type="button" onClick={() => { const n = parseFloat(miles); if (n >= 0) post("/portal/transport/miles", { km: n }); }} className="h-10 px-3 rounded-[10px] border border-[#cfd8cc] text-[13.5px] font-semibold" data-testid={`trip-miles-save-${t.id}`}>Save km</button>
-      {t.kind === "custom" && (t.completed ? <span className="text-[13px] font-semibold text-[#15803D]" data-testid={`trip-completed-${t.id}`}>Completed · {t.completed.by}</span> : <>
-        <button type="button" onClick={() => post("/portal/transport/custom/action", { action: "complete" })} className="h-10 px-3 rounded-[10px] bg-[#15803D] text-white text-[13.5px] font-semibold" data-testid={`trip-complete-${t.id}`}>Trip completed</button>
-        <button type="button" onClick={() => post("/portal/transport/custom/action", { action: "cancel" })} className="h-10 px-3 text-[13.5px] font-semibold text-[#B42318]" data-testid={`trip-cancel-${t.id}`}>Cancel trip</button></>)}
-    </div>
-  );
-}
-
 // type to find a horse or person instead of scrolling the whole yard; picked ones stay listed with a cross to remove
-function PickSearch({ items, picked, onToggle, placeholder, tid, chip }) {
+export function PickSearch({ items, picked, onToggle, placeholder, tid, chip }) {
   const [q, setQ] = useState("");
   const n = q.trim().toLowerCase();
   const hits = n ? items.filter((x) => x.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(n)) || x.name.toLowerCase().includes(n)) : [];
@@ -348,13 +294,13 @@ export function TransportPortal({ me, back }) {
         <ErrorNote error={error} />
         {data && <NewTrip date={date} setDay={setDay} />}
         {loading && !data ? <Spinner /> : !trips.length ? <Empty testid="transport-empty">No trips on this day</Empty>
-          : [["racing", "Racing trips"], ["custom", "Own trips"]].map(([k, l]) => {
+          : [["racing", "Racing trips"], ["custom", "Custom trips"]].map(([k, l]) => {
             const ts = trips.filter((t) => (t.kind === "custom" ? "custom" : "racing") === k);
             if (!ts.length) return null;
             const went = ts.reduce((n, t) => n + t.horses.filter((h) => h.went).length, 0), all = ts.reduce((n, t) => n + t.horses.length, 0);
             return (<div key={k} className="space-y-3" data-testid={`transport-section-${k}`}>
               <p className="flex items-baseline justify-between px-1 text-[13px] font-bold uppercase tracking-[0.05em] text-[#6b746d]"><span>{l} · {ts.length}</span><span className="normal-case tracking-normal font-semibold tnum" data-testid={`transport-section-${k}-count`}>{went}/{all} horses ticked</span></p>
-              {ts.map((t) => <Trip key={t.id} t={t} date={date} setTrip={setTrip} setDay={setDay} future={date > data.today} />)}
+              {ts.map((t) => <Journey key={t.id} t={t} date={date} setTrip={setTrip} setDay={setDay} future={date > data.today} same={ts.filter((x) => x.racecourse === t.racecourse).length > 1} />)}
             </div>);
           })}
         {data && date > data.today && trips.length > 0 && <p className="text-[12.5px] text-[#8a948c] text-center">Planned — tick horses, weights and staff on the day</p>}

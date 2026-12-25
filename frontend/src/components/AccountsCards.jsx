@@ -96,7 +96,7 @@ const tripDist = (t) => (t.driver_km ? { v: t.driver_km.value, s: "Driver-report
 
 export function TripRow({ t, i, nth, onOpen }) {
   const d = tripDist(t), n = t.horses.length;
-  const sub = [tripKind(t), `${n} horse${n === 1 ? "" : "s"}`, t.journey > 1 && `Lorry ${t.journey}`, nth && !(t.journey > 1) && nth].filter(Boolean).join(" · ");
+  const sub = [tripKind(t), `${n} horse${n === 1 ? "" : "s"}`, nth].filter(Boolean).join(" · ");
   return <Row title={t.racecourse} sub={sub} onOpen={onOpen} testid={`acct-trip-${i}`} flag={t.review ? "Check before charging" : null}
     warn={t.horses.some((h) => h.owner_status?.warning) ? "Owner to check" : null}
     right={d ? <b className="text-[15.5px] font-bold tnum text-[#18261e]" data-testid={`acct-trip-miles-${i}`}>{d.v} km</b> : <small className={`text-[12.5px] font-semibold ${AMBER}`} data-testid={`acct-trip-miles-${i}`}>Distance not set</small>}
@@ -106,7 +106,7 @@ export function TripRow({ t, i, nth, onOpen }) {
 export function TripSheet({ t, i, nth, onClose }) {
   const d = tripDist(t);
   return (
-    <AcctSheet title={t.racecourse} sub={`${tripKind(t)}${t.kind === "custom" ? " · Non-racing" : ""}${t.journey > 1 ? ` · Lorry ${t.journey}` : nth ? ` · ${nth}` : ""}`} onClose={onClose} testid="acct-trip-sheet">
+    <AcctSheet title={t.racecourse} sub={`${tripKind(t)}${t.kind === "custom" ? " · Non-racing" : ""}${nth ? ` · ${nth}` : ""}`} onClose={onClose} testid="acct-trip-sheet">
       <div className="flex items-center justify-between gap-3 rounded-[12px] bg-[#f4f5f0] px-3.5 py-3" data-testid={`acct-trip-sheet-km-${i}`}>
         <small className="text-[13px] text-[#56625a]">{d ? d.s : "Distance"}</small>
         {d ? <b className="text-[20px] font-extrabold tnum text-[#18261e]">{d.v} km</b> : <b className={`text-[13.5px] font-semibold text-right ${AMBER}`}>Not set — add under Racecourse distances</b>}

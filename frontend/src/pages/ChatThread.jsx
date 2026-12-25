@@ -127,6 +127,7 @@ function RacingCard({ s }) {
       <div className="mt-1.5 border-t border-[#e3e5e8] pt-1.5 space-y-1">
         {s.entries.map((e) => <div key={e.id} data-testid={`msg-structured-row-${e.horse_id}`}><p className="font-bold">{e.horse_name}</p>{raceLine(e.values) && <p className="text-[13.5px] leading-[18px] text-[#56625a]" data-testid={`msg-racing-race-${e.horse_id}`}>{raceLine(e.values)}</p>}{!shared && e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>)}
       </div>
+      {v.driver && <p className="mt-2 pt-1.5 border-t border-[#e3e5e8] text-[14px] leading-[19px] text-[#56625a]" data-testid="msg-racing-driver"><b className="text-[#18261e]">Driver:</b> {v.driver.name}</p>}
       {v.staff?.length > 0 && <p className="mt-2 pt-1.5 border-t border-[#e3e5e8] text-[14px] leading-[19px] text-[#56625a]" data-testid="msg-racing-staff"><b className="text-[#18261e]">Staff:</b> {v.staff.map((x) => x.name).join(", ")}</p>}
       {shared && <p className="mt-2 pt-1.5 border-t border-[#e3e5e8] text-[14px] leading-[19px] text-[#56625a]" data-testid="msg-racing-note"><b className="text-[#18261e]">Note:</b> {notes[0]}</p>}
     </div>

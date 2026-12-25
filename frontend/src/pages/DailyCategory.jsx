@@ -7,6 +7,8 @@ import { Sec, Item, OpSheet, STATE_LABEL, shortDate } from "@/components/v3";
 import { GROUPS, DailiesHeader, useDay } from "@/pages/Dailies";
 import { MedChecklist } from "@/components/MedChecklist";
 import { HriResult } from "@/pages/Portal";
+import { Journey, Changes } from "@/components/JourneyEditor";
+import { useMe } from "@/App";
 import { Link } from "react-router-dom";
 import { chatLink } from "@/components/horse/records";
 import { scoops } from "@/components/StructuredInput";
@@ -113,14 +115,18 @@ function JobCard({ title, color, rows, d, onOpen, testid, reload, date }) {
 const Went = ({ on }) => <span className={`text-[12px] font-bold ${on ? "text-[#15803D]" : on === false ? "text-[#B42318]" : "text-[#8a948c]"}`}>{on ? "Went" : on === false ? "Didn't go" : "Going"}</span>;
 
 // Racing / Transport: one card per racecourse from Going Racing, updated as the driver ticks on the day
-function TripCard({ t }) {
+function TripCard({ t, date, reload }) {
+  const a = t.assigned_driver || t.planned_driver;
   return (
-    <DropCard title={t.racecourse} color="#2b3d57" n={t.horses.length} testid={`daily-trip-${t.racecourse}`}>
-      <p className="px-4 py-2 text-[13px] text-[#56625a] bg-[#f3efe4]" data-testid={`daily-trip-info-${t.racecourse}`}>{t.kind === "custom" ? `Own trip${t.completed ? " · completed" : ""}` : t.km_return != null ? `${t.km_return} km there & back (standard)` : "Distance not set yet"}{t.driver_km ? ` · driver: ${t.driver_km.value} km total` : ""} · Driver: {t.driver || "not recorded yet"}</p>
+    <DropCard title={t.racecourse} sub={t.cancelled ? "Cancelled" : t.completed ? "Completed" : null} color={t.cancelled ? "#6b746d" : "#2b3d57"} n={t.horses.length} testid={`daily-trip-${t.racecourse}${t.journey > 1 ? `-${t.journey}` : ""}`}>
+      <p className="px-4 py-2 text-[13px] text-[#56625a] bg-[#f3efe4]" data-testid={`daily-trip-info-${t.racecourse}`}>{t.kind === "custom" ? "Custom trip" : t.km_return != null ? `${t.km_return} km there & back (standard)` : "Distance not set yet"}{t.driver_km ? ` · driver: ${t.driver_km.value} km total` : ""} · Driver: {t.driver || (a ? `${a.name} (assigned)` : "not recorded yet")}</p>
+      {t.cancelled && <p className="px-4 py-2 bg-[#FEE4E2] text-[13.5px] font-semibold text-[#B42318]" data-testid={`daily-trip-cancelled-${t.id}`}>Cancelled · {t.cancelled.reason} · {t.cancelled.by}</p>}
+      {t.completed && <p className="px-4 py-2 text-[13px] font-semibold text-[#15803D]" data-testid={`daily-trip-completed-${t.id}`}>Completed by {t.completed.by} · {fmtTime(t.completed.at)}</p>}
       {t.horses.map((h) => (
         <div key={h.id} className="flex items-center gap-3 px-4 py-2.5 border-t border-[#eef0ea]" data-testid={`daily-trip-horse-${h.id}`}>
           <span className="flex-1 min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{h.name}</b>
-            <span className="flex items-center gap-2 mt-0.5"><Went on={h.went} /><HriResult r={h.hri} testid={`daily-trip-hri-${h.id}`} /></span></span>
+            <span className="flex items-center gap-2 mt-0.5"><Went on={h.went} /><HriResult r={h.hri} testid={`daily-trip-hri-${h.id}`} /></span>
+            {h.reason && <small className="block text-[12.5px] text-[#B42318]" data-testid={`daily-trip-reason-${h.id}`}>{h.reason}</small>}</span>
           {h.weight_kg != null && <span className="text-right leading-tight"><Val testid={`daily-trip-weight-${h.id}`}>{h.weight_kg} kg</Val><small className="block text-[11.5px] text-[#8a948c]">Racing weight</small></span>}
         </div>
       ))}
@@ -132,9 +138,28 @@ function TripCard({ t }) {
         </div>
       ))}
       {t.notes.length > 0 && <p data-testid={`daily-trip-notes-${t.id}`} className="px-4 py-2.5 border-t border-[#e7e8e1] text-[13.5px] text-[#56625a]">{t.notes.join(" · ")}</p>}
+      <Changes t={t} tid="daily-trip-history" />
+      <ManageJourney t={t} date={date} reload={reload} />
     </DropCard>
   );
 }
+
+// Henry / racing office: open the same journey editor the driver uses (reassign, cancel, correct after completion)
+function ManageJourney({ t, date, reload }) {
+  const me = useMe();
+  const [open, setOpen] = useState(false);
+  const { data, setData } = useFetch(open ? `/portal/transport?date=${date}` : null, [open, date]);
+  if (!me || !OFFICE.has(me.role)) return null;
+  const j = data?.trips?.find((x) => x.id === t.id);
+  const setDay = (d) => { setData(d); reload(); };
+  return (
+    <div className="border-t border-[#e7e8e1] bg-[#f8f7f2]">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full px-4 py-2.5 text-left text-[13.5px] font-semibold text-[#1f3a2e]" data-testid={`daily-trip-manage-${t.id}`}>{open ? "Close" : t.completed ? "Correct journey" : "Manage journey"}</button>
+      {open && j && <div className="p-3 pt-0"><Journey t={j} date={date} setTrip={(x) => setDay({ ...data, trips: data.trips.map((y) => (y.id === x.id ? x : y)) })} setDay={setDay} future={date > data.today} same /></div>}
+    </div>
+  );
+}
+const OFFICE = new Set(["admin", "trainer", "racing_office"]);
 
 const SECTIONS = [
   ["Needs checking", (s, r) => !r.moved_to && (r.abnormal || r.needs_review || s === "unconfirmed")], ["Done", (s) => s === "reported_completed" || s === "verified_completed"],
@@ -202,7 +227,7 @@ export default function DailyCategory() {
           {svc && <JobCard title="Clipping" color="#3d4a5c" rows={clipping} d={d} onOpen={setOpen} testid="clipping-card" reload={reload} date={date} />}
           {svc && <JobCard title="Chiropractor" color="#4a3d5c" rows={chiro} d={d} onOpen={setOpen} testid="chiropractor-card" reload={reload} date={date} />}
           {svc && <JobCard title="Physio" color="#3d5c55" rows={physio} d={d} onOpen={setOpen} testid="physio-card" reload={reload} date={date} />}
-          {trips.map((t) => <TripCard key={t.id || t.racecourse} t={t} />)}
+          {trips.map((t) => <TripCard key={t.id || t.racecourse} t={t} date={date} reload={reload} />)}
           <OpRows rows={rows} d={d} date={date} onOpen={setOpen} reload={reload} />
           {rows.length > 0 && <p className="text-[12px] text-[#8a948c] mt-5 text-center">Tap any item for the messages, charges and history</p>}
           {!rows.length && !cards && !svc && !trips.length && <p className="text-[15px] text-[#56625a] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>}
