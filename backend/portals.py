@@ -465,15 +465,15 @@ async def trips(day: str) -> list[dict]:
         c = e["values"]["racecourse"]
         dv = plan.get((c, e["horse_id"]))
         n = lorry.get((c, e["horse_id"]))
-        if not n and dv:  # the driver's journey here; once completed or cancelled, newly planned horses start the driver's next journey
-            k = dv["id"]
-            while (st0 := state.get(_trip_id(day, c, slot[(c, k)]), {})).get("completed") or st0.get("cancelled"):
-                k = f"{dv['id']}#{int(k.split('#')[1]) + 1 if '#' in k else 2}"
+        if not n:  # the driver's journey here (unassigned horses: journey 1); once completed or cancelled, newly planned horses start the next journey
+            k = dv["id"] if dv else "-"
+            n = slot[(c, k)] if dv else 1
+            while (st0 := state.get(_trip_id(day, c, n), {})).get("completed") or st0.get("cancelled"):
+                k = f"{k.split('#')[0]}#{int(k.split('#')[1]) + 1 if '#' in k else 2}"
                 if (c, k) not in slot:
                     slot = await _slots(day, {c: [k]}, lorry, state, slot)
-            n = slot[(c, k)]
-        n = n or 1  # unassigned horses stay on their own journey
-        by_n = {(cc, m): d.split("#")[0] for (cc, d), m in slot.items()}
+                n = slot[(c, k)]
+        by_n = {(cc, m): d.split("#")[0] for (cc, d), m in slot.items() if not d.startswith("-")}
         tid = _trip_id(day, c, n)
         st = state.get(tid, {})
         ticked = (st.get("horses") or {}).get(e["horse_id"], {}).get("went") is not None
@@ -503,6 +503,20 @@ async def trips(day: str) -> list[dict]:
                         "horses": {h: {"id": h, "name": hn.get(h, {}).get("name", "?")} for h in [*(t.get("horse_ids") or []), *(t.get("horses_added") or [])] if h not in (t.get("horses_removed") or [])},
                         "staff": {s: {"id": s, "name": un.get(s, {}).get("name", "?")} for s in t.get("staff_ids") or []},
                         "notes": [t["notes"]] if t.get("notes") else [], "completed": t.get("completed"), "created_by_name": t.get("created_by_name"), "rev_horses": t.get("rev_horses")}
+    for st in state.values():  # a completed or cancelled journey shows who and what it was then; later instructions or directory changes never alter it
+        snap = st.get("snapshot")
+        if snap and (st.get("completed") or st.get("cancelled")) and not st.get("withdrawn"):
+            base = out.get(st["id"]) or {"id": st["id"], "date": day, "racecourse": st.get("racecourse"), "journey": snap.get("journey", 1)}
+            rc = base["racecourse"]
+            out[st["id"]] = {**base, **{k: snap[k] for k in ("km_one_way", "notes", "messages") if k in snap},
+                              "horses": {h["id"]: {**{k: v for k, v in h.items() if k != "source_withdrawn"},  # the review flag follows the instructions as they stand now
+                                                   **({"source_withdrawn": True} if base.get("kind") != "custom" and (rc, h["id"]) not in plan else {})} for h in snap["horses"]},
+                              "staff": {s["id"]: dict(s) for s in snap["staff"]}}
+            if base.get("kind") == "custom":  # an office correction of the trip's horses still applies
+                for h in st.get("horses_removed") or []:
+                    out[st["id"]]["horses"].pop(h, None)
+                for h in st.get("horses_added") or []:
+                    out[st["id"]]["horses"].setdefault(h, {"id": h, "name": hn.get(h, {}).get("name", "?")})
     for t in out.values():
         st = state.get(t["id"], {})
         for sid in st.get("staff_removed") or []:  # the driver's staff changes on this journey (the planned list in the instruction is kept)
@@ -518,7 +532,17 @@ async def trips(day: str) -> list[dict]:
                     "driver_km": _driver_km(st), "driver_id": st.get("driver_id"), "assigned_driver": st.get("assigned_driver") or (None if st.get("completed") else t.get("planned_driver")),
                     "completed": st.get("completed"), "cancelled": st.get("cancelled"), "history": st.get("history") or [], "driver_note": st.get("driver_note"),
                     "notes": [*t["notes"], *([st["driver_note"]] if st.get("driver_note") else [])]})
+        if (st.get("completed") or st.get("cancelled")) and not st.get("snapshot"):  # journeys closed before snapshots existed: fixed from now on
+            await db.transport_trips.update_one({"id": t["id"], "snapshot": None}, {"$set": {"snapshot": _snapshot(res[-1])}})
     return sorted(res, key=lambda t: (t.get("kind") == "custom", t["racecourse"], t["journey"]))
+
+
+def _snapshot(t: dict) -> dict:
+    """Who and what the journey was when it was completed or cancelled (the recorded ticks, weights and km stay on the record itself)."""
+    return {"at": now_iso(), "journey": t.get("journey", 1), "km_one_way": t.get("km_one_way"), "messages": t.get("messages") or [],
+            "notes": [n for n in t.get("notes") or [] if n != t.get("driver_note")],
+            "horses": [{k: h[k] for k in ("id", "name", "source_withdrawn") if k in h} for h in t["horses"]],
+            "staff": [{k: s[k] for k in ("id", "name", "added") if k in s} for s in t["staff"]]}
 
 
 async def _slots(day: str, drivers: dict, lorry: dict, state: dict, have: dict | None = None) -> dict:
@@ -827,7 +851,7 @@ async def _complete(day: str, t: dict, member: dict):
     await _save(t, {})
     done = {"by": member.get("name"), "by_id": member["user_id"], "at": now_iso()}
     a = t.get("assigned_driver") or ({"id": t["driver_id"], "name": t.get("driver")} if t.get("driver_id") else None)
-    r = await _save(t, {"$set": {"completed": done, **({"assigned_driver": a} if a else {})}}, _hist(member, "complete", "Trip completed"), {"completed": None, "cancelled": None})
+    r = await _save(t, {"$set": {"completed": done, "snapshot": _snapshot(t), **({"assigned_driver": a} if a else {})}}, _hist(member, "complete", "Trip completed"), {"completed": None, "cancelled": None})
     if not r.modified_count:
         now = await db.transport_trips.find_one({"id": t["id"]}, {"_id": 0, "completed": 1, "cancelled": 1}) or {}
         if (now.get("completed") or {}).get("by_id") == member["user_id"]:
@@ -863,7 +887,7 @@ async def journey_action(body: JourneyActionIn, member: dict = Depends(require_p
         if not reason:
             raise HTTPException(422, "Give a reason for cancelling")
         await _save(t, {})
-        r = await _save(t, {"$set": {"cancelled": {"by": member.get("name"), "by_id": member["user_id"], "at": now_iso(), "reason": reason}}}, _hist(member, "cancel", f"Cancelled — {reason}"),
+        r = await _save(t, {"$set": {"cancelled": {"by": member.get("name"), "by_id": member["user_id"], "at": now_iso(), "reason": reason}, "snapshot": _snapshot(t)}}, _hist(member, "cancel", f"Cancelled — {reason}"),
                         {"completed": None, "cancelled": None})
         if not r.modified_count:  # completed or cancelled by someone else a moment ago
             now = await db.transport_trips.find_one({"id": t["id"]}, {"_id": 0, "completed": 1}) or {}
@@ -877,7 +901,7 @@ async def journey_action(body: JourneyActionIn, member: dict = Depends(require_p
     elif body.action == "reinstate":
         if not t.get("cancelled"):
             raise HTTPException(409, "This journey is not cancelled")
-        r = await db.transport_trips.update_one({"id": t["id"], "cancelled": {"$ne": None}}, {"$unset": {"cancelled": ""}, "$set": {"updated_at": now_iso()},
+        r = await db.transport_trips.update_one({"id": t["id"], "cancelled": {"$ne": None}}, {"$unset": {"cancelled": "", "snapshot": ""}, "$set": {"updated_at": now_iso()},
                                                                                          "$push": {"history": _hist(member, "reinstate", "Reinstated" + (f" — {reason}" if reason else ""))}})
         if not r.modified_count:
             raise HTTPException(409, "This journey was just reinstated by someone else")
@@ -949,12 +973,13 @@ async def _own_journey(day: str, t: dict, body, member: dict) -> dict:
     same = [x for x in await trips(day) if x.get("kind") != "custom" and x["racecourse"] == t["racecourse"]]
     mine = None
     for x in same:
-        if x["id"] != t["id"] and (await _owned_by(x["id"], member) or (x.get("assigned_driver") or {}).get("id") == member["user_id"]):
+        if x["id"] != t["id"] and not x.get("completed") and not x.get("cancelled") and (await _owned_by(x["id"], member) or (x.get("assigned_driver") or {}).get("id") == member["user_id"]):
             mine = x
             break
     if not owner and (not mine or await db.transport_journeys.find_one({"date": day, "racecourse": t["racecourse"], "horse_id": body.id}, {"_id": 1})):
         return t  # nobody's journey yet and this driver has none here (or it was placed on this journey deliberately): tick in place
-    used = {x["journey"] for x in same} | {j["journey"] for j in await find_all("transport_journeys", {"date": day, "racecourse": t["racecourse"]})}
+    used = {x["journey"] for x in same} | {j["journey"] for j in await find_all("transport_journeys", {"date": day, "racecourse": t["racecourse"]})} \
+        | {s["journey"] for s in await find_all("transport_slots", {"date": day, "racecourse": t["racecourse"]})}
     n = mine["journey"] if mine else max(used | {1}) + 1
     await db.transport_journeys.update_one({"date": day, "racecourse": t["racecourse"], "horse_id": body.id},
                                            {"$set": {"journey": n, "by": member.get("name"), "at": now_iso(), "auto": True}}, upsert=True)

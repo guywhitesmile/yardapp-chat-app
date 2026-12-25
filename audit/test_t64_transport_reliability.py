@@ -217,3 +217,64 @@ def test_secondary_role_driver_can_be_assigned_and_record():
     json_ok(post(C, "action", x, action="complete"))
     assert acc(t["id"])[0]["driver"] == "Yard Hand Driver (fictional)"
     assert tick(A, x, "horse", hs[0]["id"], went=False).status_code == 409  # completed; and it was never A's
+
+
+# completed / cancelled journeys keep their historical snapshot
+def test_closed_journeys_keep_their_snapshot_against_later_changes():
+    s = staff(3)
+    hs, t = make("REL snapshot", 2, people=s[:1])
+    c = t["racecourse"]
+    json_ok(post(A, "note", t, text="Driver note"))
+    for h in hs:
+        json_ok(tick(A, t, "horse", h["id"], went=True, weight_kg=500))
+    json_ok(tick(A, t, "staff", s[0]["user_id"], went=True))
+    json_ok(post(A, "miles", t, km=250))
+    json_ok(post(A, "action", t, action="complete"))
+    before = next(x for x in trips(c=c) if x["id"] == t["id"])
+    acc_before = acc(t["id"])
+    # later: a new instruction with other staff and a note, the staff member renamed, the course distance changed, the original message withdrawn
+    m2 = go_racing(c, hs, driver=B, people=s[1:])
+    json_ok(call(TRAINER, "POST", "/api/accounts/racecourses", json={"name": c, "km": 999}))
+    DB.users.update_one({"user_id": s[0]["user_id"]}, {"$set": {"name": s[0]["name"] + " (renamed)"}})
+    try:
+        for mid in before["messages"]:
+            DB.structured_entries.update_many({"message_id": mid}, {"$set": {"withdrawn": True}})
+        after = next(x for x in trips(c=c) if x["id"] == t["id"])
+        for k in ("horses", "staff", "driver", "assigned_driver", "km_one_way", "km_return", "driver_km", "notes", "messages", "completed"):
+            assert after[k] == before[k], k
+        assert acc(t["id"]) == acc_before
+        assert m2["id"] not in after["messages"]
+        # the new instruction's horses are already on the completed journey: they are not shown on a second journey for B
+        assert not [x for x in trips(c=c) if x["id"] != t["id"] and {h["id"] for h in x["horses"]} & {h["id"] for h in hs}]
+    finally:
+        DB.users.update_one({"user_id": s[0]["user_id"]}, {"$set": {"name": s[0]["name"]}})
+        for mid in before["messages"]:
+            DB.structured_entries.update_many({"message_id": mid}, {"$unset": {"withdrawn": ""}})
+    # only an authorised correction amends it, with history
+    json_ok(post(TRAINER, "staff", t, action="add", staff_id=s[2]["user_id"]))
+    json_ok(tick(TRAINER, t, "staff", s[2]["user_id"], went=True))
+    x = next(y for y in trips(c=c) if y["id"] == t["id"])
+    assert [y["id"] for y in x["staff"]] == [s[0]["user_id"], s[2]["user_id"]] and x["history"][-2]["correction"] is True
+    assert sorted(acc(t["id"])[0]["staff"]) == sorted([s[0]["name"], s[2]["name"]])
+
+
+def test_cancelled_journey_snapshot_and_new_unassigned_horse_after_closed_journey():
+    s = staff(2)
+    second_driver()
+    c = course("REL cancel snap")
+    h1, h2, h3 = declare(c, 3)
+    go_racing(c, [h1], driver=A, people=s[:1])
+    (t,) = trips(c=c)
+    json_ok(post(OFFICE, "action", t, action="cancel", reason="Abandoned"))
+    go_racing(c, [h1], driver=A, people=s[1:])  # a later instruction for the same horse and driver
+    x = next(y for y in trips(c=c) if y["id"] == t["id"])
+    assert [y["id"] for y in x["staff"]] == [s[0]["user_id"]] and [y["id"] for y in x["horses"]] == [h1["id"]] and x["cancelled"]
+    # unassigned journeys too: once completed, a newly planned unassigned horse starts a new journey instead of vanishing
+    go_racing(c, [h2])
+    (u,) = [y for y in trips(c=c) if [h["id"] for h in y["horses"]] == [h2["id"]]]
+    json_ok(tick(A, u, "horse", h2["id"], went=True))
+    json_ok(post(A, "action", u, action="complete"))
+    go_racing(c, [h3])
+    later = [y for y in trips(c=c) if h3["id"] in [h["id"] for h in y["horses"]]]
+    assert len(later) == 1 and later[0]["id"] not in (t["id"], u["id"]) and not later[0].get("completed")
+    assert [h["id"] for h in next(y for y in trips(c=c) if y["id"] == u["id"])["horses"]] == [h2["id"]]

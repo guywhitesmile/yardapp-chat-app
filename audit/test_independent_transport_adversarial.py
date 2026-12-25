@@ -71,3 +71,25 @@ def test_later_instruction_does_not_move_completed_horse_to_new_trip():
     assert len(after)==1 and after[0]["driver"]==before[0]["driver"], "New chat instruction rewrote completed travel"
     current=trips(c=t["racecourse"])
     assert all(not x.get("completed") or (x.get("assigned_driver") or {}).get("id")==A for x in current), "Completed journey inherited new planned driver"
+
+def test_completed_trip_plan_staff_snapshot():
+    hs,t=make("IND snapshot",1)
+    people=staff(2)
+    json_ok(post(A,"staff",t,action="add",staff_id=people[0]["user_id"]))
+    json_ok(tick(A,t,"staff",people[0]["user_id"],went=True))
+    json_ok(tick(A,t,"horse",hs[0]["id"],went=True))
+    json_ok(post(A,"action",t,action="complete"))
+    before=trips(c=t["racecourse"])[0]
+    go_racing(t["racecourse"],hs,driver=B,people=people[1:])
+    after=next(x for x in trips(c=t["racecourse"]) if x["id"]==t["id"])
+    assert after["staff"]==before["staff"], "Later chat instruction changed completed journey staff list"
+
+def test_custom_remove_readd_original_horse_once():
+    import uuid
+    h1,h2=declare(course("IND custom fixture"),2)
+    body={"client_id":str(uuid.uuid4()),"date":today(),"destination":"AUDIT readd original","horse_ids":[h1["id"],h2["id"]]}
+    t=next(x for x in json_ok(call(A,"POST","/api/portal/transport/custom",json=body))["trips"] if x.get("destination")==body["destination"])
+    json_ok(post(A,"horse",t,action="remove",horse_id=h1["id"]))
+    json_ok(post(A,"horse",t,action="add",horse_id=h1["id"]))
+    current=next(x for x in trips() if x["id"]==t["id"])
+    assert sorted(x["id"] for x in current["horses"])==sorted([h1["id"],h2["id"]])

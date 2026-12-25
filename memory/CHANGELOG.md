@@ -788,3 +788,9 @@
 - `/api/portal/staff` → `is_driver` (main or secondary role); Going Racing driver picker and Reassign use it. Chats Going Racing message links to the recorded journey.
 - Results: independent adversarial 8/8, new t64 11/11, full regression 518/0, evidence 22/22 + 18/18 + 36/36. Report: audit/TRANSPORT_RELIABILITY_REPORT_2026-12-25.md.
 
+## 2026-12-25 — Completed / cancelled journey snapshot
+- `snapshot` stored on completion/cancellation (horses, staff with names, instruction notes, messages, standard km); trips() builds closed journeys from it; office corrections (staff_added/removed, custom horses, ticks, km, notes, driver) apply on top; reinstate clears it; legacy closed journeys snapshotted on first read; source-withdrawn review flag stays live.
+- New horses planned onto a closed journey (assigned or unassigned) start the next journey; a closed journey is never "mine" for a new tick; new journey numbers avoid reserved slots.
+- Results: independent adversarial 10/10, full regression 522/0, evidence 22/22 + 18/18 + 36/36. Report: audit/TRANSPORT_SNAPSHOT_REPORT_2026-12-25.md.
+
+
