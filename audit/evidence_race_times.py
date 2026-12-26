@@ -11,7 +11,7 @@ from pathlib import Path
 
 from playwright.async_api import async_playwright
 from pymongo import MongoClient
-from independent_browser import DB, TR, req, day, context, go, choose
+from independent_browser import DB, TR, req, day, context, go, choose, open_all
 
 OUT = Path(__file__).parent / "evidence-race-times"
 OUT.mkdir(exist_ok=True)
@@ -91,6 +91,14 @@ async def main():
         for user, path, tid in (("audit_driver", "/", "transport-portal"), (TR, f"/dailies/c/racing_movements?date={day()}", None), (TR, f"/accounts/day?date={day()}", None)):
             c, p = await context(b, user)
             await go(p, path); await p.wait_for_timeout(6000)
+            if tid:
+                await open_all(p)
+                for w in (360, 390):
+                    await p.set_viewport_size({"width": w, "height": 860})
+                    got = {r["horse_name"]: (await p.get_by_test_id(f"trip-race-time-{r['horse_id']}").inner_text()) if await p.get_by_test_id(f"trip-race-time-{r['horse_id']}").count() else None for r in post}
+                    check(f"Driver Portal {w}px: small race time under each horse's name", got == {r["horse_name"]: shown(r["off_time"]) + (f" · Reserve {r['reserve']}" if r.get("reserve") else "") for r in post}, got)
+                    await p.screenshot(path=str(OUT / f"driver-portal-race-times-{w}.png"), full_page=True)
+                check("Driver Portal: no time line for the horse without a verified time", await p.get_by_test_id(f"trip-race-time-{none_h['id']}").count() == 0)
             txt = await p.locator("body").inner_text()
             check(f"{path}: no race letter/number or TBC visible", not BAD.search(txt), (BAD.search(txt) or [""])[0])
             await p.screenshot(path=str(OUT / f"screen-{path.strip('/').split('?')[0].replace('/', '-') or 'driver-portal'}.png"))

@@ -510,7 +510,9 @@ async def trips(day: str) -> list[dict]:
         t = out.setdefault(tid, {"id": tid, "date": day, "racecourse": c, "journey": n, "km_one_way": snap if snap is not None else kms.get(c), "horses": {}, "staff": {}, "notes": [], "messages": []})
         if e.get("message_id") and e["message_id"] not in t["messages"]:  # the original instructions, unchanged
             t["messages"].append(e["message_id"])
-        t["horses"].setdefault(e["horse_id"], {"id": e["horse_id"], "name": e["horse_name"], **({"source_withdrawn": True} if e.get("withdrawn") else {})})
+        v = e["values"]  # the verified HRI off-time and reserve number as posted, so the Driver Portal shows the race time under the horse
+        t["horses"].setdefault(e["horse_id"], {"id": e["horse_id"], "name": e["horse_name"], **({"source_withdrawn": True} if e.get("withdrawn") else {}),
+                                               **({"off_time": v["off_time"]} if v.get("off_time") else {}), **({"reserve": v["reserve"]} if v.get("reserve") else {})})
         if not t.get("planned_driver") and (c, n) in by_n:
             p = next((x for x in plan.values() if x and x["id"] == by_n[(c, n)]), None)
             if p:

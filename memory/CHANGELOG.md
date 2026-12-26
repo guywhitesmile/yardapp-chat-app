@@ -860,4 +860,9 @@
 - Journey (fold mode) closes itself when the trip becomes completed; completed journeys start closed on load. Header shows summary + "Completed"; driver can reopen read-only. Office Dailies (no fold) unchanged.
 - Evidence: driver portal 27/27, transport workflow 24/24.
 
+## 2026-12-26 — Race times in Driver Portal
+- portals.trips(): racing horses carry the posted verified HRI off_time/reserve from the Going Racing entry; JourneyEditor (Driver Portal fold mode only) shows small "Race Time: 1.40pm" (· Reserve n) under the horse name; nothing when unverified. Office Dailies unchanged.
+- Evidence: evidence_race_times.py 25/25 (360/390 Driver Portal checks), driver portal 27/27, transport workflow 24/24.
+
+
 

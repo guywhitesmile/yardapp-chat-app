@@ -3,7 +3,7 @@ import { Truck, Users, X, Pencil, History, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { api, useFetch, errMsg, fmtTime, outbox, retryable, newId } from "@/lib/api";
 import { Tick, Weight, HriResult, PickSearch } from "@/pages/Portal";
-import { PersonPick } from "@/components/StructuredInput";
+import { PersonPick, raceLine } from "@/components/StructuredInput";
 
 const head = "flex items-center gap-1.5 px-4 pt-3 pb-1 text-[12px] font-bold uppercase tracking-[0.05em] text-[#6b746d]";
 const small = "h-9 px-3 rounded-full border border-dashed border-[#9fb3a3] text-[13.5px] font-semibold text-[#1f3a2e] hover:bg-[#eef3ec] transition-colors";
@@ -123,12 +123,12 @@ export function Journey({ t, date, setTrip, setDay, future, same, fold, me }) {
         {fold && <button type="button" aria-expanded={open} aria-label={open ? "Close journey" : "Open journey"} className="absolute right-3 top-3 h-10 w-10 grid place-items-center rounded-full bg-white/10 hover:bg-white/20 transition-colors" data-testid={`trip-toggle-${t.id}`}>
           <ChevronDown className={`h-5 w-5 transition-transform duration-200 ${open ? "rotate-180" : ""}`} /></button>}
       </div>
-      {open && <JourneyBody t={t} ed={ed} future={future} post={post} tick={tick} refresh={refresh} />}
+      {open && <JourneyBody t={t} ed={ed} future={future} post={post} tick={tick} refresh={refresh} times={!!fold} />}
     </section>
   );
 }
 
-function JourneyBody({ t, ed, future, post, tick, refresh }) {
+function JourneyBody({ t, ed, future, post, tick, refresh, times }) {
   return (
     <div data-testid={`trip-body-${t.id}`}>
       <Status t={t} />
@@ -139,7 +139,8 @@ function JourneyBody({ t, ed, future, post, tick, refresh }) {
           <div className="flex items-center gap-3 px-4 py-2">
             <Tick on={!!h.went} onClick={() => tick("horse", h.id, { went: !h.went })} disabled={future || !ed} testid={`trip-horse-tick-${h.id}`} />
             <b className="flex-1 min-w-0 text-[16px] font-bold text-[#18261e] break-words leading-[1.2]">{h.name} <HriResult r={h.hri} testid={`trip-hri-${h.id}`} />
-              {h.went === false && <span className="ml-1 text-[12px] font-bold text-[#B42318]" data-testid={`trip-didnt-go-${h.id}`}>Didn't go</span>}</b>
+              {h.went === false && <span className="ml-1 text-[12px] font-bold text-[#B42318]" data-testid={`trip-didnt-go-${h.id}`}>Didn't go</span>}
+              {times && raceLine(h) && <span className="block mt-0.5 text-[12px] leading-[15px] font-medium text-[#6b746d]" data-testid={`trip-race-time-${h.id}`}>{raceLine(h)}</span>}</b>
             {!future && (ed ? <Weight h={h} save={(b) => tick("horse", h.id, b)} /> : h.weight_kg != null && <span className="text-[14px] font-semibold tnum" data-testid={`trip-weight-text-${h.id}`}>{h.weight_kg} kg</span>)}
             {t.kind === "custom" && ed && t.horses.length > 1 && <RemoveX onClick={() => post("/portal/transport/horse", { action: "remove", horse_id: h.id })} label={`Remove ${h.name}`} testid={`trip-horse-remove-${h.id}`} />}
           </div>
