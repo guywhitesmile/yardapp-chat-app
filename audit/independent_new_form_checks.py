@@ -22,7 +22,7 @@ async def main():
             ('oats_left',['leavers-amount','structured-temperature-input'],None),
             ('leavers',['leavers-amount','structured-temperature-input'],None),
             ('other_medication',['structured-field-product','structured-field-dose','structured-field-frequency','structured-date-start','structured-date-last'],None),
-            ('bandages',['structured-field-location','structured-field-when','structured-field-frequency'], 'Poultice'),
+            ('bandages',['structured-field-location','structured-field-when'], 'Poultice'),
             ('farrier',['structured-field-feet'],'Replace shoe'),
             ('clipping',['structured-field-sedation'],'Full'),
             ('trot_up',['structured-field-when'],None),

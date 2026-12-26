@@ -28,10 +28,11 @@ FORMS = {
                      {"k": "type", "label": "Type", "kind": "chips", "req": True, "options": ["Bandage", "Honey bandage", "Poultice", "Vet wrap", "Dressing", "Cold hosing", "Other"]},
                      {"k": "location", "label": "Where", "kind": "chips", "options": FEET + ["Other"]},
                      {"k": "when", "label": "When", "kind": "chips", "options": ["Riding out", "In stable", "After exercise", "Other"]},
-                     {"k": "frequency", "label": "Frequency", "kind": "text"},
-                     {"k": "start", "label": "Start date", "kind": "date", "req": True},
-                     {"k": "last", "label": "Last day", "kind": "date", "after": "start"},
-                     {"k": "status", "label": "Status", "kind": "chips", "req": True, "default": "Instruction", "advanced": True, "options": ["Instruction", "Applied", "Changed", "Removed", "Stopped"]}]},
+                     # not asked (kept for older entries): the day is the day it is posted (Dailies shows it that day), a new instruction by default
+                     {"k": "frequency", "label": "Frequency", "kind": "text", "hidden": True},
+                     {"k": "start", "label": "Start date", "kind": "date", "req": True, "hidden": True},
+                     {"k": "last", "label": "Last day", "kind": "date", "after": "start", "hidden": True},
+                     {"k": "status", "label": "Status", "kind": "chips", "req": True, "default": "Instruction", "advanced": True, "hidden": True, "options": ["Instruction", "Applied", "Changed", "Removed", "Stopped"]}]},
     "stomach_scope": {"label": "Stomach Scope", "section": "veterinary", "aliases": ["scope", "scoped", "gastroscopy", "ulcers", "ulcer", "gastric", "sq", "gl"],
                       "fields": [
                           {"k": "mode", "label": "Recording a result instead", "kind": "chips", "req": True, "default": "Request scope", "advanced": True, "options": ["Request scope", "Record result"]},
@@ -96,7 +97,7 @@ def summary(t: str, vals: dict) -> str:
     out = []
     for f in FORMS[t]["fields"]:
         v = vals.get(f["k"])
-        if v in (None, "") or not visible(f, vals) or v in f.get("quiet", []):
+        if v in (None, "") or f.get("hidden") or not visible(f, vals) or v in f.get("quiet", []):
             continue
         if f["kind"] == "date":
             v = f"{v[8:10]}/{v[5:7]}"

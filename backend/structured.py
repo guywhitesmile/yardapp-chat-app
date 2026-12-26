@@ -6,7 +6,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, field_validator
 
-from core import db, uid, now_iso, find_all, active_member, allowed_horse_ids, clean, log, local_date, record_event
+from core import db, uid, now_iso, find_all, active_member, allowed_horse_ids, clean, log, local_date, record_event, today_local
 
 router = APIRouter(prefix="/api")
 
@@ -133,6 +133,8 @@ def _form_values(t: str, name: str, raw: dict) -> dict:
         v = " ".join(str(v).split()) if isinstance(v, str) else v
         if v in (None, "") and f.get("default"):  # posting an instruction is the request itself (e.g. Vet Board -> Requested); changed only under Add details
             v = f["default"]
+        if v in (None, "") and f.get("hidden") and f["kind"] == "date" and f.get("req"):  # a date not asked for is the day it is posted
+            v = today_local()
         if v in (None, ""):
             if f.get("req"):
                 raise HTTPException(422, f"{name}: {(f['label'] or 'choose an option').lower()} is required")

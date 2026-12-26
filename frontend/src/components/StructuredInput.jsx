@@ -67,7 +67,7 @@ export function draftProblems(s) {
 const formValues = (t, v) => Object.fromEntries(t.form.filter((f) => shown(f, v) && v[f.k] !== undefined && v[f.k] !== "").map((f) => [f.k, f.kind === "number" ? parseFloat(String(v[f.k]).replace(",", ".")) : typeof v[f.k] === "string" ? v[f.k].trim() : v[f.k]]));
 export function formSummary(t, v) {
   const open = t.key === "other_medication" && v.start && !v.last;  // a course with no last day runs until stopped
-  return (t.form || []).filter((f) => shown(f, v) && v[f.k] !== undefined && v[f.k] !== "" && !(f.quiet || []).includes(v[f.k])).map((f) => {
+  return (t.form || []).filter((f) => !f.hidden && shown(f, v) && v[f.k] !== undefined && v[f.k] !== "" && !(f.quiet || []).includes(v[f.k])).map((f) => {
     const x = v[f.k];
     if (f.kind === "date") return `${f.k === "last" ? "to " : ""}${x.slice(8, 10)}/${x.slice(5, 7)}${open && f.k === "start" ? " onwards, until stopped" : ""}`;
     if (f.k === "kg") return `${x} kg`;
@@ -227,7 +227,7 @@ function Chips({ f, value, onChange }) {
 // advanced: preset to the normal answer (e.g. Requested) and only changed under More options, for work already done
 export const isExtra = (f) => !!(f.advanced && !f.main);
 function FormFields({ t, v, setV, products, compact, part }) {
-  const vis = t.form.filter((f) => shown(f, v) && (!part || (part === "extra") === isExtra(f))).sort((a, b) => (b.req ? 1 : 0) - (a.req ? 1 : 0));
+  const vis = t.form.filter((f) => !f.hidden && shown(f, v) && (!part || (part === "extra") === isExtra(f))).sort((a, b) => (b.req ? 1 : 0) - (a.req ? 1 : 0));
   const dates = vis.filter((f) => f.kind === "date");
   return (
     <div className={compact ? "" : "max-h-[38dvh] overflow-y-auto overscroll-contain -mx-1 px-1"} data-testid={part === "extra" ? "structured-form-extra" : "structured-form"}>
@@ -509,8 +509,8 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
       style={maxH ? { maxHeight: maxH } : undefined} data-testid="structured-panel"><TypeSearch s={s} set={set} /></div>
   );
   const v = d.v || {};
-  const hasExtra = t.fields === "form" && t.form.some((f) => isExtra(f) && shown(f, v));
-  const extraFilled = t.fields === "form" && t.form.some((f) => isExtra(f) && shown(f, v) && v[f.k] && v[f.k] !== f.default);
+  const hasExtra = t.fields === "form" && t.form.some((f) => !f.hidden && isExtra(f) && shown(f, v));
+  const extraFilled = t.fields === "form" && t.form.some((f) => !f.hidden && isExtra(f) && shown(f, v) && v[f.k] && v[f.k] !== f.default);
   const open = !sheet || more || extraFilled;  // only exceptional options start folded away in the sheet
   const [noteOpen, setNoteOpen] = [!!d.note || !!d.noteOpen, (x) => setD({ noteOpen: x })];
   // racing: one note for the whole trip, carried on every horse already ticked (like staff)
