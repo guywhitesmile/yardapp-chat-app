@@ -78,10 +78,16 @@ async def driver_named(uid_: str) -> dict:
 
 
 async def has_assigned_journey(member: dict) -> bool:
-    """An employee without the transport portal who was given a journey to drive (by Going Racing or Reassign)."""
+    """An employee without the transport portal whose effective journeys (after any reassignment) include one assigned to or driven by them."""
     me = member["user_id"]
-    return bool(await db.transport_trips.find_one({"$or": [{"assigned_driver.id": me}, {"driver_id": me}], "withdrawn": {"$ne": True}}, {"_id": 1})
-                or await db.structured_entries.find_one({"type": "going_racing", "values.driver.id": me, "withdrawn": {"$ne": True}}, {"_id": 1}))
+    days = {t.get("date") or t["id"].split("|")[0] for t in await find_all("transport_trips", {"$or": [{"assigned_driver.id": me}, {"driver_id": me}, {"snapshot.assigned_driver.id": me}]},
+                                                                           proj={"_id": 0, "date": 1, "id": 1}, limit=500)}
+    days |= {e.get("values", {}).get("race_date") for e in await find_all("structured_entries", {"type": "going_racing", "values.driver.id": me, "withdrawn": {"$ne": True}},
+                                                                             proj={"_id": 0, "values.race_date": 1}, limit=500)}
+    for day in sorted((d for d in days if d and d[:4].isdigit()), reverse=True)[:60]:  # the instruction alone is not enough: the current journey must still be theirs
+        if any(_mine(t, member) for t in await trips(day)):
+            return True
+    return False
 
 
 async def transport_member(member: dict = Depends(active_member)) -> dict:

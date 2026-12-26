@@ -117,3 +117,15 @@ def test_cancelled_trip_keeps_assignment_when_original_instruction_withdrawn():
     after=next(x for x in trips(c=t["racecourse"]) if x["id"]==t["id"])
     assert after["assigned_driver"]==before["assigned_driver"], "Cancelled journey lost its historical assigned driver"
     assert not acc(t["id"])
+
+def test_only_assignment_reassigned_away_removes_portal_entitlement():
+    uid="audit_only_assignment_revoked"
+    DB.users.update_one({"user_id":uid},{"$set":{"name":"Audit temporary driver","role":"yard_staff","active":True,"extra_roles":[]}},upsert=True)
+    hs,t=make("IND revoke sole assignment",1,driver=uid)
+    assert json_ok(call(uid,"GET","/api/me"))["transport_assigned"] is True
+    assert len(json_ok(call(uid,"GET",f"/api/portal/transport?date={today()}"))["trips"])==1
+    json_ok(post(OFFICE,t=t,path="action",action="reassign",driver_id=B,reason="Replacement"))
+    assert tick(uid,t,"horse",hs[0]["id"],went=True).status_code==403
+    r=call(uid,"GET",f"/api/portal/transport?date={today()}")
+    assert r.status_code==403 or not r.json()["trips"]
+    assert json_ok(call(uid,"GET","/api/me"))["transport_assigned"] is False, "Former assignee retains Driver Portal link despite having no journeys"

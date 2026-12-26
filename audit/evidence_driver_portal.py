@@ -27,7 +27,7 @@ def check(name, ok, info=""):
 def seed():
     t = day()
     hs = [req(ADMIN, "/api/horses", method="post", json={"name": f"AUDIT Runner {n}", "barn_id": "A"}) for n in ("One", "Two", "Three", "Four")]
-    for h, off in zip(hs, ("1:40PM", "2:15PM", "3:25PM", None)):
+    for h, off in zip(hs, ("13:40", "14:15", "15:25", None)):  # stored exactly as the HRI sync now stores the racecard's OffTimeScheduled
         DB.hri_declarations.insert_one({"key": f"{t}|{COURSE}|{h['name'].casefold()}", "date": t, "racecourse": COURSE, "horse_id": h["id"], "horse_name": h["name"],
                                         "active": True, "fixture": "audit", "race": "1", **({"off_time": off} if off else {})})
     return hs

@@ -48,6 +48,12 @@ async def _yard_horses(departed: bool = False) -> dict:
     return out
 
 
+def _hhmm(v) -> str | None:
+    """HRI scheduled off-time ("13:10:00", "13:10") -> "13:10"; anything else is not a time and is left unknown."""
+    m = re.match(r"^(\d{1,2}):(\d{2})(?::\d{2})?$", str(v or "").strip())
+    return f"{int(m[1]):02d}:{m[2]}" if m and int(m[1]) < 24 else None
+
+
 def parse(rows: list) -> tuple[list, list]:
     """HRI rows -> declarations; rows that can't be read are returned separately (never guessed)."""
     good, bad = [], []
@@ -62,9 +68,12 @@ def parse(rows: list) -> tuple[list, list]:
         if not (name and course and day):
             bad.append(sorted(r.keys()) if isinstance(r, dict) else str(type(r)))
             continue
-        good.append({"horse_name": " ".join(str(name).split()), "racecourse": _course(course), "date": day,
-                     "race": _pick(r, "RaceNumber", "RaceNo", "Race", "RaceLetter"), "race_name": _pick(r, "RaceName"),
-                     "off_time": _pick(r, "OffTime", "OffTimeScheduled", "ScheduledOffTime"), "rider": _pick(r, "RiderDisplayName", "Rider", "RiderName")})
+        g = {"horse_name": " ".join(str(name).split()), "racecourse": _course(course), "date": day,
+             "race": _pick(r, "RaceNumber", "RaceNo", "Race", "RaceLetter"), "race_name": _pick(r, "RaceName"), "rider": _pick(r, "RiderDisplayName", "Rider", "RiderName")}
+        t = _hhmm(_pick(r, "OffTimeScheduled", "OffTime", "ScheduledOffTime"))
+        if t or r.get("_racecard_read"):  # an unread racecard never wipes a time already known
+            g["off_time"] = t
+        good.append(g)
     return good, bad
 
 

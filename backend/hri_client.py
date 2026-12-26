@@ -158,9 +158,34 @@ async def fetch_declarations(creds: dict) -> list:
             rows = body.get("Results") if isinstance(body, dict) else body
             if not isinstance(rows, list):
                 raise HRIError("HRI declarations response was not a list")
+            await _add_off_times(ctx.request, rows, api_headers)
             return rows
         finally:
             await browser.close()
+
+
+MEETING_PATH = "/InformationSearch/GetMeetingInformation"  # the Racecards screen: each race of a meeting with its scheduled off-time
+
+
+async def _add_off_times(request, rows: list, headers: dict) -> None:
+    """The declarations list has no race times: read each meeting's racecard once and copy the scheduled off-time onto every
+    declared runner, matched by HRI's race id (or the meeting's race letter). A racecard that can't be read leaves the time unknown."""
+    for mid in sorted({r.get("EncRaceMeetingID") for r in rows if isinstance(r, dict) and r.get("EncRaceMeetingID")}):
+        try:
+            meeting = await _get_json(request, MEETING_PATH, {"encRaceMeetingID": mid, "isPast": "false"}, headers, "racecard")
+        except HRIError as e:
+            logger.warning("HRI racecard for a meeting could not be read: %s", e)
+            continue
+        races = [x for x in (meeting or {}).get("RacesForMeetingList") or [] if isinstance(x, dict)]
+        by_id = {x.get("EncRaceID"): x for x in races if x.get("EncRaceID")}
+        by_letter = {(x.get("RaceLetter"), x.get("RaceDivision") or 0): x for x in races if x.get("RaceLetter")}
+        for r in rows:
+            if r.get("EncRaceMeetingID") != mid:
+                continue
+            race = by_id.get(r.get("EncRaceID")) or by_letter.get((r.get("RaceLetter"), r.get("RaceDivision") or 0))
+            r["_racecard_read"] = True
+            if race and not race.get("IsRaceCancelled"):
+                r["OffTimeScheduled"] = race.get("OffTimeScheduled")
 
 
 RESULTS_PATH = "/InformationSearch/GetPastRaces"  # the Irish Race Results screen: meetings and races in a date range

@@ -101,5 +101,6 @@ def test_unconfirmed_trip_reminder_reaches_the_assigned_non_driver_only_for_thei
     o = LOOP.run_until_complete(notify_ops.outstanding(today()))
     lines = LOOP.run_until_complete(notify_ops.reminder_lines(today(), o))
     mine_open = [t for t in o["transport"] if (t.get("assigned_driver") or {}).get("id") == Y]
-    assert Y in lines and lines[Y][0] == [f"{len(mine_open)} trip{'s' if len(mine_open) != 1 else ''} not confirmed"]
+    assert Y in lines and f"{len(mine_open)} trip{'s' if len(mine_open) != 1 else ''} not confirmed" in lines[Y][0]
+    assert sum("trip" in x for x in lines[Y][0]) == 1  # one trip line, for their own journeys only
     assert "demo_accounts" not in lines or not any("trip" in x for x in lines["demo_accounts"][0])

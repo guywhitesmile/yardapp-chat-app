@@ -813,4 +813,10 @@
 ## 2026-12-26 — "Assigned to you" badge
 - Driver Portal cards show an amber "Assigned to you" pill on the header of the signed-in person's own journey (assigned to them or recorded by them). Evidence Driver Portal 27/27.
 
+## 2026-12-26 — Live HRI race times; portal entitlement from effective assignments
+- `/api/me.transport_assigned` / journey-only access now come from effective journeys (trips() after reassignment), not the original Going Racing instruction. Independent test `test_only_assignment_reassigned_away_removes_portal_entitlement` passes (13/13).
+- HRI declarations carry no time field (live check). The declarations refresh now reads each meeting's racecard (`InformationSearch/GetMeetingInformation`, read-only), matches by EncRaceID (fallback race letter + division) and stores `off_time` "HH:MM". Cancelled race shows TBC; an unreadable racecard keeps the known time; amended times update on the next refresh.
+- Live verification: 25/25 declarations matched against HRI `GetRaceDetails`. Report: audit/HRI_RACE_TIMES_REPORT_2026-12-26.md. Tests t66 5/5; full audit 535 passed + 1 load flake (passes on rerun).
+
+
 
