@@ -1,7 +1,7 @@
 """Independent adversarial tests, fictional isolated database only."""
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from test_t63_transport_workflow import (A,B,OFFICE,TRAINER,second_driver,course,declare,go_racing,trips,tick,post,acc,events,staff,json_ok,call,today)
+from test_t63_transport_workflow import (A,B,OFFICE,TRAINER,second_driver,course,declare,go_racing,trips,tick,post,acc,events,staff,json_ok,call,today,DB)
 
 def make(tag,n=2,driver=A):
     second_driver()
@@ -93,3 +93,27 @@ def test_custom_remove_readd_original_horse_once():
     json_ok(post(A,"horse",t,action="add",horse_id=h1["id"]))
     current=next(x for x in trips() if x["id"]==t["id"])
     assert sorted(x["id"] for x in current["horses"])==sorted([h1["id"],h2["id"]])
+
+def test_closed_office_added_staff_name_stays_historical():
+    hs,t=make("IND corrected staff name",1)
+    person=staff(1)[0]
+    json_ok(tick(A,t,"horse",hs[0]["id"],went=True))
+    json_ok(post(A,"action",t,action="complete"))
+    json_ok(post(OFFICE,"staff",t,action="add",staff_id=person["user_id"]))
+    json_ok(tick(OFFICE,t,"staff",person["user_id"],went=True))
+    before=acc(t["id"])[0]["staff"]
+    assert before==[person["name"]]
+    try:
+        DB.users.update_one({"user_id":person["user_id"]},{"$set":{"name":"AUDIT renamed after correction"}})
+        assert acc(t["id"])[0]["staff"]==before, "Directory rename rewrote a completed journey's corrected staff"
+    finally:
+        DB.users.update_one({"user_id":person["user_id"]},{"$set":{"name":person["name"]}})
+
+def test_cancelled_trip_keeps_assignment_when_original_instruction_withdrawn():
+    hs,t=make("IND cancelled withdrawn",1)
+    json_ok(post(OFFICE,"action",t,action="cancel",reason="Meeting abandoned"))
+    before=next(x for x in trips(c=t["racecourse"]) if x["id"]==t["id"])
+    DB.structured_entries.update_many({"type":"going_racing","horse_id":hs[0]["id"]},{"$set":{"withdrawn":True}})
+    after=next(x for x in trips(c=t["racecourse"]) if x["id"]==t["id"])
+    assert after["assigned_driver"]==before["assigned_driver"], "Cancelled journey lost its historical assigned driver"
+    assert not acc(t["id"])
