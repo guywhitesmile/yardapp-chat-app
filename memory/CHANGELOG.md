@@ -877,3 +877,5 @@
 
 
 
+- Same shortcut for Weights (Record weight mode): choosing a horse focuses the Weight (kg) box; Request weights mode unchanged. evidence_temp_focus.py 16/16.
+

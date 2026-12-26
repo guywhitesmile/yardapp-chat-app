@@ -478,12 +478,12 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
   const pick = (h, hq) => {
     if (!h) return setD({ hq });
     const next = { ...s, draft: { ...d, horse: h, hq: "" } };
-    if (t.fields === "temperature") {  // straight into the temperature box, focused inside the same tap so the phone keeps the number keyboard open
+    const quick = t.fields === "temperature" ? () => tempRef.current : t.key === "weights" ? () => document.querySelector('[data-testid="structured-field-kg"]') : null;
+    if (quick) {  // straight into the number box, focused inside the same tap so the phone keeps the number keyboard open
       flushSync(() => set(next));
-      tempRef.current?.focus(); tempRef.current?.scrollIntoView({ block: "nearest" });
-      return;
-    }
-    set(next);
+      const el = quick();
+      if (el) { el.focus(); el.scrollIntoView({ block: "nearest" }); return; }
+    } else set(next);
     if (sheet) { horseRef.current?.blur(); setTimeout(() => { document.activeElement?.blur?.(); bodyRef.current?.scrollTo({ top: 0 }); }, 0); return; }  // the keyboard goes away and the bar returns
     if (t.fields === "dates" || t.fields === "leavers" || t.fields === "racing") setTimeout(() => { document.activeElement?.blur?.(); const b = t.fields === "leavers" ? leftRef.current : dateRef.current; b?.focus(); b?.scrollIntoView({ block: "nearest" }); }, 30);  // the next thing to fill in
     else if (t.fields !== "form") setTimeout(() => noteRef.current?.focus(), 30);
