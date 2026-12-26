@@ -276,7 +276,6 @@ function NewTrip({ date, setDay }) {
       <PickSearch items={(horses.data || []).map((h) => ({ id: h.id, name: h.name }))} picked={f.horse_ids} onToggle={(id) => toggle("horse_ids", id)} placeholder="Search horses" tid="trip-new-horse" chip={chip} />
       <p className="text-[12px] font-bold uppercase text-[#6b746d]">Staff (optional)</p>
       <PickSearch items={(staff.data || []).map((s) => ({ id: s.user_id, name: s.name }))} picked={f.staff_ids} onToggle={(id) => toggle("staff_ids", id)} placeholder="Search staff" tid="trip-new-staff" chip={chip} />
-      <input value={f.total_km} onChange={(e) => setF({ ...f, total_km: e.target.value })} inputMode="decimal" placeholder="Total trip km (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-miles" />
       <input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Notes (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px]" data-testid="trip-new-notes" />
       <div className="flex gap-2"><button type="button" onClick={save} disabled={!f.destination.trim() || !f.horse_ids.length} className="flex-1 h-11 rounded-[12px] bg-[#1f3a2e] text-white font-semibold disabled:opacity-50" data-testid="trip-new-save">Add trip</button>
         <button type="button" onClick={() => setOpen(false)} className="h-11 px-4 text-[14px] font-semibold text-[#56625a]">Close</button></div>

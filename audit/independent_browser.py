@@ -165,14 +165,19 @@ async def custom(browser):
             await p.get_by_test_id('trip-new-horse-'+hx['id']).click()
         person=req(DR,'/api/portal/staff')[0]; staff=person['user_id']
         await p.get_by_test_id('trip-new-staff-search').fill(person['name']); await p.get_by_test_id('trip-new-staff-'+staff).click()
-        await p.get_by_test_id('trip-new-miles').fill('64'); await p.get_by_test_id('trip-new-notes').fill('Audit trip')
+        assert await p.get_by_test_id('trip-new-miles').count()==0  # drivers no longer enter km
+        await p.get_by_test_id('trip-new-notes').fill('Audit trip')
         async with p.expect_response(lambda r:'/portal/transport/custom' in r.url and r.request.method=='POST') as v: await p.get_by_test_id('trip-new-save').click()
         r=await v.value; assert r.status==200,await r.text()
         t,=[t for t in req(DR,'/api/portal/transport?date='+day())['trips'] if t.get('destination')==title]
+        await open_all(p)
         await p.get_by_test_id('trip-weight-'+h['id']).fill('498'); await p.get_by_test_id('trip-weight-'+h['id']).press('Enter')
         await p.get_by_test_id('trip-staff-tick-'+staff).click(); await p.get_by_test_id('trip-horse-tick-'+h['id']).click()
-        async with p.expect_response(lambda r:'/portal/transport/custom/action' in r.url and r.request.method=='POST') as v: await p.get_by_test_id('trip-complete-'+t['id']).click()
-        assert (await v.value).status==200
+        await p.get_by_test_id('trip-complete-'+t['id']).click()  # the second horse stayed home: confirm it
+        await p.get_by_test_id('trip-complete-rest-didnt-go-'+t['id']).click()
+        for _ in range(30):
+            if any(x['id']==t['id'] and x.get('completed') for x in req(DR,'/api/portal/transport?date='+day())['trips']): break
+            await p.wait_for_timeout(500)
         for user in (TR,STAFF): assert any(x['id']==t['id'] and x['completed'] for x in req(user,'/api/dailies2?date='+day())['trips'])
         a=next(s for s in req(TR,'/api/accounts/day?date='+day())['sections'] if s['key']=='racing_transport')
         entry,=[x for x in a['trips'] if x['id']=='trip:'+t['id']]; assert [x['name'] for x in entry['horses']]==[h['name']]
@@ -194,6 +199,8 @@ async def racing(browser):
             await dp.get_by_test_id('trip-weight-'+h['horse_id']).fill('512');await dp.get_by_test_id('trip-weight-'+h['horse_id']).press('Enter')
             await dp.get_by_test_id('trip-horse-tick-'+h['horse_id']).click()
         await dp.wait_for_timeout(1500)
+        rt,=[t for t in req(DR,'/api/portal/transport?date='+day())['trips'] if t.get('racecourse')=='Leopardstown' and t.get('kind')!='custom']
+        await dp.get_by_test_id('trip-complete-'+rt['id']).click(); await dp.wait_for_timeout(1500)  # Accounts counts a trip once the driver confirms it complete
         a=next(s for s in req(TR,'/api/accounts/day?date='+day())['sections'] if s['key']=='racing_transport');assert any(x.get('racecourse')=='Leopardstown' for x in a['trips'])
         await dc.close();record('Going Racing UI + driver ticks',True)
     except Exception as e:record('Going Racing UI + driver ticks',False,repr(e)[:800]);await p.screenshot(path=str(OUT/'racing.png'))

@@ -161,9 +161,8 @@ function JourneyBody({ t, ed, future, post, tick, refresh }) {
   );
 }
 
-// actual km, the driver's note, and confirming the journey
+// the driver's note and confirming the journey (drivers don't enter km: racecourse distances are preset, Henry knows the custom-trip mileage)
 function TripFoot({ t, post, tick }) {
-  const [km, setKm] = useState("");
   const [note, setNote] = useState(null);
   const [ask, setAsk] = useState(false);
   const left = [...t.horses.filter((h) => h.went == null).map((h) => ({ kind: "horse", ...h })), ...t.staff.filter((s) => s.went == null).map((s) => ({ kind: "staff", ...s }))];
@@ -175,9 +174,6 @@ function TripFoot({ t, post, tick }) {
   return (
     <div className="px-4 py-2.5 border-t border-[#e7e8e1] space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <input value={km} onChange={(e) => setKm(e.target.value)} inputMode="decimal" placeholder="Total trip km" className={`w-[130px] ${field}`} data-testid={`trip-miles-input-${t.id}`} />
-        <button type="button" onClick={() => { const n = parseFloat(km); if (n >= 0) { post("/portal/transport/miles", { km: n }); setKm(""); } }} className="h-10 px-3 rounded-[10px] border border-[#cfd8cc] text-[13.5px] font-semibold" data-testid={`trip-miles-save-${t.id}`}>Save km</button>
-        {t.driver_km && <button type="button" onClick={() => post("/portal/transport/miles", { clear: true })} className="h-10 px-2 text-[13px] font-semibold text-[#6b746d]" data-testid={`trip-miles-clear-${t.id}`}>Clear km</button>}
         {note === null && <button type="button" onClick={() => setNote(t.driver_note || "")} className="h-10 px-2 text-[13.5px] font-semibold text-[#1f3a2e]" data-testid={`trip-note-edit-${t.id}`}>{t.driver_note ? "Edit note" : "+ Add note"}</button>}
       </div>
       {note !== null && <div className="flex gap-2">

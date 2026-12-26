@@ -84,7 +84,8 @@ async def main():
         await p.get_by_test_id(f"trip-horse-tick-{h2['id']}").click(); await p.wait_for_timeout(700)
         await p.get_by_test_id(f"trip-horse-tick-{h2['id']}").click(); await p.wait_for_timeout(900)  # ticked by mistake, then Didn't go
         await p.get_by_test_id(f"trip-reason-input-{h2['id']}").fill("Coughing this morning"); await p.get_by_test_id(f"trip-reason-input-{h2['id']}").press("Enter"); await p.wait_for_timeout(900)
-        await p.get_by_test_id(f"trip-miles-input-{tid}").fill("262"); await p.get_by_test_id(f"trip-miles-save-{tid}").click(); await p.wait_for_timeout(900)
+        check("Driver Portal: no km input for the driver", await p.get_by_test_id(f"trip-miles-input-{tid}").count() == 0 and await p.get_by_test_id("trip-new-miles").count() == 0)
+        req(TR, "/api/portal/transport/miles", method="post", json={"date": day(), "trip_id": tid, "km": 262}); await p.wait_for_timeout(900)  # Henry records the km
         await p.get_by_test_id(f"trip-note-edit-{tid}").click(); await p.get_by_test_id(f"trip-note-input-{tid}").fill("Left the yard 7am"); await p.get_by_test_id(f"trip-note-save-{tid}").click(); await p.wait_for_timeout(900)
         DB.hri_results.insert_one({"key": f"{day()}|{c}|{h3['name'].casefold()}", "date": day(), "racecourse": c, "horse_name": h3["name"], "non_runner": True})
         DB.hri_result_meetings.update_one({"date": day(), "racecourse": c}, {"$set": {"complete": True}}, upsert=True)

@@ -851,3 +851,8 @@
 - Bug: Driver search hid When I Work staff (role "wheniwork", no YardApp login), so in a yard where most staff come from When I Work it found almost nobody. Fix: PersonPick (Going Racing driver + Manage journey reassign) uses the same /portal/staff list and labels as the Staff field; backend driver_named accepts anyone on that list. When I Work-only drivers get no notification/portal (they have no login).
 - Evidence: audit/evidence_driver_search.py 4/4; transport pytest set 40/40 incl. new t65 When I Work driver test.
 
+
+## 2026-12-26 — Drivers no longer enter km
+- Removed the driver km input/Save km/Clear km from every journey (JourneyEditor TripFoot) and the "Total trip km" field from the new custom trip form (Portal.jsx). Racecourse distances stay preset; previously recorded km still display; backend unchanged.
+- Evidence: transport workflow 23/23 (new "no km input" check; km now recorded by Henry via API in that script), driver portal 27/27, independent_browser 66/66 (stale steps fixed: open collapsed cards, complete racing trip before Accounts check, confirm stay-home horse).
+
