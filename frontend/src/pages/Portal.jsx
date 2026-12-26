@@ -83,30 +83,33 @@ function JobRow({ kind, r, date, future, me, setRow, reload }) {
   const pending = () => send({ done: true, stage: "pending", notes: notes || null }, { pending: { pending_by_name: me?.name, pending_at: new Date().toISOString(), notes } });
   const tid = `${kind}-${r.row_id}`;
   const moved = !!r.moved_to;
+  const settled = !!r.done || moved || r.state === "cancelled" || r.state === "confirmed_not_done";
   return (
-    <div className={`rounded-[14px] bg-white border border-[#e7e8e1] px-3 py-2.5 ${moved ? "opacity-70" : ""}`} data-testid={`${kind}-row-${r.row_id}`}>
-      <div className="flex items-center gap-3">
+    <div className={`rounded-[14px] bg-white border border-[#e7e8e1] px-3 py-2.5 transition-opacity ${settled ? "opacity-60" : ""}`} data-testid={`${kind}-row-${r.row_id}`} data-stage={stageOf(r)}>
+      <div className="flex items-start gap-3">
         <Tick on={!!r.done} onClick={() => (r.done ? untick() : complete())} disabled={future || busy || moved || (!r.done && needs) || r.done?.via === "chats"} testid={`${kind}-tick-${r.row_id}`} />
-        <div className="flex-1 min-w-0 leading-[1.25]">
+        <div className="flex-1 min-w-0 leading-[1.25] pt-0.5">
           <b className="block text-[16.5px] font-bold text-[#18261e] break-words">{r.horses.filter(Boolean).join(", ") || "—"}</b>
-          <span className="block text-[14px] text-[#374151]">{r.title}</span>
+          {!/^(chiropractor|physio)( visit)?$/i.test(r.title || "") && groupOf(kind, r).toLowerCase() !== (r.title || "").replace(/^clipping\s*[—-]\s*/i, "").toLowerCase() && <span className="block text-[14.5px] font-semibold text-[#374151]">{r.title}</span>}
           <OutcomeNote r={r} testid={`${tid}-outcome`} />
-          {r.last_seen && <span className="block text-[12.5px] text-[#6b746d]" data-testid={`${tid}-last-seen`}>{Object.values(r.last_seen).map(seenTxt).join(" · ")}</span>}
-          {r.instructions && <span className="block text-[13px] text-[#56625a] italic" data-testid={`${tid}-instructions`}>{r.instructions}</span>}
-          {r.done && <span className="block text-[13px] font-semibold text-[#15803D]" data-testid={`${kind}-done-${r.row_id}`}>Done · {r.done.done_by_name} {fmtTime(r.done.done_at)}{r.done.via === "chats" ? " (in Chats)" : ""}</span>}
-          {r.done?.result && <span className="block text-[13px] text-[#18261e]" data-testid={`${tid}-result`}>Result: {r.done.result}</span>}
-          {(r.done?.notes || r.pending?.notes) && <span className="block text-[13px] text-[#56625a]" data-testid={`${tid}-notes`}>Notes: {r.done?.notes || r.pending.notes}</span>}
-          {!r.done && r.pending && <span className="block text-[13px] font-semibold text-[#B54708]" data-testid={`${tid}-pending`}>Results pending · {r.pending.pending_by_name} {fmtTime(r.pending.pending_at)}</span>}
+          {r.instructions && <span className="block mt-1 pl-2 border-l-2 border-[#d8ded3] text-[13.5px] text-[#56625a]" data-testid={`${tid}-instructions`}>{r.instructions}</span>}
+          {r.last_seen && <span className="block mt-1 text-[12.5px] text-[#6b746d]" data-testid={`${tid}-last-seen`}>{Object.values(r.last_seen).map(seenTxt).join(" · ")}</span>}
+          {r.done && <span className="block mt-1 text-[13px] font-semibold text-[#15803D]" data-testid={`${kind}-done-${r.row_id}`}>Done · {r.done.done_by_name} {fmtTime(r.done.done_at)}{r.done.via === "chats" ? " (in Chats)" : ""}</span>}
+          {!r.done && r.pending && <span className="block mt-1 text-[13px] font-semibold text-[#B54708]" data-testid={`${tid}-pending`}>Results pending · {r.pending.pending_by_name} {fmtTime(r.pending.pending_at)}</span>}
+          {r.done?.result && <span className="block mt-1 text-[13.5px] text-[#18261e]" data-testid={`${tid}-result`}><b className="font-semibold">{J.results ? "Result" : "Findings"}:</b> {r.done.result}</span>}
+          {(r.done?.notes || r.pending?.notes) && <span className="block text-[13px] text-[#56625a]" data-testid={`${tid}-notes`}><b className="font-semibold">Notes:</b> {r.done?.notes || r.pending.notes}</span>}
         </div>
         <OutcomeMenu r={r} date={date} onDone={reload} onPending={J.results && !r.pending && !r.done && !future ? pending : null} testid={tid} />
       </div>
       {!r.done && !future && !moved && (
-        <div className="mt-2 space-y-2 pl-14">
-          {J.results && <textarea value={result} onChange={(e) => setResult(e.target.value)} rows={2} placeholder={r.result_required ? "Result / findings (required)" : "Findings (optional)"}
-            className="w-full rounded-[10px] border border-[#cfd8cc] px-2.5 py-2 text-[15px] focus:outline-none focus:border-[#1f3a2e]" data-ya-draft={`${dk}|result`} data-testid={`${tid}-result-input`} />}
-          <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" className="w-full h-10 rounded-[10px] border border-[#cfd8cc] px-2.5 text-[15px] focus:outline-none focus:border-[#1f3a2e]" data-ya-draft={`${dk}|notes`} data-testid={`${tid}-notes-input`} />
-          {J.results && !r.pending && <button type="button" onClick={pending} disabled={busy} className="text-[13.5px] font-semibold text-[#B54708]" data-testid={`${tid}-pending-btn`}>Performed — results pending</button>}
-          {needs && <p className="text-[12.5px] text-[#8a948c]">A result is needed before this can be ticked done</p>}
+        <div className="mt-2 space-y-1.5 pl-14">
+          {J.results && <textarea value={result} onChange={(e) => setResult(e.target.value)} rows={result.includes("\n") || result.length > 40 ? 3 : 1} placeholder={r.result_required ? "Result / findings (required)" : "Findings (optional)"}
+            className="block w-full min-h-10 rounded-[10px] border border-[#d8ded3] bg-[#fbfbf8] px-2.5 py-2 text-[15px] leading-5 resize-none focus:outline-none focus:border-[#1f3a2e] focus:bg-white" data-ya-draft={`${dk}|result`} data-testid={`${tid}-result-input`} />}
+          <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" className="block w-full h-10 rounded-[10px] border border-[#d8ded3] bg-[#fbfbf8] px-2.5 text-[15px] focus:outline-none focus:border-[#1f3a2e] focus:bg-white" data-ya-draft={`${dk}|notes`} data-testid={`${tid}-notes-input`} />
+          {(J.results && !r.pending) || needs ? <div className="flex items-center justify-between gap-2 min-h-8">
+            {needs ? <p className="text-[12.5px] text-[#8a948c]">Add the result to tick it done</p> : <span />}
+            {J.results && !r.pending && <button type="button" onClick={pending} disabled={busy} className="shrink-0 h-8 px-2.5 rounded-[8px] text-[13px] font-semibold text-[#B54708] bg-[#fdf3e7] active:scale-[0.98] transition-transform" data-testid={`${tid}-pending-btn`}>Performed — results pending</button>}
+          </div> : null}
         </div>)}
     </div>
   );
@@ -129,32 +132,31 @@ function VetTreatments({ date }) {
 const PALETTE = ["#1f3a2e", "#2b3d57", "#8a3324", "#5b4a3a", "#4a3f6b", "#3d5c55", "#6b4f1d", "#3d4a5c"];
 const VET_PROCS = ["Stomach scope", "Bloods", "X-ray", "Vaccination", "Antibiotics", "Injection", "Sedation", "Duphalyte", "Tracheal wash", "Xray back", "Treat back",
   "Xray + treat back", "Scope", "Heamo - 1 Litre", "Heamo + Duphalyte", "Duphalyte - 500ml", "Duphalyte - 1 Litre", "Duphalyte 1 Litre + Heamo", "Cartrophen"];  // the Vet Board's own procedures
-const KIND_GROUP = { farrier: "Farrier work", chiropractor: "Chiropractor visits", physio: "Physio visits" };
-// vet: one card per procedure; clipping: per clip type; farrier / chiropractor / physio: one card for the day's work
+const KIND_GROUP = { chiropractor: "Chiropractor visits", physio: "Physio visits" };
+// vet: one card per procedure; clipping: per clip type; farrier: per type of work; chiropractor / physio: one card for the day's visits
 const groupOf = (kind, r) => {
   if (KIND_GROUP[kind]) return KIND_GROUP[kind];
   const g = (r.procedure || r.title.split(" · ")[0] || "").trim();
   if (kind === "vet") return VET_PROCS.find((p) => p.toLowerCase() === g.toLowerCase()) || (g && g.length <= 24 ? g : "Other veterinary work");
-  return g && g.length <= 24 ? g : "Other clipping";
+  const c = kind === "clipping" ? g.replace(/^clipping\s*[—-]\s*/i, "") : g;  // "Clipping — full clip" and "Full clip" are the same card
+  return c && c.length <= 24 ? c[0].toUpperCase() + c.slice(1) : kind === "farrier" ? "Other farrier work" : "Other clipping";
 };
 const stageOf = (r) => (r.moved_to || r.state === "cancelled" || r.state === "confirmed_not_done" ? "moved" : r.done ? "done" : r.pending ? "pending" : "todo");
-const STAGES = [["todo", "To do"], ["pending", "Results awaited"], ["done", "Done"], ["moved", "Moved or cancelled"]];
+const STAGES = [["pending", "Results awaited"], ["todo", "To do"], ["done", "Done"], ["moved", "Moved or cancelled"]];
 
-// one card per procedure (Henry's Dailies cards), work split into to do / results awaited / done; the row controls are unchanged
+// one card per procedure / type of work, its counts in the header; outstanding work first, completed and moved work stays in the list, greyed
+// several cards start closed, a lone card starts open; each card's open state survives every save and background refresh (it stays mounted)
 function WorkGroups({ kind, rows, ...p }) {
   const groups = [];
   rows.forEach((r) => { const g = groupOf(kind, r); let x = groups.find((y) => y.name.toLowerCase() === g.toLowerCase()); if (!x) groups.push((x = { name: g, rows: [] })); x.rows.push(r); });
+  const rank = Object.fromEntries(STAGES.map(([s], i) => [s, i]));
   return groups.map((g, i) => {
     const n = Object.fromEntries(STAGES.map(([s]) => [s, g.rows.filter((r) => stageOf(r) === s).length]));
     const sub = [n.todo && `${n.todo} to do`, n.pending && `${n.pending} results awaited`, n.done && `${n.done} done`, n.moved && `${n.moved} moved/cancelled`].filter(Boolean).join(" · ");
     const slug = g.name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
     return (
-      <DropCard key={g.name} title={g.name} sub={sub} color={PALETTE[i % PALETTE.length]} n={g.rows.length} defaultOpen={n.todo + n.pending > 0 || groups.length === 1} testid={`${kind}-group-${slug}`}>
-        {STAGES.filter(([s]) => n[s]).map(([s, label]) => (
-          <div key={s} data-testid={`${kind}-group-${slug}-${s}`}>
-            <p className="px-4 pt-3 pb-1.5 text-[12px] font-bold uppercase tracking-[0.05em] text-[#6b746d] bg-[#f3efe4]">{label} · {n[s]}</p>
-            <div className="px-2.5 py-2 space-y-2 bg-[#f8f7f2]">{g.rows.filter((r) => stageOf(r) === s).map((r) => <JobRow key={r.row_id} kind={kind} r={r} {...p} />)}</div>
-          </div>))}
+      <DropCard key={g.name} keep title={g.name} sub={sub} color={PALETTE[i % PALETTE.length]} n={g.rows.length} defaultOpen={groups.length === 1} testid={`${kind}-group-${slug}`}>
+        <div className="px-2.5 py-2.5 space-y-2 bg-[#f8f7f2]">{[...g.rows].sort((a, b) => rank[stageOf(a)] - rank[stageOf(b)]).map((r) => <JobRow key={r.row_id} kind={kind} r={r} {...p} />)}</div>
       </DropCard>
     );
   });

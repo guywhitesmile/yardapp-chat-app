@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useState } from "react";
 import { Link } from "react-router-dom";
-import { Check, X, Clock, AlertTriangle, ChevronRight } from "lucide-react";
+import { Check, X, Clock, AlertTriangle, ChevronRight, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { api, errMsg, useFetch, outbox, newId, fmtTime, todayDublin, warmDay } from "@/lib/api";
@@ -138,12 +138,48 @@ function CountPill({ rs, left, id }) {
 }
 
 // Treatments & Medication landing: a card per medication with its three groups, each opening the horses to tick (an antibiotic's card shows on days it has horses).
+// the visiting vet's read-only Treatments & Medication: one closed card per medication (name, horses, Starters / Continuers / Finishers counts);
+// opening it lists every horse by group. It stays mounted, so its open state survives the background refresh.
+function VetMedCard({ t, name, m, onPick }) {
+  const [open, setOpen] = useState(false);
+  const ph = Object.entries(PH).map(([p, pl]) => [p, pl, m.sections.find((s) => s.key === `${t}_${p}`)?.rows || []]);
+  const total = new Set(ph.flatMap(([, , rs]) => rs.map((r) => r.horse?.id || r.horse?.name))).size;
+  return (
+    <section className="mx-4 mt-3 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-testid={`med-group-${t}`}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full px-4 py-3 text-left text-white" style={{ background: MED_COLOR[t] || "#4b5d3a" }} data-testid={`vet-med-toggle-${t}`}>
+        <span className="flex items-center gap-3">
+          <b className="flex-1 min-w-0 text-[21px] font-extrabold tracking-[-0.2px] leading-tight">{name}{ANTIBIOTIC.has(t) && <small className="ml-2 text-[12.5px] font-semibold text-white/75">Antibiotic</small>}</b>
+          <span className="text-[15px] font-bold text-white/90 tnum whitespace-nowrap" data-testid={`vet-med-total-${t}`}>{total} horse{total === 1 ? "" : "s"}</span>
+          <ChevronDown className={`h-5 w-5 shrink-0 text-white/85 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+        </span>
+        <span className="flex flex-wrap gap-1.5 mt-2" data-testid={`vet-med-counts-${t}`}>{ph.map(([p, pl, rs]) => (
+          <span key={p} className={`h-6 px-2 rounded-full text-[12.5px] font-semibold tnum leading-6 ${rs.length ? "bg-white/20 text-white" : "bg-white/10 text-white/60"}`}>{pl} {rs.length}</span>))}</span>
+      </button>
+      <div hidden={!open}>
+        {ph.map(([p, pl, rs]) => (
+          <div key={p} className="border-t border-[#eef0ea] first:border-t-0" data-testid={`vet-treatments-${t}_${p}`}>
+            <button type="button" onClick={() => onPick(`${t}_${p}`)} className="w-full flex items-center gap-2 px-4 pt-3 pb-1.5 text-left active:bg-[#f4f6f1]" data-testid={`med-phase-${t}_${p}`}>
+              <b className="flex-1 text-[15px] font-bold text-[#18261e]">{pl} <span className="font-semibold text-[#6b746d]">· {PH_SUB[p]}</span></b>
+              <span className="text-[13px] font-bold text-[#1f3a2e] tnum">{rs.length}</span><ChevronRight className="h-4 w-4 text-[#8a948c]" />
+            </button>
+            {rs.length ? <ul className="px-4 pb-2.5">{rs.map((r) => { const s = look(r, null) || { line: "", cls: "" }; return (
+              <li key={r.row_key || r.instruction_id} className="py-1.5 border-b border-[#f1f2ee] last:border-0 leading-tight">
+                <b className="block text-[15px] font-semibold text-[#18261e] break-words">{r.horse.name}</b>
+                <span className="block text-[12.5px] text-[#6b746d]">{[r.type === "other" && r.product, `Day ${r.day_no}${r.open_ended ? "" : `/${r.days || r.total}`}`, `${dm(r.start_date)} – ${r.open_ended ? "ongoing" : dm(r.last_date)}`].filter(Boolean).join(" · ")}
+                  {s.line && <span className={`ml-1 font-semibold ${s.cls}`}>· {s.line}</span>}</span>
+              </li>); })}</ul> : <p className="px-4 pb-3 text-[13px] text-[#8a948c]">No horses</p>}
+          </div>))}
+      </div>
+    </section>
+  );
+}
+
 // onPick: opened in place (the visiting vet's portal) instead of through the Dailies route
 function Overview({ m, date, onPick }) {
   const q = date === todayDublin() ? "" : `?date=${date}`;
   const used = new Set(m.sections.map((s) => s.type));
   const extra = [...used].filter((t) => !MEDS[t]);  // any other treatment type in use gets its own card too
-  return [...Object.entries(MEDS), ...extra.map((t) => [t, m.sections.find((s) => s.type === t)?.label?.split(" · ")[0] || t])].filter(([t]) => !(ONLY_WHEN_USED.has(t) || !MEDS[t]) || used.has(t)).map(([t, name]) => (
+  return [...Object.entries(MEDS), ...extra.map((t) => [t, m.sections.find((s) => s.type === t)?.label?.split(" · ")[0] || t])].filter(([t]) => !(ONLY_WHEN_USED.has(t) || !MEDS[t]) || used.has(t)).map(([t, name]) => onPick ? <VetMedCard key={t} t={t} name={name} m={m} onPick={onPick} /> : (
     <section key={t} className="mx-4 mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-testid={`med-group-${t}`}>
       <h2 className="px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px]" style={{ background: MED_COLOR[t] || "#4b5d3a" }}>{name}{ANTIBIOTIC.has(t) && <small className="ml-2 text-[13px] font-semibold text-white/75">Antibiotic</small>}</h2>
       {Object.entries(PH).map(([p, pl]) => {

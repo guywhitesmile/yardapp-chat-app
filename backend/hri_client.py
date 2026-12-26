@@ -165,27 +165,77 @@ async def fetch_declarations(creds: dict) -> list:
 
 
 MEETING_PATH = "/InformationSearch/GetMeetingInformation"  # the Racecards screen: each race of a meeting with its scheduled off-time
+RACE_DETAIL_PATH = "/InformationSearch/GetRaceDetails"  # one race: course, date, letter and scheduled off-time ("1:10PM")
+
+
+def _day(v) -> str:
+    return str(v or "")[:10]
+
+
+async def _read(request, path: str, params: dict, headers: dict, label: str, ok) -> dict | None:
+    """A validated read-only lookup: one retry for a failed request; anything that isn't the expected shape counts as unread."""
+    for attempt in (1, 2):
+        try:
+            body = await _get_json(request, path, params, headers, label)
+        except HRIError as e:
+            logger.warning("HRI %s could not be read (attempt %s): %s", label, attempt, e)
+            continue
+        except Exception as e:  # noqa: BLE001 - an unexpected failure in one lookup never stops the declarations refresh
+            logger.warning("HRI %s failed unexpectedly: %r", label, e)
+            return None
+        if isinstance(body, dict) and ok(body):
+            return body
+        logger.warning("HRI %s had an unexpected shape (%s)", label, type(body).__name__)
+        return None
+    return None
 
 
 async def _add_off_times(request, rows: list, headers: dict) -> None:
-    """The declarations list has no race times: read each meeting's racecard once and copy the scheduled off-time onto every
-    declared runner, matched by HRI's race id (or the meeting's race letter). A racecard that can't be read leaves the time unknown."""
-    for mid in sorted({r.get("EncRaceMeetingID") for r in rows if isinstance(r, dict) and r.get("EncRaceMeetingID")}):
-        try:
-            meeting = await _get_json(request, MEETING_PATH, {"encRaceMeetingID": mid, "isPast": "false"}, headers, "racecard")
-        except HRIError as e:
-            logger.warning("HRI racecard for a meeting could not be read: %s", e)
-            continue
+    """The declarations list has no race times. Each meeting's racecard is read once; a runner takes its race's scheduled off-time
+    only when matched by HRI's official race id. A race id missing from the racecard is looked up on HRI's race detail (same course,
+    date and letter required). The race letter is used only when HRI gives no id and exactly one race has it. Never guessed.
+    Each row gets `_race_time`: status verified | cancelled | unresolved | unread, the raw HRI time and the reason."""
+    rows = [r for r in rows if isinstance(r, dict)]
+    details: dict = {}
+
+    async def detail(rid: str):
+        if rid not in details:
+            details[rid] = await _read(request, RACE_DETAIL_PATH, {"encRaceID": rid}, headers, "race detail", lambda b: "OffTimeScheduled" in b)
+        return details[rid]
+
+    for mid in sorted({r.get("EncRaceMeetingID") for r in rows if r.get("EncRaceMeetingID")}):
+        meeting = await _read(request, MEETING_PATH, {"encRaceMeetingID": mid, "isPast": "false"}, headers, "racecard",
+                              lambda b: isinstance(b.get("RacesForMeetingList"), list))
         races = [x for x in (meeting or {}).get("RacesForMeetingList") or [] if isinstance(x, dict)]
-        by_id = {x.get("EncRaceID"): x for x in races if x.get("EncRaceID")}
-        by_letter = {(x.get("RaceLetter"), x.get("RaceDivision") or 0): x for x in races if x.get("RaceLetter")}
-        for r in rows:
-            if r.get("EncRaceMeetingID") != mid:
-                continue
-            race = by_id.get(r.get("EncRaceID")) or by_letter.get((r.get("RaceLetter"), r.get("RaceDivision") or 0))
-            r["_racecard_read"] = True
-            if race and not race.get("IsRaceCancelled"):
-                r["OffTimeScheduled"] = race.get("OffTimeScheduled")
+        by_id = {x["EncRaceID"]: x for x in races if x.get("EncRaceID")}
+        for r in (x for x in rows if x.get("EncRaceMeetingID") == mid):
+            rid, src = r.get("EncRaceID"), "racecard"
+            race = by_id.get(rid) if rid else None
+            if rid and not race:  # the official id isn't on the racecard (or it couldn't be read): ask HRI about that race itself
+                d = await detail(rid)
+                same = d and _day(d.get("DateMeeting")) == _day(r.get("DateMeeting")) and " ".join(str(d.get("RaceCourseName") or "").split()).casefold() \
+                    == " ".join(str(r.get("RaceCourseName") or "").split()).casefold() and (not d.get("RaceLetter") or d.get("RaceLetter") == r.get("RaceLetter"))
+                race, src = (d, "race detail") if same else (None, "race detail")
+                if d and not same:
+                    logger.warning("HRI race detail for a declared runner did not match its course/date/letter; time left unknown")
+            elif not rid and meeting:
+                hits = [x for x in races if x.get("RaceLetter") and x.get("RaceLetter") == r.get("RaceLetter") and (x.get("RaceDivision") or 0) == (r.get("RaceDivision") or 0)]
+                race = hits[0] if len(hits) == 1 else None
+                if len(hits) > 1:
+                    logger.warning("HRI racecard has %s races with the same letter and division; time left unknown", len(hits))
+            if race and (race.get("IsRaceCancelled") or race.get("IsCancelled")):
+                r["_race_time"] = {"status": "cancelled", "raw": None, "source": src, "reason": "race cancelled"}
+            elif race and race.get("OffTimeScheduled"):
+                r["_race_time"] = {"status": "verified", "raw": race.get("OffTimeScheduled"), "source": src, "reason": None}
+            else:
+                if race:
+                    reason = "HRI has not published the off-time"
+                elif rid:
+                    reason = "official race id not on the racecard and HRI race detail unavailable or not matching"
+                else:
+                    reason = "racecard could not be read" if not meeting else "no official race id and the race letter is ambiguous or missing"
+                r["_race_time"] = {"status": "unread" if not meeting and not race else "unresolved", "raw": None, "source": src, "reason": reason}
+                logger.info("HRI race time unresolved for a declared runner: %s", reason)
 
 
 RESULTS_PATH = "/InformationSearch/GetPastRaces"  # the Irish Race Results screen: meetings and races in a date range

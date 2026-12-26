@@ -17,6 +17,7 @@ async def main():
         b = await pw.chromium.launch()
         c, p = await ctx(b, "audit_visiting_vet", 390)
         await p.goto(FE + f"/?date={t}"); await p.get_by_test_id("vet-tab-treatments").click()
+        await p.get_by_test_id("vet-med-toggle-peptizole").click()  # medication cards start closed
         await p.get_by_test_id("med-phase-peptizole_starters").click()
         row = p.locator("[data-testid^=med-row-]", has_text=h["name"]).first
         await row.wait_for(timeout=20000)

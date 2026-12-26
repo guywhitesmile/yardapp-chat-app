@@ -3,7 +3,7 @@ Isolated fictional database and distinct audit identities. No provider or produc
 """
 import asyncio, time, sys
 from playwright.async_api import async_playwright
-from independent_browser import DB, OUT, TR, STAFF, PORTALS, context, horse, go, post, req, day, note, record
+from independent_browser import DB, OUT, TR, STAFF, PORTALS, context, horse, go, post, req, day, note, record, reveal
 from independent_browser import RESULT
 
 async def visible(page, text, limit=25):
@@ -33,6 +33,7 @@ async def one(b,k,opt):
         await post(chat,k,h,opt)
         r,=[r for r in req(u,'/api/portal/'+p+'?date='+day())['rows'] if h['id'] in r['horse_ids']]
         rid=r['row_id'];tid=p+'-'+rid
+        await reveal(pro,p+'-tick-'+rid)  # several work cards start closed: open the one holding this horse
         await asyncio.gather(visible(henry,h['name']),visible(staff,h['name']),visible(pro,h['name']))
         tick=pro.get_by_test_id(p+'-tick-'+rid);await tick.wait_for(timeout=15000)
         result=note(); notes=note(); has=await pro.get_by_test_id(tid+'-result-input').count()>0
@@ -63,7 +64,7 @@ async def one(b,k,opt):
         record(label,False,repr(e)[:800])
         for i,pg in enumerate(pages):
             try: await pg.screenshot(path=str(OUT/f'live-{k}-failure-{i}.png'))
-            except: pass
+            except Exception: pass
     finally:
         for c in contexts: await c.close()
 async def main():

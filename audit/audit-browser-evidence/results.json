@@ -1,12 +1,77 @@
 [
   {
-    "case": "Going Racing UI + driver ticks",
-    "pass": false,
-    "details": "AssertionError()"
+    "case": "vet_board live multi-user completion appears on both open Dailies",
+    "pass": true,
+    "details": "Henry=1.29s staff=1.29s"
   },
   {
-    "case": "custom transport UI",
-    "pass": false,
-    "details": "TimeoutError('Locator.fill: Timeout 30000ms exceeded.\\nCall log:\\n  - waiting for get_by_test_id(\"trip-weight-401d0579-cb98-4308-aa46-6ec5ccfed6bc\")\\n')"
+    "case": "vet_board live multi-user horse section actual UI",
+    "pass": true,
+    "details": ""
+  },
+  {
+    "case": "vet_board live multi-user Accounts actual UI",
+    "pass": true,
+    "details": ""
+  },
+  {
+    "case": "farrier live multi-user completion appears on both open Dailies",
+    "pass": true,
+    "details": "Henry=0.28s staff=0.78s"
+  },
+  {
+    "case": "farrier live multi-user horse section actual UI",
+    "pass": true,
+    "details": ""
+  },
+  {
+    "case": "farrier live multi-user Accounts actual UI",
+    "pass": true,
+    "details": ""
+  },
+  {
+    "case": "clipping live multi-user completion appears on both open Dailies",
+    "pass": true,
+    "details": "Henry=1.79s staff=2.28s"
+  },
+  {
+    "case": "clipping live multi-user horse section actual UI",
+    "pass": true,
+    "details": ""
+  },
+  {
+    "case": "clipping live multi-user Accounts actual UI",
+    "pass": true,
+    "details": ""
+  },
+  {
+    "case": "chiropractor live multi-user completion appears on both open Dailies",
+    "pass": true,
+    "details": "Henry=1.79s staff=2.29s"
+  },
+  {
+    "case": "chiropractor live multi-user horse section actual UI",
+    "pass": true,
+    "details": ""
+  },
+  {
+    "case": "chiropractor live multi-user Accounts actual UI",
+    "pass": true,
+    "details": ""
+  },
+  {
+    "case": "physio live multi-user completion appears on both open Dailies",
+    "pass": true,
+    "details": "Henry=1.28s staff=1.79s"
+  },
+  {
+    "case": "physio live multi-user horse section actual UI",
+    "pass": true,
+    "details": ""
+  },
+  {
+    "case": "physio live multi-user Accounts actual UI",
+    "pass": true,
+    "details": ""
   }
 ]

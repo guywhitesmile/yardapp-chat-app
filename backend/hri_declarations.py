@@ -49,9 +49,28 @@ async def _yard_horses(departed: bool = False) -> dict:
 
 
 def _hhmm(v) -> str | None:
-    """HRI scheduled off-time ("13:10:00", "13:10") -> "13:10"; anything else is not a time and is left unknown."""
-    m = re.match(r"^(\d{1,2}):(\d{2})(?::\d{2})?$", str(v or "").strip())
-    return f"{int(m[1]):02d}:{m[2]}" if m and int(m[1]) < 24 else None
+    """HRI scheduled off-time -> "13:10": racecard "13:10:00"/"13:10", race detail "1:10PM"/"11:45A"/"12:05P". Anything else is not a time."""
+    s = str(v or "").strip().upper()
+    m = re.match(r"^(\d{1,2}):(\d{2})(?::\d{2})?\s*([AP])?M?$", s)
+    if not m or int(m[2]) > 59:
+        return None
+    h = int(m[1])
+    if m[3]:
+        if not 1 <= h <= 12:
+            return None
+        h = h % 12 + (12 if m[3] == "P" else 0)
+    return f"{h:02d}:{m[2]}" if h < 24 else None
+
+
+RESERVE = re.compile(r"\s*\|\s*R(\d+)\s*$", re.I)  # HRI lists a reserve as "Raglan Road  | R2"
+
+
+def _reserve(r: dict, name: str) -> tuple[str, int | None]:
+    """The horse's own name and, separately, its reserve number (None for a confirmed runner)."""
+    m = RESERVE.search(name)
+    clean = RESERVE.sub("", name) if m else name
+    n = r.get("ReserveNumber") if r.get("IsReserve") else (int(m[1]) if m and r.get("IsReserve") is None else None)
+    return " ".join(clean.split()), (int(n) if n else None)
 
 
 def parse(rows: list) -> tuple[list, list]:
@@ -68,10 +87,15 @@ def parse(rows: list) -> tuple[list, list]:
         if not (name and course and day):
             bad.append(sorted(r.keys()) if isinstance(r, dict) else str(type(r)))
             continue
-        g = {"horse_name": " ".join(str(name).split()), "racecourse": _course(course), "date": day,
+        name, reserve = _reserve(r, str(name))
+        g = {"horse_name": name, "racecourse": _course(course), "date": day, "reserve": reserve, "race_id": r.get("EncRaceID") or None,
              "race": _pick(r, "RaceNumber", "RaceNo", "Race", "RaceLetter"), "race_name": _pick(r, "RaceName"), "rider": _pick(r, "RiderDisplayName", "Rider", "RiderName")}
-        t = _hhmm(_pick(r, "OffTimeScheduled", "OffTime", "ScheduledOffTime"))
-        if t or r.get("_racecard_read"):  # an unread racecard never wipes a time already known
+        rt = r.get("_race_time") or {"status": "unread", "reason": "racecard not read"}
+        t = _hhmm(rt.get("raw")) if rt["status"] == "verified" else None
+        if rt["status"] == "verified" and not t:
+            rt = {"status": "unresolved", "reason": f"HRI off-time not a clock time: {rt.get('raw')!r}"}
+        g["race_time_status"], g["race_time_reason"] = rt["status"], rt.get("reason")
+        if t or rt["status"] == "cancelled":  # unresolved/unread: the refresh keeps a time already verified for this same race, never another's
             g["off_time"] = t
         good.append(g)
     return good, bad
@@ -97,6 +121,10 @@ async def refresh(trigger: str) -> dict:
             h = yard.get(g["horse_name"].casefold()) or yard.get(_key(g["horse_name"]))
             k = f"{g['date']}|{g['racecourse']}|{_key(g['horse_name'])}"
             seen.append(k)
+            if "off_time" not in g:
+                old = await db.hri_declarations.find_one({"key": k}, {"_id": 0, "race_id": 1, "off_time": 1})
+                if old and old.get("off_time") and old.get("race_id") != g["race_id"]:
+                    g["off_time"] = None  # a different race now: its old time is not carried across
             await db.hri_declarations.update_one({"key": k}, {"$set": {**g, "key": k, "horse_id": h["id"] if h else None, "active": True, "fetched_at": started},
                                                               "$setOnInsert": {"first_seen_at": started}}, upsert=True)
         # declared horses that HRI no longer lists (withdrawn) stay as a record, just not offered; never when HRI's answer couldn't be fully read
@@ -104,7 +132,11 @@ async def refresh(trigger: str) -> dict:
             await db.hri_declarations.update_many({"date": {"$gte": today_local()}, "key": {"$nin": seen}, "active": True}, {"$set": {"active": False, "withdrawn_seen_at": started}})
         st = {"last_run_at": started, "last_success_at": started, "trigger": trigger, "error": None, "count": len(good),
               "unmatched": sorted({g["horse_name"] for g in good if not (yard.get(g["horse_name"].casefold()) or yard.get(_key(g["horse_name"])))}),
-              "unreadable_rows": len(bad), "unreadable_keys": bad[:1]}
+              "unreadable_rows": len(bad), "unreadable_keys": bad[:1],
+              "race_times": {s: sum(g["race_time_status"] == s for g in good) for s in ("verified", "cancelled", "unresolved", "unread")},
+              "race_time_issues": [f"{g['horse_name']} ({g['date']} {g['racecourse']}): {g['race_time_reason']}" for g in good if g["race_time_status"] != "verified"][:20]}
+        if st["race_time_issues"]:
+            log.warning("HRI race times not verified: %s", "; ".join(st["race_time_issues"]))
         await set_config(STATUS, st, "hri")
         return st
 
@@ -129,7 +161,8 @@ async def declarations(date: str, member: dict = Depends(require_perm("chat.use"
     rows = await find_all("hri_declarations", {"date": date, "active": True}, sort=[("racecourse", 1), ("off_time", 1), ("horse_name", 1)], limit=500)
     meetings = {}
     for r in rows:
-        meetings.setdefault(r["racecourse"], []).append({"horse_id": r.get("horse_id"), "name": r["horse_name"], "race": r.get("race"), "race_name": r.get("race_name"), "off_time": r.get("off_time")})
+        meetings.setdefault(r["racecourse"], []).append({"horse_id": r.get("horse_id"), "name": r["horse_name"], "race": r.get("race"), "race_name": r.get("race_name"), "off_time": r.get("off_time"),
+                                                     "reserve": r.get("reserve")})
     st = await get_config(STATUS, {})
     return {"date": date, "meetings": [{"racecourse": c, "horses": hs} for c, hs in meetings.items()],
             "last_success_at": st.get("last_success_at"), "error": st.get("error")}

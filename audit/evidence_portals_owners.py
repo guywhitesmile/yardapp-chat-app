@@ -82,6 +82,7 @@ async def main():
                 await shot(p, name, w)
                 if name == "vet-work":
                     await p.get_by_test_id("vet-tab-treatments").click(); await shot(p, "vet-treatments", w)
+                    await p.get_by_test_id("vet-med-toggle-peptizole").click()
                     await p.get_by_test_id("med-phase-peptizole_starters").click(); await shot(p, "vet-treatments-peptizole-starters", w)
                 await c.close()
             c, p = await ctx(b, TR, w)

@@ -107,11 +107,18 @@ async def post(p,k,h,opt):
     await p.get_by_test_id('structured-sheet').wait_for(state='hidden')
     return body
 
+async def reveal(p,testid):
+    """Portal work cards start closed when there are several: open the card holding this row (it stays mounted while closed)."""
+    el=p.get_by_test_id(testid); await el.wait_for(state='attached',timeout=20000)
+    if not await el.is_visible():
+        await el.evaluate("e=>e.closest('section').querySelector('[data-testid$=\"-toggle\"]').click()"); await p.wait_for_timeout(200)
+
 async def supplier(p,k,h,body):
     portal,user,section=PORTALS[k]; await go(p,'/')
     await p.get_by_test_id(portal+'-portal').wait_for(timeout=20000)
     r,=[r for r in req(user,'/api/portal/'+portal+'?date='+day())['rows'] if h['id'] in r['horse_ids']]
     rid=r['row_id']; tid=portal+'-'+rid
+    await reveal(p,portal+'-tick-'+rid)
     tick=p.get_by_test_id(portal+'-tick-'+rid); await tick.wait_for()
     if r['result_required']:
         assert await tick.is_disabled(),'Result-required tick available before result'

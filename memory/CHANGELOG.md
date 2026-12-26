@@ -820,3 +820,17 @@
 
 
 
+
+## 2026-12-26 — HRI race times: official-id matching, race-detail fallback, reserves, display
+- Racecard match only by EncRaceID; missing id → GetRaceDetails (course/date/letter must agree); letter only without id and unambiguous. Validated shapes, one retry, unresolved logged with reasons; time kept for same race_id, cleared for another race.
+- Reserves "Name | R2" split into horse name + `reserve`; matched to register; reserve→runner updates same declaration.
+- UI: only "Race Time: x" (+ "Reserve n"); no race letters/numbers/TBC; no line when unverified.
+- Live: 25/25 verified and matched. Tests: independent 3/3, t66 9/9, t67 3/3, evidence_race_times 22/22, full 545 + 1 Mongo connection reset (passes fresh). Report: audit/HRI_RACE_TIMES_FINAL_REPORT_2026-12-26.md.
+
+## 2026-12-26 — Professional portal design pass
+- Job portals: one card per procedure/type (farrier by work type, clipping merged by clip type), several cards start closed, lone card open; completed/moved work inline greyed; rows de-duplicated (no repeated procedure/visit title), instructions in a quoted block.
+- Vet Treatments (visiting vet): one closed card per medication with total + Starters/Continuers/Finishers pills; opens to every horse by group.
+- Driver Portal: smaller "Assigned to you" badge; same-destination journeys show first horses on the closed header.
+- Evidence: audit/PORTAL_DESIGN_REVIEW_2026-12-26.md, before/after screenshots in audit/design-review-2026-12-26/.
+
+

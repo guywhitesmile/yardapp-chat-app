@@ -294,8 +294,8 @@ function DateField({ label, value, onChange, min, strong, testid, btnRef }) {
 const insertAt = (list, e, at) => (at == null ? [...list, e] : [...list.slice(0, at), e, ...list.slice(at)]);
 
 // Going Racing: the day, a racecourse with HRI declarations that day, its declared horses, and the staff going
-// "Race 3 · 2:20PM" from HRI's race number and off time
-export const raceLine = (v) => [v?.race && `Race ${v.race}`, v?.off_time].filter(Boolean).join(" · ");
+// under a horse: only HRI's scheduled off-time ("Race Time: 2.20pm") and, for a reserve, its reserve number; nothing when HRI has no verified time
+export const raceLine = (v) => [raceTime(v), v?.reserve && `Reserve ${v.reserve}`].filter(Boolean).join(" · ");
 
 // one person, searched from every active employee with a YardApp login (Driver need not be their role); change or remove it any time
 export function PersonPick({ staff, picked, onPick, label = "Driver (optional)", tid = "racing-driver", exclude }) {
@@ -328,11 +328,11 @@ const DriverPick = ({ staff, d, setTrip }) => (
 // the scheduled off-time from the HRI declaration, e.g. "1:40PM", "13:40" or "2026-12-26T13:40:00" → "Race Time: 1.40pm"
 const offTime = (s) => {
   const m = /T(\d{2}):(\d{2})/.exec(s) || /^(\d{1,2})[:.](\d{2})\s*([AP]M)?$/i.exec(s.trim());
-  if (!m) return s.trim();
+  if (!m) return null;
   const h = Number(m[1]);
   return m[3] ? `${h}.${m[2]}${m[3].toLowerCase()}` : `${h % 12 || 12}.${m[2]}${h < 12 ? "am" : "pm"}`;
 };
-const raceTime = (v) => `Race Time: ${v?.off_time ? offTime(String(v.off_time)) : "TBC"}`;
+function raceTime(v) { const t = v?.off_time && offTime(String(v.off_time)); return t ? `Race Time: ${t}` : null; }
 function RacingTrip({ s, set, dateRef }) {
   const d = s.draft;
   const { data: decl, reload } = useFetch(d.rdate ? `/portal/declarations?date=${d.rdate}` : null, [d.rdate]);
@@ -370,7 +370,7 @@ function RacingTrip({ s, set, dateRef }) {
           {meeting.horses.map((h) => { const on = s.entries.some((e) => e.horse_id === h.horse_id); return (
             <button key={h.name} type="button" disabled={!h.horse_id} onClick={() => toggleHorse(h)} className={`min-h-9 px-3 py-1 rounded-[14px] text-left border transition-colors ${on ? "bg-[#1f3a2e] text-white border-[#1f3a2e]" : "bg-white text-[#1f3a2e] border-[#cfd8cc] active:bg-[#eef1ea]"} disabled:opacity-40`}
               data-testid={`racing-horse-${h.horse_id || h.name}`}><span className="block text-[14px] font-semibold leading-[18px]">{h.name}</span>
-              <span className="block text-[12px] leading-[15px] opacity-75" data-testid={`racing-horse-time-${h.horse_id || h.name}`}>{[raceTime(h), !h.horse_id && "not in YardApp"].filter(Boolean).join(" · ")}</span></button>); })}
+              {(() => { const sub = [raceLine(h), !h.horse_id && "not in YardApp"].filter(Boolean).join(" · "); return sub && <span className="block text-[12px] leading-[15px] opacity-75" data-testid={`racing-horse-time-${h.horse_id || h.name}`}>{sub}</span>; })()}</button>); })}
         </div></div>}
       {meeting && <DriverPick staff={staff} d={d} setTrip={setTrip} />}
       {meeting && <div><span className="block text-[12px] text-[#667781] mb-1">Staff going {sel.length > 0 && <b className="text-[#1f3a2e]">· {sel.length}</b>}</span>

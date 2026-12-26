@@ -41,10 +41,11 @@ async def main():
         await go(p, "/chat/" + DB.channels.find_one({"name": "Racing"})["id"]); await p.get_by_test_id("structured-bar").wait_for(timeout=25000)
         await choose(p, "going_racing"); await pick_date(p, "racing-date"); await p.get_by_test_id("racing-course").select_option(COURSE)
         await p.get_by_test_id(f"racing-horse-{hs[0]['id']}").wait_for()
-        times = [await p.get_by_test_id(f"racing-horse-time-{h['id']}").inner_text() for h in hs]
-        check("Going Racing shows the HRI off-time under each horse", times == ["Race Time: 1.40pm", "Race Time: 2.15pm", "Race Time: 3.25pm", "Race Time: TBC"], times)
+        times = [await p.get_by_test_id(f"racing-horse-time-{h['id']}").inner_text() for h in hs[:3]]
+        no_line = await p.get_by_test_id(f"racing-horse-time-{hs[3]['id']}").count() == 0 and (await p.get_by_test_id(f"racing-horse-{hs[3]['id']}").inner_text()).strip() == hs[3]["name"]
+        check("Going Racing shows the HRI off-time under each horse; no time = name only", times == ["Race Time: 1.40pm", "Race Time: 2.15pm", "Race Time: 3.25pm"] and no_line, times)
         body = await p.get_by_test_id("racing-declared").inner_text()
-        check("no 'Race 1' text in the declared list", "Race 1" not in body)
+        check("no race letter/number or TBC in the declared list", "Race 1" not in body and "TBC" not in body)
         await p.screenshot(path=str(OUT / "01-going-racing-race-times.png"))
         for h in hs:
             await p.get_by_test_id(f"racing-horse-{h['id']}").click()

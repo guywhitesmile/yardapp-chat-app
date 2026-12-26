@@ -24,8 +24,12 @@ CARD = {"RacesForMeetingList": [
     {"EncRaceID": "cancelled_race", "RaceLetter": "G", "RaceDivision": 0, "OffTimeScheduled": "15:30:00", "IsRaceCancelled": True}]}
 
 
-def run(monkeypatch, card=CARD):
+def run(monkeypatch, card=CARD, details=None):
     async def fake(request, path, params, headers, label):
+        if path == hri_client.RACE_DETAIL_PATH:
+            if params["encRaceID"] in (details or {}):
+                return details[params["encRaceID"]]
+            raise hri_client.HRIError("HRI race detail request failed (HTTP 500)")
         assert path == hri_client.MEETING_PATH and params["isPast"] == "false"
         if params["encRaceMeetingID"] == "unreadable_meeting":
             raise hri_client.HRIError("HRI racecard request failed (HTTP 500)")
@@ -54,10 +58,40 @@ def test_amended_time_replaces_the_old_one(monkeypatch):
 
 
 def test_time_matched_by_letter_when_hri_gives_no_race_id(monkeypatch):
+    monkeypatch.setitem(DECL[0], "EncRaceID", None)
     card = {"RacesForMeetingList": [dict(CARD["RacesForMeetingList"][1], EncRaceID="different")]}
     assert run(monkeypatch, card)["AUDIT Coexist"]["off_time"] == "13:10"
 
 
+def test_official_id_missing_from_racecard_is_resolved_by_race_detail(monkeypatch):
+    card = {"RacesForMeetingList": [dict(CARD["RacesForMeetingList"][1], EncRaceID="other", OffTimeScheduled="16:20:00")]}
+    detail = {"o2GteqQV3gSgf7VB6K2_yw2": {"RaceCourseName": "Leopardstown", "DateMeeting": "2026-12-26T00:00:00", "RaceLetter": "C", "OffTimeScheduled": "1:10PM"}}
+    g = run(monkeypatch, card, detail)
+    assert g["AUDIT Coexist"]["off_time"] == "13:10" and g["AUDIT Coexist"]["race_time_status"] == "verified"
+
+
+def test_race_detail_for_another_course_or_day_is_rejected(monkeypatch):
+    card = {"RacesForMeetingList": []}
+    for wrong in ({"RaceCourseName": "Limerick", "DateMeeting": "2026-12-26T00:00:00"}, {"RaceCourseName": "Leopardstown", "DateMeeting": "2026-12-27T00:00:00"},
+                  {"RaceCourseName": "Leopardstown", "DateMeeting": "2026-12-26T00:00:00", "RaceLetter": "F"}):
+        g = run(monkeypatch, card, {"o2GteqQV3gSgf7VB6K2_yw2": {**wrong, "OffTimeScheduled": "1:10PM"}})
+        assert not g["AUDIT Coexist"].get("off_time") and g["AUDIT Coexist"]["race_time_status"] == "unresolved"
+
+
+def test_malformed_race_entries_and_detail_are_ignored(monkeypatch):
+    card = {"RacesForMeetingList": ["junk", None, dict(CARD["RacesForMeetingList"][0], OffTimeScheduled="not a time")]}
+    g = run(monkeypatch, card, {"o2GteqQV3gSgf7VB6K2_yw2": ["junk"]})
+    assert "off_time" not in g["AUDIT Coral Sunset"] and "off_time" not in g["AUDIT Coexist"]  # nothing invented, known times kept
+
+
+def test_reserve_suffix_is_split_from_the_horse_name():
+    rows = [dict(DECL[1], HorseName="Raglan Road  | R2", IsReserve=True, ReserveNumber=2), dict(DECL[0], HorseName="Raglan Road", IsReserve=False, ReserveNumber=None)]
+    a, b = hd.parse(rows)[0]
+    assert (a["horse_name"], a["reserve"]) == ("Raglan Road", 2) and (b["horse_name"], b["reserve"]) == ("Raglan Road", None)
+
+
 def test_only_real_clock_times_are_kept():
     assert hd._hhmm("13:10:00") == "13:10" and hd._hhmm("9:05") == "09:05"
+    assert hd._hhmm("1:10PM") == "13:10" and hd._hhmm("11:45A") == "11:45" and hd._hhmm("12:05P") == "12:05" and hd._hhmm("12:30AM") == "00:30"
+    assert hd._hhmm("13:10PM") is None
     assert hd._hhmm("C") is None and hd._hhmm("0001-01-01T00:00:00") is None and hd._hhmm("25:00") is None and hd._hhmm(None) is None
