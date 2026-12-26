@@ -70,8 +70,8 @@ async def staff_named(ids: list) -> list[dict]:
 
 
 async def driver_named(uid_: str) -> dict:
-    """Any active, approved employee can drive a journey (Driver need not be their role)."""
-    u = await db.users.find_one({"user_id": uid_, **STAFF_Q}, {"_id": 0, "user_id": 1, "name": 1})
+    """Anyone on the Going Racing staff list can drive a journey: YardApp employees and When I Work staff (Driver need not be their role)."""
+    u = next((s for s in await racing_staff_list() if s["user_id"] == uid_), None) if uid_ else None
     if not u:
         raise HTTPException(422, "Choose the driver from the list")
     return {"id": u["user_id"], "name": u["name"]}

@@ -104,3 +104,24 @@ def test_unconfirmed_trip_reminder_reaches_the_assigned_non_driver_only_for_thei
     assert Y in lines and f"{len(mine_open)} trip{'s' if len(mine_open) != 1 else ''} not confirmed" in lines[Y][0]
     assert sum("trip" in x for x in lines[Y][0]) == 1  # one trip line, for their own journeys only
     assert "demo_accounts" not in lines or not any("trip" in x for x in lines["demo_accounts"][0])
+
+
+
+def test_when_i_work_staff_without_login_can_be_chosen_as_driver_like_staff():
+    W = "wiw:AUDIT_wiw_driver"
+    DB.staff_directory.update_one({"id": W}, {"$set": {"id": W, "name": "AUDIT Rota Driver (fictional)", "source": "wheniwork", "active": True, "positions": ["Yard"]}}, upsert=True)
+    roster = {u["user_id"]: u for u in json_ok(call(TRAINER, "GET", "/api/portal/staff"))}
+    assert roster[W]["role"] == "wheniwork"
+    second_driver()
+    c = course("ANY wiw driver")
+    (h,) = declare(c, 1)
+    m = go_racing(c, [h], driver=W)
+    (e,) = DB.structured_entries.find({"message_id": m["id"]}, {"_id": 0, "values.driver": 1})
+    assert e["values"]["driver"] == {"id": W, "name": "AUDIT Rota Driver (fictional)"}
+    (t,) = trips(c=c)
+    assert t["assigned_driver"] == {"id": W, "name": "AUDIT Rota Driver (fictional)"}
+    json_ok(post(OFFICE, "action", t, action="reassign", driver_id=A, reason="Swap"))
+    (t,) = trips(c=c)
+    json_ok(post(OFFICE, "action", t, action="reassign", driver_id=W, reason="Back to the rota driver"))
+    assert trips(c=c)[0]["assigned_driver"]["id"] == W
+    assert post(OFFICE, "action", t, action="reassign", driver_id="wiw:AUDIT_nobody", reason="x").status_code == 422

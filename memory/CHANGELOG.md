@@ -846,3 +846,8 @@
 - Horse names no longer truncated (break-words): MedChecklist rows (Dailies + vet), DailyCategory rows (3 places), Going Racing selected-horse chip, Driver Portal closed-card horse names. Accounts had no truncated horse names.
 - Evidence: audit/evidence_long_names.py 7/7 at 360 px (screens in design-review-2026-12-26/long-names/); driver portal 27/27; accounts 36/36.
 
+
+## 2026-12-26 — Going Racing driver search = staff search
+- Bug: Driver search hid When I Work staff (role "wheniwork", no YardApp login), so in a yard where most staff come from When I Work it found almost nobody. Fix: PersonPick (Going Racing driver + Manage journey reassign) uses the same /portal/staff list and labels as the Staff field; backend driver_named accepts anyone on that list. When I Work-only drivers get no notification/portal (they have no login).
+- Evidence: audit/evidence_driver_search.py 4/4; transport pytest set 40/40 incl. new t65 When I Work driver test.
+

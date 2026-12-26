@@ -297,10 +297,17 @@ const insertAt = (list, e, at) => (at == null ? [...list, e] : [...list.slice(0,
 // under a horse: only HRI's scheduled off-time ("Race Time: 2.20pm") and, for a reserve, its reserve number; nothing when HRI has no verified time
 export const raceLine = (v) => [raceTime(v), v?.reserve && `Reserve ${v.reserve}`].filter(Boolean).join(" · ");
 
-// one person, searched from every active employee with a YardApp login (Driver need not be their role); change or remove it any time
+// "Name (driver)", or the role / When I Work position when two people share a name: the same labels in the staff and driver searches
+const labeller = (staff) => {
+  const dup = new Set((staff || []).map((u) => u.name).filter((n, i, a) => a.indexOf(n) !== i));
+  return (u) => `${u.name}${u.is_driver ? " (driver)" : dup.has(u.name) ? ` (${u.role === "wheniwork" ? (u.positions || [])[0] || "When I Work" : u.role.replace("_", " ")})` : ""}`;
+};
+
+// one person, searched from the same staff list as the Staff field (YardApp users and When I Work staff); change or remove it any time
 export function PersonPick({ staff, picked, onPick, label = "Driver (optional)", tid = "racing-driver", exclude }) {
   const [q, setQ] = useState("");
-  const people = (staff || []).filter((u) => u.role !== "wheniwork" && u.user_id !== exclude);
+  const people = (staff || []).filter((u) => u.user_id !== exclude);
+  const who = labeller(staff);
   const n = q.trim().toLowerCase();
   const hits = n ? people.filter((u) => u.name.toLowerCase().includes(n)).slice(0, 8) : [];
   const pick = (u) => { onPick(u); setQ(""); };
@@ -316,7 +323,7 @@ export function PersonPick({ staff, picked, onPick, label = "Driver (optional)",
         {n && <div className="relative z-30 mt-1 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid={`${tid}-options`}>
           {hits.length ? hits.map((u) => (
             <button key={u.user_id} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(u)} className="block w-full text-left px-3.5 py-2.5 text-[16px] font-semibold text-[#18261e] border-b border-[#eef0ea] last:border-0 active:bg-[#e4eae0] hover:bg-[#f1f4ee]"
-              data-testid={`${tid}-option-${u.user_id}`}>{u.name}</button>)) : <p className="px-3 py-2 text-sm text-[#667781]" data-testid={`${tid}-none`}>No one matches “{q}”</p>}
+              data-testid={`${tid}-option-${u.user_id}`}>{who(u)}</button>)) : <p className="px-3 py-2 text-sm text-[#667781]" data-testid={`${tid}-none`}>No one matches “{q}”</p>}
         </div>}
       </div>}
     </div>
@@ -352,8 +359,7 @@ function RacingTrip({ s, set, dateRef }) {
   const toggleStaff = (u) => { const ids = sel.includes(u.user_id) ? sel.filter((x) => x !== u.user_id) : [...sel, u.user_id]; setTrip({ staff: ids, staffNames: names(ids) }, true); setQ(""); };
   const pull = () => api.post("/portal/declarations/refresh").then(() => { toast.success("Checking HRI — this takes about a minute"); setTimeout(reload, 60000); }).catch((e) => toast.error(errMsg(e)));
   const matches = q.trim() ? (staff || []).filter((u) => !sel.includes(u.user_id) && u.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8) : [];
-  const dupNames = new Set((staff || []).map((u) => u.name).filter((n, i, a) => a.indexOf(n) !== i));
-  const who = (u) => `${u.name}${u.is_driver ? " (driver)" : dupNames.has(u.name) ? ` (${u.role === "wheniwork" ? (u.positions || [])[0] || "When I Work" : u.role.replace("_", " ")})` : ""}`;
+  const who = labeller(staff);
   return (
     <div className="mt-1 space-y-2.5" data-testid="racing-trip">
       <div className="grid grid-cols-2 gap-2">
