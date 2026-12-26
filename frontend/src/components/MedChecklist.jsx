@@ -57,14 +57,18 @@ function Giving({ n, setN, id }) {
   </>);
 }
 
-function Row({ r, p, tubes, setTubes, onTick, onOpen }) {
+// view-only (visiting vet): no tick box at all, just a small done mark once the yard has recorded it
+const SEEN = { given: <Check className="h-[18px] w-[18px] text-[#16a34a]" strokeWidth={3.2} />, not_given: <X className="h-[17px] w-[17px] text-[#6B7280]" strokeWidth={3} /> };
+
+function Row({ r, p, tubes, setTubes, onTick, onOpen, readOnly }) {
   const s = look(r, p);
   const id = r.row_key || r.instruction_id;
   const noTubes = NO_TUBES.has(r.type);
   const giving = (s.k === "due" || s.k === "not_confirmed") && r.can_confirm && !noTubes;
   return (
     <div className="flex items-center gap-0.5 pl-2.5 rounded-[12px] bg-white border border-[#e7e8e1]" data-testid={`med-row-${id}`}>
-      <Tick k={s.k} onTick={() => onTick(r, "given", null, noTubes ? null : tubes)} disabled={!r.can_confirm || !!p} testid={`med-tick-${id}`} />
+      {readOnly ? <span className="w-7 shrink-0 grid place-items-center" data-testid={`med-seen-${id}`}>{SEEN[s.k]}</span>
+        : <Tick k={s.k} onTick={() => onTick(r, "given", null, noTubes ? null : tubes)} disabled={!r.can_confirm || !!p} testid={`med-tick-${id}`} />}
       <div role="button" tabIndex={0} onClick={() => onOpen(r)} onKeyDown={(e) => e.key === "Enter" && onOpen(r)} className="flex-1 min-w-0 text-left py-2 pr-2.5 flex items-center gap-1.5 rounded-r-[12px] cursor-pointer active:bg-[#f4f6f1]" data-testid={`med-open-${id}`}>
         <span className="flex-1 min-w-0 leading-[1.25]">
           <b className="block text-[16px] font-bold text-[#18261e] truncate" data-testid={`med-horse-${id}`}>{r.horse.name}</b>
@@ -138,9 +142,24 @@ function CountPill({ rs, left, id }) {
 }
 
 // Treatments & Medication landing: a card per medication with its three groups, each opening the horses to tick (an antibiotic's card shows on days it has horses).
-// the visiting vet's read-only Treatments & Medication: one closed card per medication (name, horses, Starters / Continuers / Finishers counts);
-// opening it lists every horse by group. It stays mounted, so its open state survives the background refresh.
-function VetMedCard({ t, name, m, onPick }) {
+// the visiting vet's read-only Treatments & Medication: medication (name, horses) → Starters / Continuers / Finishers (count) → horses, each level closed
+// until tapped and opened in place. Mounted throughout, so open states survive the background refresh.
+function VetPhase({ t, p, pl, rs, rowsOf }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="border-t border-[#eef0ea] first:border-t-0" data-testid={`vet-treatments-${t}_${p}`}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full min-h-[52px] flex items-center gap-3 px-4 py-2.5 text-left active:bg-[#f4f6f1] transition-colors" data-testid={`med-phase-${t}_${p}`}>
+        <span className="flex-1 min-w-0 leading-tight"><b className="block text-[16px] font-bold text-[#18261e]">{pl}</b><small className="block text-[13px] text-[#6b746d]">{PH_SUB[p]}</small></span>
+        <span className={`h-7 min-w-[30px] px-2 rounded-[8px] text-[14px] font-bold tnum flex items-center justify-center ${rs.length ? "bg-[#e4eae0] text-[#1f3a2e]" : "bg-[#f1f2ee] text-[#8a948c]"}`} data-testid={`med-phase-count-${t}_${p}`}>{rs.length}</span>
+        <ChevronDown className={`h-5 w-5 shrink-0 text-[#8a948c] transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (rs.length ? <div className="px-2.5 pb-2.5 space-y-1.5" data-testid={`vet-phase-list-${t}_${p}`}>{rowsOf(rs)}</div>
+        : <p className="px-4 pb-3 text-[13px] text-[#8a948c]" data-testid={`vet-phase-empty-${t}_${p}`}>No horses</p>)}
+    </div>
+  );
+}
+
+function VetMedCard({ t, name, m, rowsOf }) {
   const [open, setOpen] = useState(false);
   const ph = Object.entries(PH).map(([p, pl]) => [p, pl, m.sections.find((s) => s.key === `${t}_${p}`)?.rows || []]);
   const total = new Set(ph.flatMap(([, , rs]) => rs.map((r) => r.horse?.id || r.horse?.name))).size;
@@ -152,34 +171,20 @@ function VetMedCard({ t, name, m, onPick }) {
           <span className="text-[15px] font-bold text-white/90 tnum whitespace-nowrap" data-testid={`vet-med-total-${t}`}>{total} horse{total === 1 ? "" : "s"}</span>
           <ChevronDown className={`h-5 w-5 shrink-0 text-white/85 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
         </span>
-        <span className="flex flex-wrap gap-1.5 mt-2" data-testid={`vet-med-counts-${t}`}>{ph.map(([p, pl, rs]) => (
-          <span key={p} className={`h-6 px-2 rounded-full text-[12.5px] font-semibold tnum leading-6 ${rs.length ? "bg-white/20 text-white" : "bg-white/10 text-white/60"}`}>{pl} {rs.length}</span>))}</span>
       </button>
       <div hidden={!open}>
-        {ph.map(([p, pl, rs]) => (
-          <div key={p} className="border-t border-[#eef0ea] first:border-t-0" data-testid={`vet-treatments-${t}_${p}`}>
-            <button type="button" onClick={() => onPick(`${t}_${p}`)} className="w-full flex items-center gap-2 px-4 pt-3 pb-1.5 text-left active:bg-[#f4f6f1]" data-testid={`med-phase-${t}_${p}`}>
-              <b className="flex-1 text-[15px] font-bold text-[#18261e]">{pl} <span className="font-semibold text-[#6b746d]">· {PH_SUB[p]}</span></b>
-              <span className="text-[13px] font-bold text-[#1f3a2e] tnum">{rs.length}</span><ChevronRight className="h-4 w-4 text-[#8a948c]" />
-            </button>
-            {rs.length ? <ul className="px-4 pb-2.5">{rs.map((r) => { const s = look(r, null) || { line: "", cls: "" }; return (
-              <li key={r.row_key || r.instruction_id} className="py-1.5 border-b border-[#f1f2ee] last:border-0 leading-tight">
-                <b className="block text-[15px] font-semibold text-[#18261e] break-words">{r.horse.name}</b>
-                <span className="block text-[12.5px] text-[#6b746d]">{[r.type === "other" && r.product, `Day ${r.day_no}${r.open_ended ? "" : `/${r.days || r.total}`}`, `${dm(r.start_date)} – ${r.open_ended ? "ongoing" : dm(r.last_date)}`].filter(Boolean).join(" · ")}
-                  {s.line && <span className={`ml-1 font-semibold ${s.cls}`}>· {s.line}</span>}</span>
-              </li>); })}</ul> : <p className="px-4 pb-3 text-[13px] text-[#8a948c]">No horses</p>}
-          </div>))}
+        {ph.map(([p, pl, rs]) => <VetPhase key={p} t={t} p={p} pl={pl} rs={rs} rowsOf={rowsOf} />)}
       </div>
     </section>
   );
 }
 
 // onPick: opened in place (the visiting vet's portal) instead of through the Dailies route
-function Overview({ m, date, onPick }) {
+function Overview({ m, date, onPick, rowsOf }) {
   const q = date === todayDublin() ? "" : `?date=${date}`;
   const used = new Set(m.sections.map((s) => s.type));
   const extra = [...used].filter((t) => !MEDS[t]);  // any other treatment type in use gets its own card too
-  return [...Object.entries(MEDS), ...extra.map((t) => [t, m.sections.find((s) => s.type === t)?.label?.split(" · ")[0] || t])].filter(([t]) => !(ONLY_WHEN_USED.has(t) || !MEDS[t]) || used.has(t)).map(([t, name]) => onPick ? <VetMedCard key={t} t={t} name={name} m={m} onPick={onPick} /> : (
+  return [...Object.entries(MEDS), ...extra.map((t) => [t, m.sections.find((s) => s.type === t)?.label?.split(" · ")[0] || t])].filter(([t]) => !(ONLY_WHEN_USED.has(t) || !MEDS[t]) || used.has(t)).map(([t, name]) => onPick ? <VetMedCard key={t} t={t} name={name} m={m} rowsOf={rowsOf} /> : (
     <section key={t} className="mx-4 mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-testid={`med-group-${t}`}>
       <h2 className="px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px]" style={{ background: MED_COLOR[t] || "#4b5d3a" }}>{name}{ANTIBIOTIC.has(t) && <small className="ml-2 text-[13px] font-semibold text-white/75">Antibiotic</small>}</h2>
       {Object.entries(PH).map(([p, pl]) => {
@@ -270,10 +275,12 @@ export function MedChecklist({ date, only, src, onPick }) {
       <p className="text-[15px] text-[#18261e]">This day isn't saved on this phone yet, and YardApp can't reach the server right now.</p>
       <button onClick={reload} className="mt-3 h-11 px-4 rounded-[10px] bg-[#e4eae0] text-[#1f3a2e] font-semibold" data-testid="med-offline-retry">Try again</button>
     </div>) : null;
-  if (!only) return <div data-testid="med-overview"><Clarify rows={m.clarify || []} reload={reload} /><Overview m={m} date={date} onPick={onPick} /></div>;
+  const pOf = (r) => { const k = r.row_key || r.instruction_id; return pend.find((i) => medKey(i.payload) === k) || (!r.adm && sent[k]) || null; };
+  const rowsOf = (rs) => rs.map((r) => <Row key={r.row_key || r.instruction_id} r={r} p={pOf(r)} tubes={tubes[r.instruction_id] ?? r.tubes_default ?? 1} setTubes={(n) => setTubes((x) => ({ ...x, [r.instruction_id]: n }))} onTick={tick} onOpen={setOpen} readOnly={dd.read_only} />);
+  const sheet = open && <RowSheet r={open} canManage={m.can_manage} label={m.sections.find((s) => s.rows.some((x) => (x.row_key || x.instruction_id) === (open.row_key || open.instruction_id)))?.label} onTick={tick} onClose={() => setOpen(null)} reload={reload} />;
+  if (!only) return <div data-testid="med-overview"><Clarify rows={m.clarify || []} reload={reload} /><Overview m={m} date={date} onPick={onPick} rowsOf={rowsOf} />{sheet}</div>;
   const shown = m.sections.filter((s) => s.key === only);
   const [t, ph] = only.split("_");
-  const pOf = (r) => { const k = r.row_key || r.instruction_id; return pend.find((i) => medKey(i.payload) === k) || (!r.adm && sent[k]) || null; };
   return (
     <div className="px-4" data-testid="med-checklist">
       <section className="mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1]" data-testid={`med-section-${only}`}>
@@ -285,11 +292,11 @@ export function MedChecklist({ date, only, src, onPick }) {
       </section>
       {!shown.length && <p className="text-[15px] text-[#56625a] mt-4 px-1" data-testid="med-empty">No horses in {MED_LABEL(only)} on this day.</p>}
       <div className="mt-2.5 space-y-1.5">
-        {shown.flatMap((s) => s.rows).map((r) => <Row key={r.row_key || r.instruction_id} r={r} p={pOf(r)} tubes={tubes[r.instruction_id] ?? r.tubes_default ?? 1} setTubes={(n) => setTubes((x) => ({ ...x, [r.instruction_id]: n }))} onTick={tick} onOpen={setOpen} />)}
+        {rowsOf(shown.flatMap((s) => s.rows))}
       </div>
       {pend.some((i) => i.failed) && <button onClick={() => { pend.filter((i) => i.failed).forEach((i) => outbox.retry(i.client_id)); }} className="mt-3 text-[14px] font-semibold text-[#B42318]" data-testid="med-retry-failed">Try the unsaved ticks again</button>}
       {shown.length > 0 && <p className="text-[12px] text-[#8a948c] mt-3 px-1">{dd.read_only ? "View only — doses are confirmed and courses changed by authorised yard staff." : "Tick a horse only once it has actually been given. Ticks made without signal are kept on this phone and sent automatically."}</p>}
-      {open && <RowSheet r={open} canManage={m.can_manage} label={m.sections.find((s) => s.rows.includes(open))?.label} onTick={tick} onClose={() => setOpen(null)} reload={reload} />}
+      {sheet}
     </div>
   );
 }

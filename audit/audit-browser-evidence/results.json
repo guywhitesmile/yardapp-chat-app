@@ -2,7 +2,7 @@
   {
     "case": "vet_board live multi-user completion appears on both open Dailies",
     "pass": true,
-    "details": "Henry=1.29s staff=1.29s"
+    "details": "Henry=1.79s staff=1.79s"
   },
   {
     "case": "vet_board live multi-user horse section actual UI",
@@ -17,7 +17,7 @@
   {
     "case": "farrier live multi-user completion appears on both open Dailies",
     "pass": true,
-    "details": "Henry=0.28s staff=0.78s"
+    "details": "Henry=1.81s staff=1.81s"
   },
   {
     "case": "farrier live multi-user horse section actual UI",
@@ -32,7 +32,7 @@
   {
     "case": "clipping live multi-user completion appears on both open Dailies",
     "pass": true,
-    "details": "Henry=1.79s staff=2.28s"
+    "details": "Henry=1.78s staff=1.78s"
   },
   {
     "case": "clipping live multi-user horse section actual UI",
@@ -47,7 +47,7 @@
   {
     "case": "chiropractor live multi-user completion appears on both open Dailies",
     "pass": true,
-    "details": "Henry=1.79s staff=2.29s"
+    "details": "Henry=1.28s staff=0.78s"
   },
   {
     "case": "chiropractor live multi-user horse section actual UI",
@@ -62,7 +62,7 @@
   {
     "case": "physio live multi-user completion appears on both open Dailies",
     "pass": true,
-    "details": "Henry=1.28s staff=1.79s"
+    "details": "Henry=1.79s staff=1.79s"
   },
   {
     "case": "physio live multi-user horse section actual UI",

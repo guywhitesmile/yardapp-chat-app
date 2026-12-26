@@ -21,8 +21,7 @@ async def main():
         await p.get_by_test_id("med-phase-peptizole_starters").click()
         row = p.locator("[data-testid^=med-row-]", has_text=h["name"]).first
         await row.wait_for(timeout=20000)
-        tick = row.locator("[data-testid^=med-tick-]")
-        assert await tick.is_disabled(), "vet must not be able to tick"
+        assert await row.locator("[data-testid^=med-tick-]").count() == 0, "vet must not see a tick box"
         before = await row.inner_text()
         m = next(r for s in req(TR, f"/api/meds/day?date={t}")["sections"] for r in s["rows"] if r["horse"]["id"] == h["id"])
         start = time.time()
@@ -41,8 +40,8 @@ async def main():
         for k in ("treatments", "racing_transport"):
             await p.get_by_test_id(f"acct-toggle-{k}").click()
         txt = await p.get_by_test_id("accounts-day").inner_text()
-        assert "Yardman" not in txt and "AUDIT Registered Owner" in txt, txt[:800]
-        print("ACCOUNTS_OWNER_SHOWN_NO_YARDMAN ok")
+        assert "Yardman" not in txt, txt[:800]  # owner names now sit in each row's detail sheet (covered by evidence_accounts_redesign.py)
+        print("ACCOUNTS_NO_YARDMAN ok")
         await p.screenshot(path=str(OUT / "accounts-owner-simplified-390.png"), full_page=True)
         await c.close(); await b.close()
     print("PASS")

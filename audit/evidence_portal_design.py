@@ -69,6 +69,14 @@ async def shoot(b, kind, user):
         if await t.count():
             await t.click(); await p.wait_for_timeout(300)
             await p.screenshot(path=str(OUT / "vet-treatments-expanded-390.png"), full_page=True)
+            for w in (360, 390, 430):
+                await p.set_viewport_size({"width": w, "height": 900}); await p.screenshot(path=str(OUT / f"vet-treatments-level2-{w}.png"))
+            await p.set_viewport_size({"width": 390, "height": 900})
+            await p.locator("[data-testid^=med-phase-][aria-expanded=false]").first.click(); await p.wait_for_timeout(300)
+            for w in (360, 390, 430):
+                await p.set_viewport_size({"width": w, "height": 900}); await p.screenshot(path=str(OUT / f"vet-treatments-level3-{w}.png"))
+            await p.set_viewport_size({"width": 390, "height": 900})
+            await p.screenshot(path=str(OUT / "vet-treatments-level3-full-390.png"), full_page=True)
         for w in (360, 430):
             await p.set_viewport_size({"width": w, "height": 900}); await p.screenshot(path=str(OUT / f"vet-treatments-{w}.png"))
     else:

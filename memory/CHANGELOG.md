@@ -834,3 +834,9 @@
 - Evidence: audit/PORTAL_DESIGN_REVIEW_2026-12-26.md, before/after screenshots in audit/design-review-2026-12-26/.
 
 
+
+## 2026-12-26 — Vet Treatments & Medication three-level hierarchy
+- Visiting vet Treatments: medication header (name, unique horses, chevron; pills removed) → Starters / Continuers / Finishers rows with count + chevron, all closed → horse list opens in place under each row, independently; states survive background refresh.
+- Horse rows reuse the Dailies row (status, course dates, progress, overlap warning, detail sheet); in the vet's view-only mode the tick box is removed entirely (small done mark only). Server already rejects vet confirms (403). Vet Board completion unchanged.
+- Evidence: audit/vet_meds_hierarchy_browser.py (17/17), vet_live_update_browser.py PASS (stale Accounts owner assertion updated), independent_live_views.py 15/15; screenshots audit/design-review-2026-12-26/meds-hierarchy/.
+

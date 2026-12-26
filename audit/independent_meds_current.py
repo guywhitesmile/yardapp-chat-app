@@ -98,6 +98,7 @@ async def main():
             sub = "/dailies/c/treatments/peptizole_starters"
             await asyncio.gather(goto(henry, sub), goto(barn, sub), goto(staff, sub), goto(vet, "/portal/vet"), goto(hp, f"/horses/{h1['id']}"))
             await vet.click('[data-testid="vet-tab-treatments"]'); await vet.wait_for_timeout(2500)
+            await vet.click('[data-testid="vet-med-toggle-peptizole"]'); await vet.click('[data-testid="med-phase-peptizole_starters"]')  # medication and group start closed
             await hp.get_by_test_id('horse-section-medication').click()
             sel = f'[data-testid="med-status-{id1}"]'
             base_h = await henry.evaluate("(s) => (document.querySelector(s)||{}).innerText||''", sel)
