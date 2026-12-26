@@ -86,7 +86,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 // a journey: what the office planned, what the driver records; the same record from planning to Accounts
 // fold: the Driver Portal shows it as a card that opens and closes (its open state survives every save and refresh)
-export function Journey({ t, date, setTrip, setDay, future, same, fold }) {
+export function Journey({ t, date, setTrip, setDay, future, same, fold, me }) {
   const [open, setOpen] = useState(fold === undefined || fold === "open");
   const ed = t.can_edit;
   const refresh = async () => setDay((await api.get(`/portal/transport?date=${date}`)).data);
@@ -107,6 +107,7 @@ export function Journey({ t, date, setTrip, setDay, future, same, fold }) {
   return (
     <section className={`rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] ${t.cancelled ? "opacity-80" : ""}`} data-testid={`trip-${t.racecourse}${t.journey > 1 ? `-${t.journey}` : ""}`} data-trip-id={t.id} data-open={open ? "true" : "false"}>
       <div className={`px-4 py-3 text-white ${fold ? "relative pr-14 cursor-pointer select-none" : ""}`} style={{ background: t.cancelled ? "#6b746d" : t.kind === "custom" ? "#4b5d3a" : "#2b3d57" }} onClick={toggle} data-testid={fold ? `trip-header-${t.id}` : undefined}>
+        {fold && me && (a?.id === me || t.driver_id === me) && <span className="inline-flex items-center mb-1 h-6 px-2.5 rounded-full bg-[#FDE68A] text-[#78350F] text-[12px] font-bold tracking-[0.02em]" data-testid={`trip-mine-${t.id}`}>Assigned to you</span>}
         <h2 className="text-[22px] font-extrabold tracking-[-0.2px]" data-testid={`trip-title-${t.id}`}>{t.racecourse}{t.kind === "custom" && <span className="text-white/70 text-[14px] font-semibold"> · custom trip</span>}
           {t.kind === "custom" && ed && open && <span data-no-fold><DestEdit t={t} post={post} /></span>}</h2>
         {(same || t.driver || a || fold) && <p className="text-[13.5px] font-semibold text-white/90" data-testid={`trip-driver-${t.id}`}>Driver: {t.driver || (a ? `${a.name} (assigned)` : "not started yet")}</p>}

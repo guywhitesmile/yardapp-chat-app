@@ -301,7 +301,7 @@ export function TransportPortal({ me, back }) {
             const went = ts.reduce((n, t) => n + t.horses.filter((h) => h.went).length, 0), all = ts.reduce((n, t) => n + t.horses.length, 0);
             return (<div key={k} className="space-y-3" data-testid={`transport-section-${k}`}>
               <p className="flex items-baseline justify-between px-1 text-[13px] font-bold uppercase tracking-[0.05em] text-[#6b746d]"><span>{l} · {ts.length}</span><span className="normal-case tracking-normal font-semibold tnum" data-testid={`transport-section-${k}-count`}>{went}/{all} horses ticked</span></p>
-              {ts.map((t) => <Journey key={t.id} t={t} date={date} setTrip={setTrip} setDay={setDay} future={date > data.today} same={ts.filter((x) => x.racecourse === t.racecourse).length > 1} fold={trips.length > 1 ? "closed" : "open"} />)}
+              {ts.map((t) => <Journey key={t.id} t={t} date={date} setTrip={setTrip} setDay={setDay} future={date > data.today} same={ts.filter((x) => x.racecourse === t.racecourse).length > 1} fold={trips.length > 1 ? "closed" : "open"} me={me?.user_id} />)}
             </div>);
           })}
         {data && date > data.today && trips.length > 0 && <p className="text-[12.5px] text-[#8a948c] text-center">Planned — tick horses, weights and staff on the day</p>}

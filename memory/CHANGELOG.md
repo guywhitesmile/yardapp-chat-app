@@ -810,3 +810,7 @@
 - Test isolation: phase10 custom-trip notification test now runs in-process with notifications on, with at least two drivers (it was passing only when there was one driver).
 - Results: independent adversarial 12/12; t65 4/4; full audit 529 passed / 0 failed; evidence Driver Portal 25/25, transport workflow 22/22, Accounts 36/36, independent transport offline replay pass. Report: audit/TRANSPORT_DRIVER_CARDS_REPORT_2026-12-26.md.
 
+## 2026-12-26 — "Assigned to you" badge
+- Driver Portal cards show an amber "Assigned to you" pill on the header of the signed-in person's own journey (assigned to them or recorded by them). Evidence Driver Portal 27/27.
+
+

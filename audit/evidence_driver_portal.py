@@ -76,6 +76,9 @@ async def main():
             check(f"{user}: {n} journeys start as closed cards with destination, type, driver, horses, staff and status", n > 1 and await p.locator("[data-open=false]").count() == n
                   and await p.locator("[data-testid^=trip-summary-]").count() == n and await p.locator("[data-testid^=trip-horse-tick-]").count() == 0)
             own = next(x["id"] for x in req(user, f"/api/portal/transport?date={day()}")["trips"] if x["racecourse"] == COURSE and (x.get("assigned_driver") or {}).get("id") == user)
+            check(f"{user}: 'Assigned to you' only on their own closed card", await p.locator("[data-testid^=trip-mine-]").count() == 1 and await p.get_by_test_id(f"trip-mine-{own}").count() == 1)
+            if user == B:
+                await p.screenshot(path=str(OUT / "02-closed-cards-assigned-badge.png"))
             if user == B:
                 await open_all(p)
             else:  # only their own journey opened: the rest stay closed through every save below
