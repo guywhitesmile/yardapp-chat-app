@@ -878,4 +878,6 @@
 
 
 - Same shortcut for Weights (Record weight mode): choosing a horse focuses the Weight (kg) box; Request weights mode unchanged. evidence_temp_focus.py 16/16.
+- Chat: Weights messages where every horse has a recorded kg render like Temperatures (horse name left, "512 kg" right; no "Record weight"/date line). Request-weights messages unchanged. evidence_temp_focus.py 18/18.
+
 

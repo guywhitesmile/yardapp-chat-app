@@ -33,6 +33,13 @@ async def main():
                 if i == 0:
                     await p.screenshot(path=str(OUT / f"{kind}-focused-{w}.png"))
                     await (p.keyboard.press("Enter") if kind == "temperatures" else p.get_by_test_id("structured-add-another").click()); await p.wait_for_timeout(400)
+          if kind == "weights":
+                await p.get_by_test_id("structured-post").click(); await p.wait_for_timeout(2500)
+                bub = p.get_by_test_id("msg-structured").last
+                txt = await bub.inner_text()
+                got = [await bub.get_by_test_id(f"msg-reading-{h['id']}").inner_text() for h in hs]
+                check(f"weights {w}px: chat shows name with weight on the right only", got == ["512 kg", "512 kg"] and "Record weight" not in txt and "/20" not in txt, txt.replace("\n", " | "))
+                await bub.scroll_into_view_if_needed(); await p.screenshot(path=str(OUT / f"weights-chat-{w}.png"))
           await c.close()
         await b.close()
     print(f"TEMP FOCUS CHECKS {sum(R)} / {len(R)}")

@@ -138,7 +138,8 @@ function StructuredTable({ s }) {
   const ft = typeDef(s.type);
   const generic = !ft && !["peptizole", "antepsin", "oats_left", "temperatures", "antibiotics", "leavers"].includes(s.type);
   const line = (e) => (ft ? formSummary(ft, e.values || {}) : Object.entries(e.values || {}).filter(([k]) => k !== "kind" && k !== "note").map(([, v]) => v).join(" · "));
-  if (ft?.fields === "form" || generic) return (
+  const wt = s.type === "weights" && s.entries.every((e) => e.values?.kg != null && e.values.kg !== "");  // recorded weights read like temperatures: name, weight on the right
+  if ((ft?.fields === "form" && !wt) || generic) return (
     <div className="text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]" data-testid="msg-structured">
       <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}</p>
       {s.entries.map((e, i) => (
@@ -150,7 +151,7 @@ function StructuredTable({ s }) {
       ))}
     </div>
   );
-  const dates = ["peptizole", "antepsin", "antibiotics"].includes(s.type), temp = s.type === "temperatures", lv = s.type === "leavers" || s.type === "oats_left";
+  const dates = ["peptizole", "antepsin", "antibiotics"].includes(s.type), temp = s.type === "temperatures" || wt, lv = s.type === "leavers" || s.type === "oats_left";
   const cols = dates || lv ? "grid-cols-[1fr_auto_auto]" : temp ? "grid-cols-[1fr_auto]" : "grid-cols-1";
   return (
     <div className={`grid ${cols} gap-x-3 gap-y-1.5 text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]`} data-testid="msg-structured">
@@ -170,7 +171,7 @@ function StructuredTable({ s }) {
             <p className="text-[13.5px] font-semibold text-[#2b3d57] pl-2.5 border-l-2 border-[#2b3d57]" data-testid={`msg-antepsin-${e.horse_id}`}>Antepsin</p>
             <p className="text-right tabular-nums text-[15px] text-[#2b3d57]">{dmy(e.values.antepsin_start)}</p><p className="text-right tabular-nums text-[15px] font-bold text-[#b42318]">{dmy(e.values.antepsin_last)}</p>
           </>}
-          {temp && <p className="text-right tabular-nums">{e.values.temperature_c}°</p>}
+          {temp && <p className="text-right tabular-nums whitespace-nowrap" data-testid={`msg-reading-${e.horse_id}`}>{wt ? `${e.values.kg} kg` : `${e.values.temperature_c}°`}</p>}
           {lv && <><p className="text-right tabular-nums whitespace-nowrap" data-testid={`msg-left-${e.horse_id}`}>{e.values?.amount_left ? (["½", "1", "1½", "2", "3"].includes(e.values.amount_left) ? scoops(e.values.amount_left) : e.values.amount_left) : "Not known"}</p><p className="text-right tabular-nums">{e.values.temperature_c != null ? `${e.values.temperature_c}°` : "—"}</p></>}
         </div>
       ))}
