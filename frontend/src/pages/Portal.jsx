@@ -293,7 +293,7 @@ export function TransportPortal({ me, back }) {
       <DailiesHeader title="Transport Dailies" date={date} setDate={setDate} back={back} backLabel="You" />
       <div className="px-4 pt-4 space-y-4">
         <ErrorNote error={error} />
-        {data && <NewTrip date={date} setDay={setDay} />}
+        {data && !me?.transport_assigned && <NewTrip date={date} setDay={setDay} />}
         {loading && !data ? <Spinner /> : !trips.length ? <Empty testid="transport-empty">No trips on this day</Empty>
           : [["racing", "Racing trips"], ["custom", "Custom trips"]].map(([k, l]) => {
             const ts = trips.filter((t) => (t.kind === "custom" ? "custom" : "racing") === k);
@@ -301,7 +301,7 @@ export function TransportPortal({ me, back }) {
             const went = ts.reduce((n, t) => n + t.horses.filter((h) => h.went).length, 0), all = ts.reduce((n, t) => n + t.horses.length, 0);
             return (<div key={k} className="space-y-3" data-testid={`transport-section-${k}`}>
               <p className="flex items-baseline justify-between px-1 text-[13px] font-bold uppercase tracking-[0.05em] text-[#6b746d]"><span>{l} · {ts.length}</span><span className="normal-case tracking-normal font-semibold tnum" data-testid={`transport-section-${k}-count`}>{went}/{all} horses ticked</span></p>
-              {ts.map((t) => <Journey key={t.id} t={t} date={date} setTrip={setTrip} setDay={setDay} future={date > data.today} same={ts.filter((x) => x.racecourse === t.racecourse).length > 1} />)}
+              {ts.map((t) => <Journey key={t.id} t={t} date={date} setTrip={setTrip} setDay={setDay} future={date > data.today} same={ts.filter((x) => x.racecourse === t.racecourse).length > 1} fold={trips.length > 1 ? "closed" : "open"} />)}
             </div>);
           })}
         {data && date > data.today && trips.length > 0 && <p className="text-[12.5px] text-[#8a948c] text-center">Planned — tick horses, weights and staff on the day</p>}

@@ -801,3 +801,12 @@
 - Driver Portal "Loading…" failure: API ~20 ms; the portal frame renders before its journeys (premature read). Evidence now waits for the spinner to go; no app change.
 - Results: independent adversarial 12/12, new t64 checks 2/2, full audit 525 passed + 1 order-dependent env failure (phase10 notification test after a test restarts the audit server with NOTIFICATIONS_OFF=1; passes in its own suite 175/175), evidence 22/22 + 18/18 + 36/36. Report: audit/TRANSPORT_INTEGRITY_REPORT_2026-12-26.md.
 
+
+## 2026-12-26 — Any employee can drive; collapsible Driver Portal cards
+- Going Racing Driver and Manage journey → Reassign use one searchable single-person picker (`PersonPick`, StructuredInput.jsx) over every active, approved employee with a login. Backend `driver_named` accepts any active non-pending user.
+- Journey-only access (`portals.transport_member`): without the transport portal permission, an employee assigned a journey sees and records only that journey (GET filtered, `_guard` 403 otherwise), cannot create custom trips or use office actions, and loses access on reassignment. No role or permission is granted. `/api/me.transport_assigned` shows the You → Transport link.
+- Notifications: assignment alerts, reassignment alerts and unconfirmed-trip reminders reach an assigned non-driver for their own journey only; the send-time relevance check now loads the user's id (it was missing from the projection).
+- Driver Portal: each journey is a card that opens and closes (header: destination, Racing/Custom trip, driver, horses, staff, status, chevron). Several journeys start closed, a single one starts open; state is kept through saves and background refreshes. Dailies is unchanged.
+- Test isolation: phase10 custom-trip notification test now runs in-process with notifications on, with at least two drivers (it was passing only when there was one driver).
+- Results: independent adversarial 12/12; t65 4/4; full audit 529 passed / 0 failed; evidence Driver Portal 25/25, transport workflow 22/22, Accounts 36/36, independent transport offline replay pass. Report: audit/TRANSPORT_DRIVER_CARDS_REPORT_2026-12-26.md.
+

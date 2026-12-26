@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 
 from playwright.async_api import async_playwright
-from independent_browser import DB, FE, TR, req, day, context, go, choose, pick_date
+from independent_browser import DB, FE, TR, req, day, context, go, choose, pick_date, open_all
 
 OUT = Path(__file__).parent / "evidence-driver-portal"
 OUT.mkdir(exist_ok=True)
@@ -48,9 +48,9 @@ async def main():
         await p.screenshot(path=str(OUT / "01-going-racing-race-times.png"))
         for h in hs:
             await p.get_by_test_id(f"racing-horse-{h['id']}").click()
-        # optional driver: searched from Driver-role employees only, changeable and removable
+        # optional driver: searched from every active employee (Driver need not be their role), changeable and removable
         await p.get_by_test_id("racing-driver-search").fill("Accounts")
-        check("driver search offers only Driver-role employees", await p.get_by_test_id("racing-driver-none").count() == 1)
+        check("driver search offers employees without the Driver role", await p.locator("[data-testid^=racing-driver-option-]").count() >= 1)
         await p.get_by_test_id("racing-driver-search").fill("Lorry")
         await p.get_by_test_id("racing-driver-option-audit_driver").click()
         check("driver can be removed and changed", await p.get_by_test_id("racing-driver-selected").inner_text() == "Lorry Driver (fictional)")
@@ -72,6 +72,16 @@ async def main():
             c, p = await context(b, user)
             await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000)
             await p.get_by_test_id("transport-portal").locator("[data-ya-loading]").wait_for(state="detached", timeout=25000)  # the page frame shows before its journeys load
+            n = await p.locator("[data-trip-id]").count()
+            check(f"{user}: {n} journeys start as closed cards with destination, type, driver, horses, staff and status", n > 1 and await p.locator("[data-open=false]").count() == n
+                  and await p.locator("[data-testid^=trip-summary-]").count() == n and await p.locator("[data-testid^=trip-horse-tick-]").count() == 0)
+            own = next(x["id"] for x in req(user, f"/api/portal/transport?date={day()}")["trips"] if x["racecourse"] == COURSE and (x.get("assigned_driver") or {}).get("id") == user)
+            if user == B:
+                await open_all(p)
+            else:  # only their own journey opened: the rest stay closed through every save below
+                await p.get_by_test_id(f"trip-toggle-{own}").click(); await p.wait_for_timeout(200)
+                summ = await p.get_by_test_id(f"trip-summary-{own}").inner_text()
+                check("closed header summary reads Racing · horses · staff · status", summ.startswith("Racing · 2 horses ·") and "Not started" in summ, summ)
             check(f"{user}: no lorry selector or lorry numbering", await p.locator("[data-testid^=trip-lorry-]").count() == 0 and "lorry 2" not in (await p.get_by_test_id("transport-portal").inner_text()).lower())
             if user == B:
                 pt = await p.get_by_test_id("transport-portal").inner_text()
@@ -99,9 +109,14 @@ async def main():
                 await p.get_by_test_id(f"trip-weight-{h['id']}").fill(kg); await p.get_by_test_id(f"trip-weight-{h['id']}").press("Enter")
                 await p.wait_for_timeout(700)
                 await p.get_by_test_id(f"trip-horse-tick-{h['id']}").click(); await p.wait_for_timeout(900)
-            own = next(x["id"] for x in req(user, f"/api/portal/transport?date={day()}")["trips"] if x["racecourse"] == COURSE and (x.get("assigned_driver") or {}).get("id") == user)
             await p.get_by_test_id(f"trip-complete-{own}").click(); await p.wait_for_timeout(1200)
             check(f"{user}: confirms their own journey", await p.get_by_test_id(f"trip-completed-{own}").count() == 1)
+            if user == A:
+                await p.wait_for_timeout(10500)  # a background refresh
+                check("open/closed state kept through weights, ticks, completion and background refresh", await p.locator(f"[data-trip-id='{own}']").get_attribute("data-open") == "true"
+                      and await p.locator("[data-open=true]").count() == 1)
+                await p.get_by_test_id(f"trip-toggle-{own}").click(); await p.wait_for_timeout(200)
+                check("a completed journey closes too, showing Completed", await p.get_by_test_id(f"trip-body-{own}").count() == 0 and "Completed" in await p.get_by_test_id(f"trip-status-{own}").inner_text())
             await p.wait_for_timeout(800)
             await p.screenshot(path=str(OUT / f"02-driver-portal-{user}.png"), full_page=True)
             await c.close()
@@ -128,9 +143,39 @@ async def main():
         check("Dailies shows both journeys by driver", "Driver: Lorry Driver (fictional)" in dtxt and "Driver: Second Driver (fictional)" in dtxt and "lorry 2" not in dtxt.lower(), dtxt[:400])
         htxt = await bh.inner_text()
         check("Dailies shows the driver's staff change", f"Removed {SWAP[0]['name']}" in htxt and f"Added {SWAP[1]['name']}" in htxt and "Second Driver" in htxt, htxt)
-        await c.close(); await b.close()
+        await c.close()
+        await non_driver(b)
+        await b.close()
     print("DRIVER PORTAL CHECKS", sum(CHECKS), "/", len(CHECKS))
     return 0 if all(CHECKS) else 1
+async def non_driver(b):
+    """A yard employee without the Driver role, assigned one journey: the portal shows only that journey, open, and they complete it."""
+    y, course = "audit_yard_driver", "Navan"
+    DB.users.update_one({"user_id": y}, {"$set": {"name": "Yard Hand Two (fictional)", "role": "yard_staff", "active": True, "extra_roles": []}}, upsert=True)
+    h = req(ADMIN, "/api/horses", method="post", json={"name": "AUDIT Yard Run", "barn_id": "A"})
+    DB.hri_declarations.insert_one({"key": f"{day()}|{course}|{h['name'].casefold()}", "date": day(), "racecourse": course, "horse_id": h["id"], "horse_name": h["name"], "active": True, "fixture": "audit", "race": "2"})
+    c, p = await context(b, "demo_racing")
+    await go(p, "/chat/" + DB.channels.find_one({"name": "Racing"})["id"]); await p.get_by_test_id("structured-bar").wait_for(timeout=25000)
+    await choose(p, "going_racing"); await pick_date(p, "racing-date"); await p.get_by_test_id("racing-course").select_option(course)
+    await p.get_by_test_id(f"racing-horse-{h['id']}").click()
+    await p.get_by_test_id("racing-driver-search").fill("Yard Hand Two")
+    await p.get_by_test_id(f"racing-driver-option-{y}").click()
+    await p.get_by_test_id("structured-post").click(); await p.get_by_test_id("structured-sheet").wait_for(state="hidden"); await p.wait_for_timeout(1200)
+    await c.close()
+    c, p = await context(b, y)
+    await go(p, "/you"); await p.get_by_test_id("module-link-portal/transport").wait_for(timeout=25000)
+    await p.get_by_test_id("module-link-portal/transport").click(); await p.get_by_test_id("transport-portal").wait_for(timeout=25000)
+    await p.get_by_test_id("transport-portal").locator("[data-ya-loading]").wait_for(state="detached", timeout=25000)
+    ids = await p.locator("[data-trip-id]").evaluate_all("els => els.map(e => e.dataset.tripId)")
+    (t,) = [x for x in req(y, f"/api/portal/transport?date={day()}")["trips"]]
+    check("non-driver sees only their assigned journey, open, with no custom-trip button", ids == [t["id"]] and await p.locator("[data-open=true]").count() == 1
+          and await p.get_by_test_id("trip-new").count() == 0 and t["racecourse"] == course)
+    await p.get_by_test_id(f"trip-horse-tick-{h['id']}").click(); await p.wait_for_timeout(900)
+    await p.get_by_test_id(f"trip-complete-{t['id']}").click(); await p.wait_for_timeout(1200)
+    acc = [x for s in req(TR, f"/api/accounts/day?date={day()}")["sections"] if s["key"] == "racing_transport" for x in s["trips"] if x["id"] == f"trip:{t['id']}"]
+    check("non-driver completes it; Accounts names them as driver", await p.get_by_test_id(f"trip-completed-{t['id']}").count() == 1 and acc and acc[0]["driver"] == "Yard Hand Two (fictional)")
+    await p.screenshot(path=str(OUT / "05-non-driver-assigned.png"), full_page=True)
+    await c.close()
 
 
 raise SystemExit(asyncio.run(main()))

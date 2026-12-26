@@ -117,7 +117,7 @@ export default function You() {
           </select></label>}
       </div>
       {GROUPS.map(([title, mods]) => {
-        const list = mods.filter((m) => !m.perm || can(me, m.perm));
+        const list = mods.filter((m) => !m.perm || can(me, m.perm) || (m.perm === "portal.transport" && me.transport_assigned));
         if (!list.length) return null;
         return (<div key={title} data-testid={`you-group-${title.toLowerCase()}`}>
           <Head>{title}</Head>

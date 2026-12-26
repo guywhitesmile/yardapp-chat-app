@@ -8,7 +8,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from core import db, now_iso, uid, find_all, require_perm, get_config, set_config, horses_by_id, today_local, record_event, base_doc, require_active
+from core import db, now_iso, uid, find_all, require_perm, active_member, has_perm, get_config, set_config, horses_by_id, today_local, record_event, base_doc, require_active
 
 router = APIRouter(prefix="/api")
 
@@ -70,10 +70,31 @@ async def staff_named(ids: list) -> list[dict]:
 
 
 async def driver_named(uid_: str) -> dict:
-    u = await db.users.find_one({"user_id": uid_, "active": {"$ne": False}, "$or": [{"role": "driver"}, {"extra_roles": "driver"}]}, {"_id": 0, "user_id": 1, "name": 1})
+    """Any active, approved employee can drive a journey (Driver need not be their role)."""
+    u = await db.users.find_one({"user_id": uid_, **STAFF_Q}, {"_id": 0, "user_id": 1, "name": 1})
     if not u:
         raise HTTPException(422, "Choose the driver from the list")
     return {"id": u["user_id"], "name": u["name"]}
+
+
+async def has_assigned_journey(member: dict) -> bool:
+    """An employee without the transport portal who was given a journey to drive (by Going Racing or Reassign)."""
+    me = member["user_id"]
+    return bool(await db.transport_trips.find_one({"$or": [{"assigned_driver.id": me}, {"driver_id": me}], "withdrawn": {"$ne": True}}, {"_id": 1})
+                or await db.structured_entries.find_one({"type": "going_racing", "values.driver.id": me, "withdrawn": {"$ne": True}}, {"_id": 1}))
+
+
+async def transport_member(member: dict = Depends(active_member)) -> dict:
+    """Drivers, Henry and the office see every journey; anyone else only the journeys assigned to them, and only while they are."""
+    if has_perm(member, "portal.transport"):
+        return member
+    if member.get("role") != "pending" and await has_assigned_journey(member):
+        return {**member, "journey_only": True}
+    raise HTTPException(403, "Not allowed")
+
+
+def _mine(t: dict, member: dict) -> bool:
+    return (t.get("assigned_driver") or {}).get("id") == member["user_id"] or t.get("driver_id") == member["user_id"]
 
 
 async def racing_staff_list() -> list[dict]:
@@ -602,6 +623,8 @@ def _guard(t: dict, member: dict, ticks: bool = False) -> bool:
     """Who may change this journey now. Returns True when the change is an office correction of a completed journey."""
     if t.get("cancelled"):
         raise HTTPException(409, "This journey was cancelled")
+    if member.get("journey_only") and not _mine(t, member):
+        raise HTTPException(403, "This journey isn't assigned to you")
     if _is_office(member):
         return bool(t.get("completed"))
     if t.get("completed"):
@@ -624,11 +647,14 @@ def _ann(t: dict, member: dict) -> dict:
 
 
 async def _out(day: str, member: dict) -> dict:
-    return {"date": day, "today": today_local(), "trips": [_ann(t, member) for t in await trips(day)]}
+    return {"date": day, "today": today_local(), "trips": [_ann(t, member) for t in await trips(day) if not member.get("journey_only") or _mine(t, member)]}
 
 
 async def _one(day: str, trip_id: str, member: dict) -> dict:
-    return _ann(next(x for x in await trips(day) if x["id"] == trip_id), member)
+    t = next(x for x in await trips(day) if x["id"] == trip_id)
+    if member.get("journey_only") and not _mine(t, member):
+        raise HTTPException(403, "This journey isn't assigned to you")
+    return _ann(t, member)
 
 
 async def _trip(day: str, trip_id: str) -> dict:
@@ -712,7 +738,7 @@ class StaffEditIn(BaseModel):
 
 @router.post("/portal/transport/staff")
 @_once
-async def edit_trip_staff(body: StaffEditIn, member: dict = Depends(require_perm("portal.transport"))):
+async def edit_trip_staff(body: StaffEditIn, member: dict = Depends(transport_member)):
     """The driver changes who travels (e.g. a sick groom replaced) on the same journey, before it is completed; every change is kept."""
     day = _day(body.date)
     t = await _trip(day, body.trip_id)
@@ -748,7 +774,7 @@ class HorseEditIn(BaseModel):
 
 @router.post("/portal/transport/horse")
 @_once
-async def edit_trip_horse(body: HorseEditIn, member: dict = Depends(require_perm("portal.transport"))):
+async def edit_trip_horse(body: HorseEditIn, member: dict = Depends(transport_member)):
     """A custom trip's horses can change before it is confirmed (or be corrected by the office). Racing runners come from the
     declarations and Going Racing: a runner that stayed home is ticked Didn't go, never removed."""
     day = _day(body.date)
@@ -796,7 +822,7 @@ class TripTextIn(BaseModel):
 
 @router.post("/portal/transport/note")
 @_once
-async def trip_note(body: TripTextIn, member: dict = Depends(require_perm("portal.transport"))):
+async def trip_note(body: TripTextIn, member: dict = Depends(transport_member)):
     """The driver's own note on the journey, kept beside (never replacing) the note in the Going Racing instruction."""
     day = _day(body.date)
     t = await _trip(day, body.trip_id)
@@ -810,7 +836,7 @@ async def trip_note(body: TripTextIn, member: dict = Depends(require_perm("porta
 
 @router.post("/portal/transport/destination")
 @_once
-async def trip_destination(body: TripTextIn, member: dict = Depends(require_perm("portal.transport"))):
+async def trip_destination(body: TripTextIn, member: dict = Depends(transport_member)):
     day = _day(body.date)
     t = await _trip(day, body.trip_id)
     if t.get("kind") != "custom":
@@ -865,7 +891,7 @@ async def _complete(day: str, t: dict, member: dict):
 
 @router.post("/portal/transport/action")
 @_once
-async def journey_action(body: JourneyActionIn, member: dict = Depends(require_perm("portal.transport"))):
+async def journey_action(body: JourneyActionIn, member: dict = Depends(transport_member)):
     """Completing a journey (its driver), and the office's reassign, cancel, reinstate and reschedule — always on the same journey record."""
     import notify_ops
     day = _day(body.date)
@@ -943,7 +969,7 @@ async def journey_action(body: JourneyActionIn, member: dict = Depends(require_p
 
 
 @router.get("/portal/transport")
-async def transport_day(date: str = "", member: dict = Depends(require_perm("portal.transport"))):
+async def transport_day(date: str = "", member: dict = Depends(transport_member)):
     return await _out(_day(date), member)
 
 
@@ -989,7 +1015,7 @@ async def _own_journey(day: str, t: dict, body, member: dict) -> dict:
 
 
 def _is_driver(member: dict) -> bool:
-    return "driver" in {member.get("role"), *(member.get("extra_roles") or [])}
+    return "driver" in {member.get("role"), *(member.get("extra_roles") or [])} or bool(member.get("journey_only"))  # journey_only: guarded to their own journey
 
 
 async def _owned_by(trip_id: str, member: dict) -> bool:
@@ -999,7 +1025,7 @@ async def _owned_by(trip_id: str, member: dict) -> bool:
 
 @router.post("/portal/transport/tick")
 @_once
-async def transport_tick(body: TickIn, member: dict = Depends(require_perm("portal.transport"))):
+async def transport_tick(body: TickIn, member: dict = Depends(transport_member)):
     day = _day(body.date)
     t = next((x for x in await trips(day) if (x["id"] == body.trip_id if body.trip_id else x["racecourse"] == body.racecourse and x["journey"] == 1)), None)
     if not t or t["racecourse"] != body.racecourse or body.kind not in ("horse", "staff") or body.id not in {x["id"] for x in t["horses" if body.kind == "horse" else "staff"]}:
@@ -1225,7 +1251,7 @@ class TripActionIn(BaseModel):
 
 @router.post("/portal/transport/custom/action")
 @_once
-async def custom_trip_action(body: TripActionIn, member: dict = Depends(require_perm("portal.transport"))):
+async def custom_trip_action(body: TripActionIn, member: dict = Depends(transport_member)):
     day = _day(body.date)
     t = next((x for x in await trips(day) if x["id"] == body.trip_id and x.get("kind") == "custom"), None)
     if not t:
@@ -1255,7 +1281,7 @@ class DriverMilesIn(BaseModel):
 
 @router.post("/portal/transport/miles")
 @_once
-async def driver_miles(body: DriverMilesIn, member: dict = Depends(require_perm("portal.transport"))):
+async def driver_miles(body: DriverMilesIn, member: dict = Depends(transport_member)):
     """The driver's actual total trip distance in km, kept alongside (never replacing) the standard racecourse distance."""
     day = _day(body.date)
     t = await _trip(day, body.trip_id)

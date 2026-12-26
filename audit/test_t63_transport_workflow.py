@@ -287,7 +287,7 @@ def test_s6_reliability_races_duplicates_stale_and_permissions():
     (t,) = trips(c=c)
     assert t["completed"]["by"] in (AN, "Henry de Bromhead (fictional)", DB.users.find_one({"user_id": TRAINER})["name"])
     assert DB.events.count_documents({"type": "transport.trip_completed", "ref.id": t["id"]}) == 1 and len(acc(t["id"])) == 1
-    # removed permissions: a driver who loses the role cannot record anything
+    # removed permissions: a driver who loses the role keeps only the journey assigned to them; a deactivated person has no access at all
     c2 = course("S6b")
     (h3,) = declare(c2, 1)
     go_racing(c2, [h3], driver=B)
@@ -295,11 +295,15 @@ def test_s6_reliability_races_duplicates_stale_and_permissions():
     role = DB.users.find_one({"user_id": B})["role"]
     DB.users.update_one({"user_id": B}, {"$set": {"role": "yard_staff"}})
     try:
-        assert tick(B, t2, "horse", h3["id"], went=True).status_code == 403
-        assert call(B, "GET", f"/api/portal/transport?date={today()}").status_code == 403
+        assert [x["id"] for x in json_ok(call(B, "GET", f"/api/portal/transport?date={today()}"))["trips"]] == [x["id"] for x in trips() if (x.get("assigned_driver") or {}).get("id") == B or x.get("driver_id") == B]
+        assert tick(B, t, "horse", h2["id"], went=True).status_code in (403, 409)  # someone else's journey
+        DB.users.update_one({"user_id": B}, {"$set": {"active": False}})
+        assert tick(B, t2, "horse", h3["id"], went=True).status_code in (401, 403)
+        assert call(B, "GET", f"/api/portal/transport?date={today()}").status_code in (401, 403)
     finally:
-        DB.users.update_one({"user_id": B}, {"$set": {"role": role}})
+        DB.users.update_one({"user_id": B}, {"$set": {"role": role, "active": True}})
     # office-only actions stay office-only
     assert post(A, "action", t2, action="reassign", driver_id=A).status_code == 403
     assert post(B, "action", t2, action="reschedule", new_date=D(1), reason="x").status_code == 403
-    assert post(OFFICE, "action", t2, action="reassign", driver_id=s[0]["user_id"]).status_code == 422  # only Driver-role employees
+    DB.users.update_one({"user_id": "AUDIT_pending_driver"}, {"$set": {"name": "AUDIT Pending", "role": "pending"}}, upsert=True)
+    assert post(OFFICE, "action", t2, action="reassign", driver_id="AUDIT_pending_driver").status_code == 422  # only active, approved employees

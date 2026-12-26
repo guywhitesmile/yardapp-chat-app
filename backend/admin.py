@@ -12,7 +12,9 @@ router = APIRouter(prefix="/api")
 async def me(member: dict = Depends(current_member)):
     perms = [p for p in PERMS if has_perm(member, p)] if member["role"] != "pending" else []
     portals = [PORTAL_ROLES[r] for r in sorted(member_roles(member)) if r in PORTAL_ROLES] if member["role"] != "pending" else []
-    return {**member, "role_label": ROLE_LABELS[member["role"]], "perms": perms, "demo_environment": True,
+    import portals as transport
+    assigned = member["role"] != "pending" and "portal.transport" not in perms and await transport.has_assigned_journey(member)  # a journey to drive without the Driver role
+    return {**member, "role_label": ROLE_LABELS[member["role"]], "perms": perms, "demo_environment": True, "transport_assigned": bool(assigned),
             "features": {"tasks": tasks_enabled()}, "portal": PORTAL_ROLES.get(member["role"]), "portals": portals,
             "view_as_roles": [{"role": r, "label": ROLE_LABELS[r]} for r in ROLES if r != "pending"] if member.get("preview_auto") else []}
 

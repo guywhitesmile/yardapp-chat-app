@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Truck, Users, X, Pencil, History } from "lucide-react";
+import { Truck, Users, X, Pencil, History, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { api, useFetch, errMsg, fmtTime, outbox, retryable, newId } from "@/lib/api";
 import { Tick, Weight, HriResult, PickSearch } from "@/pages/Portal";
+import { PersonPick } from "@/components/StructuredInput";
 
 const head = "flex items-center gap-1.5 px-4 pt-3 pb-1 text-[12px] font-bold uppercase tracking-[0.05em] text-[#6b746d]";
 const small = "h-9 px-3 rounded-full border border-dashed border-[#9fb3a3] text-[13.5px] font-semibold text-[#1f3a2e] hover:bg-[#eef3ec] transition-colors";
@@ -80,8 +81,13 @@ function Waiting({ t, refresh }) {
   );
 }
 
+const statusOf = (t) => (t.cancelled ? "Cancelled" : t.completed ? "Completed" : [...t.horses, ...t.staff].some((x) => x.went != null) ? "In progress" : "Not started");
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
 // a journey: what the office planned, what the driver records; the same record from planning to Accounts
-export function Journey({ t, date, setTrip, setDay, future, same }) {
+// fold: the Driver Portal shows it as a card that opens and closes (its open state survives every save and refresh)
+export function Journey({ t, date, setTrip, setDay, future, same, fold }) {
+  const [open, setOpen] = useState(fold === undefined || fold === "open");
   const ed = t.can_edit;
   const refresh = async () => setDay((await api.get(`/portal/transport?date=${date}`)).data);
   const post = async (url, body) => {
@@ -97,15 +103,27 @@ export function Journey({ t, date, setTrip, setDay, future, same }) {
   };
   const tick = (kind, id, body) => post("/portal/transport/tick", { racecourse: t.racecourse, kind, id, ...body });
   const a = t.assigned_driver;
+  const toggle = fold ? (e) => { if (!e.target.closest("input, [data-no-fold]")) setOpen((o) => !o); } : undefined;
   return (
-    <section className={`rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] ${t.cancelled ? "opacity-80" : ""}`} data-testid={`trip-${t.racecourse}${t.journey > 1 ? `-${t.journey}` : ""}`} data-trip-id={t.id}>
-      <div className="px-4 py-3 text-white" style={{ background: t.cancelled ? "#6b746d" : t.kind === "custom" ? "#4b5d3a" : "#2b3d57" }}>
+    <section className={`rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] ${t.cancelled ? "opacity-80" : ""}`} data-testid={`trip-${t.racecourse}${t.journey > 1 ? `-${t.journey}` : ""}`} data-trip-id={t.id} data-open={open ? "true" : "false"}>
+      <div className={`px-4 py-3 text-white ${fold ? "relative pr-14 cursor-pointer select-none" : ""}`} style={{ background: t.cancelled ? "#6b746d" : t.kind === "custom" ? "#4b5d3a" : "#2b3d57" }} onClick={toggle} data-testid={fold ? `trip-header-${t.id}` : undefined}>
         <h2 className="text-[22px] font-extrabold tracking-[-0.2px]" data-testid={`trip-title-${t.id}`}>{t.racecourse}{t.kind === "custom" && <span className="text-white/70 text-[14px] font-semibold"> · custom trip</span>}
-          {t.kind === "custom" && ed && <DestEdit t={t} post={post} />}</h2>
-        {(same || t.driver || a) && <p className="text-[13.5px] font-semibold text-white/90" data-testid={`trip-driver-${t.id}`}>Driver: {t.driver || (a ? `${a.name} (assigned)` : "not started yet")}</p>}
-        <p className="text-[13.5px] text-white/80" data-testid={`trip-miles-${t.racecourse}`}>{t.kind === "custom" ? "Non-racing journey" : t.km_return != null ? `${t.km_return} km there & back (standard)` : "Distance not set yet"}
-          {t.driver_km && <span data-testid={`trip-driver-miles-${t.id}`}> · driver: {t.driver_km.value} km total</span>}</p>
+          {t.kind === "custom" && ed && open && <span data-no-fold><DestEdit t={t} post={post} /></span>}</h2>
+        {(same || t.driver || a || fold) && <p className="text-[13.5px] font-semibold text-white/90" data-testid={`trip-driver-${t.id}`}>Driver: {t.driver || (a ? `${a.name} (assigned)` : "not started yet")}</p>}
+        {fold && <p className="text-[13.5px] text-white/85" data-testid={`trip-summary-${t.id}`}>{t.kind === "custom" ? "Custom trip" : "Racing"} · {plural(t.horses.length, "horse")} · {t.staff.length} staff · <b data-testid={`trip-status-${t.id}`}>{statusOf(t)}</b></p>}
+        {open && <p className="text-[13.5px] text-white/80" data-testid={`trip-miles-${t.racecourse}`}>{t.kind === "custom" ? "Non-racing journey" : t.km_return != null ? `${t.km_return} km there & back (standard)` : "Distance not set yet"}
+          {t.driver_km && <span data-testid={`trip-driver-miles-${t.id}`}> · driver: {t.driver_km.value} km total</span>}</p>}
+        {fold && <button type="button" aria-expanded={open} aria-label={open ? "Close journey" : "Open journey"} className="absolute right-3 top-3 h-10 w-10 grid place-items-center rounded-full bg-white/10 hover:bg-white/20 transition-colors" data-testid={`trip-toggle-${t.id}`}>
+          <ChevronDown className={`h-5 w-5 transition-transform duration-200 ${open ? "rotate-180" : ""}`} /></button>}
       </div>
+      {open && <JourneyBody t={t} ed={ed} future={future} post={post} tick={tick} refresh={refresh} />}
+    </section>
+  );
+}
+
+function JourneyBody({ t, ed, future, post, tick, refresh }) {
+  return (
+    <div data-testid={`trip-body-${t.id}`}>
       <Status t={t} />
       <Waiting t={t} refresh={refresh} />
       <p className={head}><Truck className="h-3.5 w-3.5" />Horses travelled · {t.horses.filter((h) => h.went).length}/{t.horses.length}</p>
@@ -137,7 +155,7 @@ export function Journey({ t, date, setTrip, setDay, future, same }) {
       {t.completed && !t.office && <p className="px-4 py-2.5 border-t border-[#e7e8e1] text-[13px] font-semibold text-[#15803D]" data-testid={`trip-completed-${t.id}`}>Completed · {t.completed.by}</p>}
       {t.office && <OfficeBar t={t} post={post} />}
       <Changes t={t} />
-    </section>
+    </div>
   );
 }
 
@@ -179,9 +197,9 @@ function TripFoot({ t, post, tick }) {
 // Henry / racing office: reassign, cancel or reinstate, move a custom trip
 function OfficeBar({ t, post }) {
   const [mode, setMode] = useState(null);
-  const [v, setV] = useState({ reason: "", driver_id: "", new_date: "" });
+  const [v, setV] = useState({ reason: "", driver_id: "", driver_name: "", new_date: "" });
   const staff = useFetch(mode === "reassign" ? "/portal/staff" : null, [mode]);
-  const go = (action) => { post("/portal/transport/action", { action, ...v }); setMode(null); setV({ reason: "", driver_id: "", new_date: "" }); };
+  const go = (action) => { const { driver_name, ...body } = v; post("/portal/transport/action", { action, ...body }); setMode(null); setV({ reason: "", driver_id: "", driver_name: "", new_date: "" }); };
   const btn = "h-9 px-3 rounded-full border border-[#cfd8cc] text-[13px] font-semibold text-[#1f3a2e] hover:bg-[#eef3ec] transition-colors";
   if (t.cancelled) return <div className="px-4 py-2.5 border-t border-[#e7e8e1]"><button type="button" onClick={() => go("reinstate")} className={btn} data-testid={`trip-reinstate-${t.id}`}>Reinstate journey</button></div>;
   return (
@@ -191,9 +209,9 @@ function OfficeBar({ t, post }) {
         {!t.completed && <button type="button" onClick={() => setMode(mode === "cancel" ? null : "cancel")} className={btn} data-testid={`trip-office-cancel-${t.id}`}>Cancel journey</button>}
         {!t.completed && t.kind === "custom" && <button type="button" onClick={() => setMode(mode === "move" ? null : "move")} className={btn} data-testid={`trip-move-${t.id}`}>Move date</button>}
       </div>
-      {mode === "reassign" && <div className="flex gap-2">
-        <select value={v.driver_id} onChange={(e) => setV({ ...v, driver_id: e.target.value })} className={`flex-1 ${field}`} data-testid={`trip-reassign-select-${t.id}`}>
-          <option value="">Choose driver</option>{(staff.data || []).filter((u) => u.is_driver && u.user_id !== t.assigned_driver?.id).map((u) => <option key={u.user_id} value={u.user_id}>{u.name}</option>)}</select>
+      {mode === "reassign" && <div className="flex gap-2 items-start">
+        <div className="flex-1 min-w-0"><PersonPick staff={staff.data} label={null} tid={`trip-reassign-pick-${t.id}`} exclude={t.assigned_driver?.id}
+          picked={v.driver_id ? { id: v.driver_id, name: v.driver_name } : null} onPick={(u) => setV({ ...v, driver_id: u?.user_id || "", driver_name: u?.name || "" })} /></div>
         <button type="button" disabled={!v.driver_id} onClick={() => go("reassign")} className="h-10 px-3 rounded-[10px] bg-[#1f3a2e] text-white text-[13.5px] font-semibold disabled:opacity-50" data-testid={`trip-reassign-save-${t.id}`}>Save</button></div>}
       {(mode === "cancel" || mode === "move") && <div className="flex flex-wrap gap-2">
         {mode === "move" && <input type="date" value={v.new_date} onChange={(e) => setV({ ...v, new_date: e.target.value })} className={field} data-testid={`trip-move-date-${t.id}`} />}

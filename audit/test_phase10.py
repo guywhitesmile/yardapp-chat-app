@@ -17,13 +17,17 @@ def notifying(monkeypatch):
 
 
 def test_new_custom_trip_tells_the_other_drivers_once(notifying):
+    import portals  # run in-process: the audit server keeps notifications off, the `notifying` fixture turns them on here
+    from test_t60_two_drivers import second_driver
+    second_driver()  # at least two drivers, so "the other drivers" is never an empty set
     h = new_horse()
-    drivers = [u["user_id"] for u in DB.users.find({"$or": [{"role": "driver"}, {"extra_roles": "driver"}]})]
+    drivers = [u["user_id"] for u in DB.users.find({"$or": [{"role": "driver"}, {"extra_roles": "driver"}], "active": {"$ne": False}}).sort("user_id", 1)]
     assert drivers
     cid = "AUDIT_trip_" + uuid.uuid4().hex[:8]
-    body = {"date": today(), "destination": "AUDIT Fethard clinic", "horse_ids": [h["id"]], "staff_ids": [], "client_id": cid}
-    json_ok(call(drivers[0], "POST", "/api/portal/transport/custom", json=body))
-    json_ok(call(drivers[0], "POST", "/api/portal/transport/custom", json=body))  # a resend is the same trip
+    body = portals.CustomTripIn(date=today(), destination="AUDIT Fethard clinic", horse_ids=[h["id"]], staff_ids=[], client_id=cid)
+    me = DB.users.find_one({"user_id": drivers[0]}, {"_id": 0})
+    LOOP.run_until_complete(portals.custom_trip(body, me))
+    LOOP.run_until_complete(portals.custom_trip(body, me))  # a resend is the same trip
     got = list(DB.notifications.find({"dedupe_key": {"$regex": f"^trip:custom\\|{cid}"}}))
     assert {n["user_id"] for n in got} == set(drivers) - {drivers[0]}
     assert all(h["name"] in n["body"] and n["link"].startswith("/portal/transport?date=") for n in got)

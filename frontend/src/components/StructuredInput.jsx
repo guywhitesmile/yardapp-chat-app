@@ -297,31 +297,34 @@ const insertAt = (list, e, at) => (at == null ? [...list, e] : [...list.slice(0,
 // "Race 3 · 2:20PM" from HRI's race number and off time
 export const raceLine = (v) => [v?.race && `Race ${v.race}`, v?.off_time].filter(Boolean).join(" · ");
 
-// Going Racing: one optional driver, searched from the active Driver-role employees; change or remove it any time before posting
-function DriverPick({ staff, d, setTrip }) {
+// one person, searched from every active employee with a YardApp login (Driver need not be their role); change or remove it any time
+export function PersonPick({ staff, picked, onPick, label = "Driver (optional)", tid = "racing-driver", exclude }) {
   const [q, setQ] = useState("");
-  const drivers = (staff || []).filter((u) => u.is_driver);
+  const people = (staff || []).filter((u) => u.role !== "wheniwork" && u.user_id !== exclude);
   const n = q.trim().toLowerCase();
-  const hits = n ? drivers.filter((u) => u.name.toLowerCase().includes(n)).slice(0, 8) : [];
-  const pickD = (u) => { setTrip({ driver: u?.user_id || "", driverName: u?.name || "" }, true); setQ(""); };
+  const hits = n ? people.filter((u) => u.name.toLowerCase().includes(n)).slice(0, 8) : [];
+  const pick = (u) => { onPick(u); setQ(""); };
   return (
-    <div data-testid="racing-driver"><span className="block text-[12px] text-[#667781] mb-1">Driver (optional)</span>
-      {d.driver ? <div className="flex items-center gap-2 rounded-lg bg-[#f7f8fa] px-2 py-1.5 text-[14px] leading-5" data-testid="racing-driver-selected">
-        <span className="flex-1 min-w-0 truncate font-semibold text-[#18261e]">{d.driverName}</span>
-        <button type="button" onClick={() => pickD(null)} aria-label="Remove driver" data-testid="racing-driver-remove"><X className="h-4 w-4 text-[#667781]" /></button>
+    <div data-testid={tid}>{label && <span className="block text-[12px] text-[#667781] mb-1">{label}</span>}
+      {picked ? <div className="flex items-center gap-2 rounded-lg bg-[#f7f8fa] px-2 py-1.5 text-[14px] leading-5" data-testid={`${tid}-selected`}>
+        <span className="flex-1 min-w-0 truncate font-semibold text-[#18261e]">{picked.name}</span>
+        <button type="button" onClick={() => pick(null)} aria-label="Remove driver" data-testid={`${tid}-remove`}><X className="h-4 w-4 text-[#667781]" /></button>
       </div> : <div className="relative">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Start typing a driver's name" autoComplete="off" autoCapitalize="words"
-          onKeyDown={(e) => { if (e.key === "Enter" && hits[0]) { e.preventDefault(); pickD(hits[0]); } }}
-          className="w-full h-9 rounded-lg border border-[#d1d7db] px-3 text-[15px] focus:outline-none focus:border-[#3d6b52]" data-testid="racing-driver-search" />
-        {n && <div className="relative z-30 mt-1 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid="racing-driver-options">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Start typing a name" autoComplete="off" autoCapitalize="words"
+          onKeyDown={(e) => { if (e.key === "Enter" && hits[0]) { e.preventDefault(); pick(hits[0]); } }}
+          className="w-full h-9 rounded-lg border border-[#d1d7db] bg-white px-3 text-[15px] focus:outline-none focus:border-[#3d6b52]" data-testid={`${tid}-search`} />
+        {n && <div className="relative z-30 mt-1 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid={`${tid}-options`}>
           {hits.length ? hits.map((u) => (
-            <button key={u.user_id} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pickD(u)} className="block w-full text-left px-3.5 py-2.5 text-[16px] font-semibold text-[#18261e] border-b border-[#eef0ea] last:border-0 active:bg-[#e4eae0] hover:bg-[#f1f4ee]"
-              data-testid={`racing-driver-option-${u.user_id}`}>{u.name}</button>)) : <p className="px-3 py-2 text-sm text-[#667781]" data-testid="racing-driver-none">No driver matches “{q}”</p>}
+            <button key={u.user_id} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(u)} className="block w-full text-left px-3.5 py-2.5 text-[16px] font-semibold text-[#18261e] border-b border-[#eef0ea] last:border-0 active:bg-[#e4eae0] hover:bg-[#f1f4ee]"
+              data-testid={`${tid}-option-${u.user_id}`}>{u.name}</button>)) : <p className="px-3 py-2 text-sm text-[#667781]" data-testid={`${tid}-none`}>No one matches “{q}”</p>}
         </div>}
       </div>}
     </div>
   );
 }
+const DriverPick = ({ staff, d, setTrip }) => (
+  <PersonPick staff={staff} picked={d.driver ? { id: d.driver, name: d.driverName } : null} onPick={(u) => setTrip({ driver: u?.user_id || "", driverName: u?.name || "" }, true)} />
+);
 // the scheduled off-time from the HRI declaration, e.g. "1:40PM", "13:40" or "2026-12-26T13:40:00" → "Race Time: 1.40pm"
 const offTime = (s) => {
   const m = /T(\d{2}):(\d{2})/.exec(s) || /^(\d{1,2})[:.](\d{2})\s*([AP]M)?$/i.exec(s.trim());

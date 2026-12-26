@@ -31,8 +31,9 @@ def test_assigned_driver_staff_alert_reassign_and_confirmed_only(monkeypatch):
     staff = list(DB.users.find({"role": {"$nin": ["pending", "visiting_vet", "driver", "admin"]}, "active": {"$ne": False}, "user_id": {"$regex": "^demo_"}}, {"_id": 0, "user_id": 1, "name": 1}).limit(3))
     h1, h2, h3 = new_horse(), new_horse(), new_horse()
     declare([h1, h2, h3])
-    # a non-driver cannot be chosen as the driver; the driver is optional
-    bad = structured("demo_racing", "going_racing", [{"horse_id": h1["id"], "race_date": today(), "racecourse": COURSE, "driver_id": staff[0]["user_id"]}], channel="Racing")
+    # anyone active and approved can drive (Driver need not be their role); someone not yet approved cannot; the driver is optional
+    DB.users.update_one({"user_id": "AUDIT_pending_driver"}, {"$set": {"name": "AUDIT Pending", "role": "pending"}}, upsert=True)
+    bad = structured("demo_racing", "going_racing", [{"horse_id": h1["id"], "race_date": today(), "racecourse": COURSE, "driver_id": "AUDIT_pending_driver"}], channel="Racing")
     assert bad.status_code == 422
     m = post([h1, h2], driver=B, staff=staff[:2])
     e = DB.structured_entries.find_one({"message_id": m["id"], "horse_id": h1["id"]})

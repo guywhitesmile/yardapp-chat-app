@@ -7,7 +7,7 @@ import asyncio
 from pathlib import Path
 
 from playwright.async_api import async_playwright
-from independent_browser import DB, TR, req, day, context, go
+from independent_browser import DB, TR, req, day, context, go, open_all
 
 OUT = Path(__file__).parent / "evidence-transport-workflow"
 OUT.mkdir(exist_ok=True)
@@ -57,18 +57,19 @@ async def main():
         if not await card.get_by_test_id(f"daily-trip-manage-{tid}").is_visible():
             await p.get_by_test_id(f"daily-trip-{c}-2-toggle").click()
         await p.get_by_test_id(f"daily-trip-manage-{tid}").click(); await p.get_by_test_id(f"trip-reassign-{tid}").click()
-        await p.get_by_test_id(f"trip-reassign-select-{tid}").select_option(A); await p.get_by_test_id(f"trip-reassign-save-{tid}").click(); await p.wait_for_timeout(1500)
+        await p.get_by_test_id(f"trip-reassign-pick-{tid}-search").fill(AN.split()[0]); await p.get_by_test_id(f"trip-reassign-pick-{tid}-option-{A}").click()
+        await p.get_by_test_id(f"trip-reassign-save-{tid}").click(); await p.wait_for_timeout(1500)
         check("Henry reassigns the journey in Dailies", f"Driver: {AN} (assigned)" in await text(p, f"trip-driver-{tid}"))
         await p.screenshot(path=str(OUT / "01-henry-reassigns.png"), full_page=True); await cx.close()
         # 2. the previous driver still sees it, but cannot record or confirm it
         cx, p = await context(b, B)
-        await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000); await p.wait_for_timeout(1200)
+        await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000); await p.wait_for_timeout(1200); await open_all(p)
         check("previous driver: journey is read-only", await p.get_by_test_id(f"trip-horse-tick-{h1['id']}").is_disabled()
               and await p.get_by_test_id(f"trip-complete-{tid}").count() == 0 and await p.get_by_test_id(f"trip-staff-add-{tid}").count() == 0)
         await p.screenshot(path=str(OUT / "02-previous-driver-read-only.png"), full_page=True); await cx.close()
         # 3. the new driver records what actually happened
         cx, p = await context(b, A)
-        await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000); await p.wait_for_timeout(1200)
+        await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000); await p.wait_for_timeout(1200); await open_all(p)
         for s in STAFF[:2]:
             await p.get_by_test_id(f"trip-staff-remove-{s['user_id']}").click(); await p.wait_for_timeout(900)
         for s in STAFF[3:5]:
@@ -162,7 +163,7 @@ async def main():
             check("racing office Dailies: corrected driver and km, corrections listed", f"Driver: {BN}" in dtxt and "268 km" in dtxt and "Driver corrected from" in dtxt and "Correction" in dtxt, dtxt[-500:])
             await p.screenshot(path=str(OUT / shot), full_page=True); await cx.close()
         cx, p = await context(b, A)
-        await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000); await p.wait_for_timeout(1200)
+        await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000); await p.wait_for_timeout(1200); await open_all(p)
         pt = await p.locator(f"[data-trip-id='{tid}']").inner_text()
         check("Driver Portal (A): corrected journey shown read-only", f"Driver: {BN}" in pt and "268 km" in pt and await p.get_by_test_id(f"trip-horse-tick-{h1['id']}").is_disabled(), pt[:300])
         await cx.close()
@@ -176,7 +177,7 @@ async def main():
         # 6c. completing with a horse not marked: the driver confirms it stayed home, nothing assumed
         c3, (k1, k2), t3 = seed("W3", 2, A)
         cx, p = await context(b, A)
-        await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000); await p.wait_for_timeout(1200)
+        await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000); await p.wait_for_timeout(1200); await open_all(p)
         await p.get_by_test_id(f"trip-horse-tick-{k1['id']}").click(); await p.wait_for_timeout(800)
         await p.get_by_test_id(f"trip-complete-{t3['id']}").click(); await p.wait_for_timeout(500)
         box = await text(p, f"trip-complete-check-{t3['id']}")
@@ -188,7 +189,7 @@ async def main():
         c2, (k,), t2 = seed("W2", 1, A)
         req(TR, "/api/portal/transport/action", method="post", json={"date": day(), "trip_id": t2["id"], "action": "cancel", "reason": "Meeting abandoned (frost)"})
         cx, p = await context(b, A)
-        await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000); await p.wait_for_timeout(1200)
+        await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000); await p.wait_for_timeout(1200); await open_all(p)
         check("driver sees the journey cancelled with its reason, nothing to confirm", "Meeting abandoned (frost)" in await text(p, f"trip-cancelled-{t2['id']}")
               and await p.get_by_test_id(f"trip-complete-{t2['id']}").count() == 0 and await p.get_by_test_id(f"trip-horse-tick-{k['id']}").is_disabled())
         await p.get_by_test_id(f"trip-cancelled-{t2['id']}").scroll_into_view_if_needed(); await p.screenshot(path=str(OUT / "09-driver-cancelled.png"))

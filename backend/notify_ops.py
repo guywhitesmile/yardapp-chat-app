@@ -38,7 +38,11 @@ async def _send_group(category: str, day: str, title: str, lines: list, key: str
         return 0
     n = 0
     body = "; ".join(lines[:6]) + (f" and {len(lines) - 6} more" if len(lines) > 6 else "")
-    for u in await team(category):
+    us = await team(category)
+    if category == "transport" and only:  # a journey assigned to an employee without the Driver role: they hear about that journey only
+        us += [u["user_id"] for u in await find_all("users", {"user_id": {"$in": sorted(i for i in only if i and i not in us)}, "active": {"$ne": False}, "role": {"$nin": ["pending"]}},
+                                                    proj={"_id": 0, "user_id": 1}, limit=50)]
+    for u in us:
         if u == actor_id or (only is not None and u not in only):  # only the assigned people, still within the team (active, right role)
             continue
         if await notify.notify(u, title, body, _link(category, day), urgent=False, dedupe_key=f"{key}:{u}", kind="work"):
@@ -162,6 +166,9 @@ async def reminder_lines(day: str, o: dict) -> dict:
     if o["transport"]:
         drivers = await team("transport")
         mine = {u: [t for t in o["transport"] if (t.get("assigned_driver") or {}).get("id") in (None, u)] for u in drivers}  # each driver: their own journeys and unassigned ones
+        extra = {(t.get("assigned_driver") or {}).get("id") for t in o["transport"]} - set(drivers) - {None}
+        for u in await find_all("users", {"user_id": {"$in": sorted(extra)}, "active": {"$ne": False}, "role": {"$nin": ["pending"]}}, proj={"_id": 0, "user_id": 1}, limit=50) if extra else []:
+            mine[u["user_id"]] = [t for t in o["transport"] if (t.get("assigned_driver") or {}).get("id") == u["user_id"]]  # assigned without the Driver role: only their own
         for u, ts in mine.items():
             if ts:
                 add(u, f"{len(ts)} trip{'s' if len(ts) != 1 else ''} not confirmed", _link("transport", day))
@@ -225,9 +232,12 @@ async def _work_relevant(n: dict, u: dict) -> bool:
     """A supplier alert goes only to someone who still holds that supplier role, and only while what it announced is still open."""
     m = re.match(r"^/portal/([a-z]+)\?date=", n.get("link") or "")
     cat = INV_PORTAL.get(m.group(1)) if m else None
-    if not cat or not ({u.get("role"), *(u.get("extra_roles") or [])} & set(TEAM[cat])):
+    role_ok = bool(cat) and bool({u.get("role"), *(u.get("extra_roles") or [])} & set(TEAM[cat]))
+    if not cat or not (role_ok or cat == "transport"):
         return False
     parts = (n.get("dedupe_key") or "").split(":")
+    if not role_ok and not (parts[0] == "req" or parts[0] == "tchg"):
+        return False  # without the Driver role, only alerts about a journey assigned to them
     if parts[0] == "req" and len(parts) > 3 and parts[3] == "requested" and cat != "transport":
         return bool(await db.plans.find_one({"source.message_id": parts[1], "category": cat, "status": "planned", "withdrawn": {"$ne": True}}, {"_id": 1}))
     if parts[0] == "req" and cat == "transport" and len(parts) > 3 and parts[3] not in ("requested", "cancelled", "changed"):  # racing travel from a Going Racing chat entry: only while that entry stands
@@ -235,13 +245,16 @@ async def _work_relevant(n: dict, u: dict) -> bool:
             return False
         import portals
         ts = [t for t in await portals.trips(parts[3]) if t["racecourse"] == ":".join(parts[4:-1]) and not t.get("cancelled")] if len(parts) > 5 else []
-        return not ts or any((t.get("assigned_driver") or {}).get("id") in (None, u.get("user_id")) for t in ts)  # not if the journey went to another driver
+        return any((t.get("assigned_driver") or {}).get("id") == u.get("user_id") for t in ts) if not role_ok else \
+            not ts or any((t.get("assigned_driver") or {}).get("id") in (None, u.get("user_id")) for t in ts)  # not if the journey went to another driver
     if parts[0] == "tchg" and len(parts) > 3:
         t = await db.transport_trips.find_one({"id": ":".join(parts[3:-1])}, {"_id": 0, "assigned_driver": 1, "cancelled": 1, "completed": 1})
         if not t:
             return False
         if parts[1] == "assign":
             return (t.get("assigned_driver") or {}).get("id") == u.get("user_id") and not t.get("cancelled") and not t.get("completed")
+        if not role_ok and (t.get("assigned_driver") or {}).get("id") != u.get("user_id"):
+            return False
         return parts[1] == "cancel" or not t.get("cancelled")
     if parts[0] == "trip" and len(parts) > 1:
         t = await db.transport_trips.find_one({"id": parts[1]}, {"_id": 0, "id": 1, "withdrawn": 1, "completed": 1, "cancelled": 1})
@@ -252,7 +265,7 @@ async def _work_relevant(n: dict, u: dict) -> bool:
 async def still_relevant(n: dict) -> bool:
     """Checked again just before a held reminder or work alert is pushed: the person must still be active and allowed, and for a
     reminder THEIR OWN work must still be open that day (another team's open work doesn't count)."""
-    u = await db.users.find_one({"user_id": n.get("user_id")}, {"_id": 0, "active": 1, "role": 1, "extra_roles": 1})
+    u = await db.users.find_one({"user_id": n.get("user_id")}, {"_id": 0, "user_id": 1, "active": 1, "role": 1, "extra_roles": 1})
     if not u or u.get("active") is False or u.get("role") in ("pending", None):
         return False
     if n.get("kind") == "work":

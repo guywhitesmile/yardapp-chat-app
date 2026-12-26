@@ -42,6 +42,14 @@ async def context(browser,user):
 async def go(p,path):
     await p.goto(FE+path,wait_until='domcontentloaded'); await p.wait_for_timeout(300)
 
+async def open_all(p):
+    """Driver Portal: with several journeys each is a closed card; open every one (their open state then survives saves)."""
+    await p.get_by_test_id('transport-portal').locator('[data-ya-loading]').wait_for(state='detached',timeout=25000)
+    closed=p.locator('[data-open=false] [data-testid^=trip-toggle-]')
+    for _ in range(50):
+        if not await closed.count(): break
+        await closed.first.click(); await p.wait_for_timeout(150)
+
 async def choose(p,k):
     await p.get_by_test_id('structured-bar').click(timeout=15000)
     loc=p.get_by_test_id('structured-type-'+k)
@@ -174,7 +182,7 @@ async def racing(browser):
         decl=list(DB.hri_declarations.find({'date':day(),'racecourse':'Leopardstown','fixture':'audit'}));assert decl
         for h in decl:await p.get_by_test_id('racing-horse-'+h['horse_id']).click()
         await p.get_by_test_id('structured-post').click();await p.get_by_test_id('structured-sheet').wait_for(state='hidden')
-        dc,dp=await context(browser,DR);await go(dp,'/');await dp.get_by_test_id('transport-portal').wait_for(timeout=25000)
+        dc,dp=await context(browser,DR);await go(dp,'/');await dp.get_by_test_id('transport-portal').wait_for(timeout=25000);await open_all(dp)
         for h in decl:
             await dp.get_by_test_id('trip-weight-'+h['horse_id']).fill('512');await dp.get_by_test_id('trip-weight-'+h['horse_id']).press('Enter')
             await dp.get_by_test_id('trip-horse-tick-'+h['horse_id']).click()
