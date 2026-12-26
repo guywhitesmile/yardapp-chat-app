@@ -3,7 +3,11 @@ import asyncio
 from pathlib import Path
 from playwright.async_api import async_playwright
 from independent_browser import TR, req, context, go
-from evidence_portal_design import seed, post, ADMIN
+from pathlib import Path
+fixture=Path(__file__).with_name('evidence_portal_design.py')
+ns={'__file__':str(fixture),'__name__':'audit_fixture'}
+exec(compile(fixture.read_text().rsplit('asyncio.run(main())',1)[0],str(fixture),'exec'),ns)
+seed,post,ADMIN=ns['seed'],ns['post'],ns['ADMIN']
 
 OUT = Path(__file__).parent / "design-review-2026-12-26" / "long-names"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -60,5 +64,6 @@ async def main():
             await c.close()
         await b.close()
     print(f"LONG NAME CHECKS {sum(R)} / {len(R)}")
+    assert all(R), R
 
 asyncio.run(main())
