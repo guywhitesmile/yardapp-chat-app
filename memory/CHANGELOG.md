@@ -840,3 +840,9 @@
 - Horse rows reuse the Dailies row (status, course dates, progress, overlap warning, detail sheet); in the vet's view-only mode the tick box is removed entirely (small done mark only). Server already rejects vet confirms (403). Vet Board completion unchanged.
 - Evidence: audit/vet_meds_hierarchy_browser.py (17/17), vet_live_update_browser.py PASS (stale Accounts owner assertion updated), independent_live_views.py 15/15; screenshots audit/design-review-2026-12-26/meds-hierarchy/.
 
+
+## 2026-12-26 — Chat link removed; long horse names wrap
+- Going Racing chat bubble: removed "This is the original instruction · see the journey as recorded" link (ChatThread.jsx). Nothing replaced it; data/links elsewhere unchanged. evidence_transport_workflow.py 22/22.
+- Horse names no longer truncated (break-words): MedChecklist rows (Dailies + vet), DailyCategory rows (3 places), Going Racing selected-horse chip, Driver Portal closed-card horse names. Accounts had no truncated horse names.
+- Evidence: audit/evidence_long_names.py 7/7 at 360 px (screens in design-review-2026-12-26/long-names/); driver portal 27/27; accounts 36/36.
+

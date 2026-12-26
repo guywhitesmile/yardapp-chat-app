@@ -96,6 +96,5 @@ async def main():
             await shoot(b, kind, user)
         await b.close()
     print("saved", len(list(OUT.glob("*.png"))), "screenshots to", OUT)
-
-
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

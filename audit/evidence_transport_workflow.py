@@ -149,8 +149,8 @@ async def main():
         msg = p.locator("[data-testid='msg-racing-meeting']").filter(has_text=c).first
         await msg.scroll_into_view_if_needed()
         bubble = await msg.locator("xpath=ancestor::div[.//*[@data-testid='msg-racing-driver']][1]").inner_text()
-        check("Chats: the original instruction is unchanged (planned driver B, original staff) and links to the recorded journey",
-              f"Driver: {BN}" in bubble and all(s["name"] in bubble for s in STAFF[:3]) and "see the journey as recorded" in bubble, bubble)
+        check("Chats: the original instruction is unchanged (planned driver B, original staff), with no journey link",
+              f"Driver: {BN}" in bubble and all(s["name"] in bubble for s in STAFF[:3]) and "see the journey as recorded" not in bubble, bubble)
         await p.screenshot(path=str(OUT / "11-chats-original-instruction.png"))
         await cx.close()
         for user, shot in ((OFFICE_STAFF, "12-racing-office-dailies.png"),):

@@ -141,7 +141,7 @@ function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef, seen, ful
   const last = (h) => seen && <span className="ml-2 text-[12.5px] font-normal text-[#667781]" data-testid={`structured-last-seen-${h.id}`}>{seen[h.id] ? `last seen ${format(parseISO(seen[h.id].date.slice(0, 10)), "dd/MM/yyyy")}` : "No recorded history"}</span>;
   if (draft.horse) return (
     <div className="flex items-center justify-between min-h-[48px] px-3.5 rounded-[12px] border border-[#cfd8cc] bg-white text-[16px]" data-testid="structured-horse-selected">
-      <span className="font-semibold truncate">{draft.horse.name}{last(draft.horse)}</span>
+      <span className="min-w-0 font-semibold break-words">{draft.horse.name}{last(draft.horse)}</span>
       <button onClick={onClear} className="h-10 px-2 text-[13.5px] font-semibold" style={{ color: BLUE }} aria-label="Change horse" data-testid="structured-horse-clear">Change</button>
     </div>
   );

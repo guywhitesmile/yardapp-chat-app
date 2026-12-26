@@ -39,7 +39,7 @@ export function DropCard({ title, color, n, head, cols, testid, children, empty 
 function CardRow({ r, cols = "grid-cols-[1fr_auto]", line, sub, right, testid }) {
   const to = chatLink(r);
   const body = <>
-    <span className="min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{r.horse.name}</b>
+    <span className="min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] break-words">{r.horse.name}</b>
       {line && <span className="block text-[14px] text-[#374151]">{line}</span>}
       {sub && <small className="block text-[12px] text-[#8a948c] truncate">{sub}</small>}</span>
     <span className="text-right">{right}</span>
@@ -59,7 +59,7 @@ function MonitoringCards({ c, leavers }) {
     <DropCard title="Leavers" color="#6b4f1d" n={leavers.length} cols={LV_COLS} head={["Horse", "Left", "Temp"]} testid="leavers-card">
       {leavers.map((r) => (
         <Link key={r.id} to={chatLink(r) || "#"} className={`grid ${LV_COLS} gap-x-2 items-center px-4 py-2.5 border-t border-[#eef0ea] active:bg-[#f4f6f1] transition-colors`} data-testid={`leaver-row-${r.id}`}>
-          <span className="min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{r.horse.name}</b>
+          <span className="min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] break-words">{r.horse.name}</b>
             <small className="block text-[12px] text-[#8a948c] truncate">{meta({ ...r, at: r.reported_at })}</small></span>
           <span className="text-right text-[15px] font-semibold text-[#18261e] tnum whitespace-nowrap" data-testid={`leaver-left-${r.id}`}>{scoops(r.amount_left)}</span>
           <span className={`text-right text-[15px] font-bold tnum ${r.high ? "text-[#B42318]" : "text-[#18261e]"}`} data-testid={`leaver-temp-${r.id}`}>{r.temperature_c != null ? `${r.temperature_c}°` : "—"}</span>
@@ -125,7 +125,7 @@ function TripCard({ t, date, reload }) {
       {t.completed && <p className="px-4 py-2 text-[13px] font-semibold text-[#15803D]" data-testid={`daily-trip-completed-${t.id}`}>Completed by {t.completed.by} · {fmtTime(t.completed.at)}</p>}
       {t.horses.map((h) => (
         <div key={h.id} className="flex items-center gap-3 px-4 py-2.5 border-t border-[#eef0ea]" data-testid={`daily-trip-horse-${h.id}`}>
-          <span className="flex-1 min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] truncate">{h.name}</b>
+          <span className="flex-1 min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] break-words">{h.name}</b>
             <span className="flex items-center gap-2 mt-0.5"><Went on={h.went} /><HriResult r={h.hri} testid={`daily-trip-hri-${h.id}`} /></span>
             {h.reason && <small className="block text-[12.5px] text-[#B42318]" data-testid={`daily-trip-reason-${h.id}`}>{h.reason}</small>}</span>
           {h.weight_kg != null && <span className="text-right leading-tight"><Val testid={`daily-trip-weight-${h.id}`}>{h.weight_kg} kg</Val><small className="block text-[11.5px] text-[#8a948c]">Racing weight</small></span>}
