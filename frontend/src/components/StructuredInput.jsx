@@ -72,6 +72,7 @@ export function formSummary(t, v) {
     if (f.kind === "date") return `${f.k === "last" ? "to " : ""}${x.slice(8, 10)}/${x.slice(5, 7)}${open && f.k === "start" ? " onwards, until stopped" : ""}`;
     if (f.k === "kg") return `${x} kg`;
     if (f.k === "sq" || f.k === "gl") return `${f.k.toUpperCase()} ${x}`;
+    if (f.k === "sedation") return `Sedation: ${x}`;
     return String(x);
   }).join(" · ");
 }

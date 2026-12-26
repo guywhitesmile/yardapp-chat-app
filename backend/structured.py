@@ -139,7 +139,7 @@ def _form_values(t: str, name: str, raw: dict) -> dict:
             if f.get("req"):
                 raise HTTPException(422, f"{name}: {(f['label'] or 'choose an option').lower()} is required")
             continue
-        if f["kind"] == "chips" and v not in f["options"]:
+        if f["kind"] == "chips" and v not in f["options"] + f.get("legacy", []):
             raise HTTPException(422, f"{name}: choose a {f['label'].lower() or 'option'} from the list")
         if f["kind"] == "date":
             try:
@@ -233,7 +233,7 @@ async def _record_form(member, t: str, entry: dict, i: int, src: dict) -> dict:
         done = v["kind"] == "reported_completed"
         what = " · ".join(str(x) for k, x in v.items() if k not in ("date", "status", "kind", "note", "mode") and isinstance(x, (str, int, float)) and str(x).strip() and x != "Not specified")
         if t == "clipping":
-            what = " · ".join([f"{v['clip']} clip" if v.get("clip") else "Clipping"] + ([f"Sedation: {v['sedation'].lower()}"] if v.get("sedation") not in (None, "", "Not specified") else []))
+            what = " · ".join([f"{v['clip']} clip" if v.get("clip") else "Clipping"] + ([f"Sedation: {v['sedation']}"] if v.get("sedation") not in (None, "", "Not specified") else []))
         doc = {"id": uid(), "kind": "plans", "subtype": "instruction", "category": cat, "form": t, "horse_ids": [hid], "horse_id": hid, "text": what or FORMS[t]["label"], "notes": entry.get("note"),
                "status": "reported_completed" if done else "planned", "planned_for": day, "planned_date": day, "occurred_date": day, "occurred_precision": "date",
                "occurred_at": when, "created_at": now_iso(), "updated_at": now_iso(), "created_by": member["user_id"], "version": 1, "source": src,

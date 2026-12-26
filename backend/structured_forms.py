@@ -52,7 +52,8 @@ FORMS = {
                  "fields": [
                      {"k": "status", "label": "Status", "kind": "chips", "req": True, "default": "Needs clipping", "advanced": True, "options": ["Needs clipping", "Clipped", "Postponed", "Cancelled"]},
                      {"k": "clip", "label": "Clip type", "kind": "chips", "main": True, "options": ["Full", "Hunter", "Blanket", "Trace", "Bib", "Legs", "Head", "Other"]},
-                     {"k": "sedation", "label": "Sedation", "kind": "chips", "options": ["Not specified", "Not required as reported", "Required as reported", "May require", "Administered as reported"]},
+                     {"k": "sedation", "label": "Sedation", "kind": "chips", "options": ["Required", "May Require", "Not Required"],
+                      "legacy": ["Not specified", "Not required as reported", "Required as reported", "May require", "Administered as reported"]},  # older entries stay editable
                      {"k": "date", "label": "Date", "kind": "date", "req": True}]},
     "farrier": {"label": "Farrier / Feet", "section": "care", "aliases": ["farrier", "shoe", "shoes", "shod", "feet", "foot", "hoof", "lost shoe", "trim", "nails", "blacksmith", "plates"],
                 "fields": [
@@ -107,5 +108,7 @@ def summary(t: str, vals: dict) -> str:
             v = f"{v:g} kg" if f["k"] == "kg" else f"{v:g}"
         elif f["k"] in ("sq", "gl"):
             v = f"{f['k'].upper()} {v}"
+        elif f["k"] == "sedation":
+            v = f"Sedation: {v}"
         out.append(str(v))
     return " · ".join(out)
