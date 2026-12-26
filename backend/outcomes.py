@@ -13,6 +13,7 @@ CAT_PERM = {"vet": "portal.vet", "farriery": "portal.farrier", "clipping": "port
 CAT_KIND = {"vet": "vet", "farriery": "farrier", "clipping": "clipping", "chiropractor": "chiropractor", "physio": "physio"}
 ACTIONS = {"reschedule": ("planned",), "cancel": ("planned",), "not_done": ("planned",), "reopen": ("reported_completed", "cancelled", "not_done")}
 WORD = {"reschedule": "Rescheduled", "cancel": "Cancelled", "not_done": "Not done", "reopen": "Completion corrected (reopened)"}
+SUPPLIER = {"visiting_vet": "vet", "farrier": "farrier", "clipper": "clipper", "chiropractor": "chiropractor", "physio": "physio"}  # who moved it, as Dailies shows it
 
 
 class OutcomeIn(BaseModel):
@@ -119,6 +120,7 @@ async def outcome(op_id: str, body: OutcomeIn, member: dict = Depends(active_mem
                           role="outcome" if target["id"] != p["id"] else "record")
         touched.append(target["id"])
     entry = {"at": now_iso(), "by": member["user_id"], "by_name": member.get("name"), "action": body.action, "reason": reason, "horse_ids": sorted(want),
+             **({"by_as": SUPPLIER[member["role"]]} if member.get("role") in SUPPLIER else {}),
              **({"from_date": next((p.get("planned_date") for p in plans if set(p.get("horse_ids") or []) & want), None), "to_date": new_date} if new_date else {})}
     await db.operations.update_one({"id": op_id}, {"$push": {"outcomes": entry}, **({"$addToSet": {"day_keys": new_date}} if new_date else {})})
     await record_event(member["user_id"], f"activity.{body.action}", sorted(want), now_iso(),
@@ -137,12 +139,12 @@ def moved_info(op: dict, day: str) -> dict:
         if e.get("action") != "reschedule":
             continue
         if e.get("from_date") == day:
-            out["moved_to"] = {k: e.get(k) for k in ("to_date", "reason", "by_name", "at")}
+            out["moved_to"] = {k: e.get(k) for k in ("to_date", "reason", "by_name", "by_as", "at")}
         if e.get("to_date") == day:
-            out["moved_from"] = {k: e.get(k) for k in ("from_date", "reason", "by_name", "at")}
+            out["moved_from"] = {k: e.get(k) for k in ("from_date", "reason", "by_name", "by_as", "at")}
     last = next((e for e in reversed(op.get("outcomes") or []) if e.get("action") in ("cancel", "not_done", "reopen")), None)
     if last:
-        out["last_outcome"] = {k: last.get(k) for k in ("action", "reason", "by_name", "at", "horse_ids")}
+        out["last_outcome"] = {k: last.get(k) for k in ("action", "reason", "by_name", "by_as", "at", "horse_ids")}
     return out
 
 

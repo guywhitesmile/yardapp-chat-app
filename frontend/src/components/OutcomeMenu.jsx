@@ -13,9 +13,10 @@ const ASK = { reschedule: "Why is it moving?", cancel: "Why is it cancelled?", n
 export function OutcomeNote({ r, testid }) {
   const end = r.last_outcome && ["cancel", "not_done"].includes(r.last_outcome.action) && ["cancelled", "confirmed_not_done"].includes(r.state);
   // the latest final outcome comes first on the day it applies to; the earlier move stays visible underneath
-  const t = end ? `${r.last_outcome.action === "cancel" ? "Cancelled" : "Not done"} · ${r.last_outcome.reason} · ${r.last_outcome.by_name || ""}`
-    : r.moved_to ? `Rescheduled to ${shortDate(r.moved_to.to_date)} · ${r.moved_to.reason} · ${r.moved_to.by_name || ""}`
-    : r.moved_from ? `Moved from ${shortDate(r.moved_from.from_date)} · ${r.moved_from.reason}` : null;
+  const by = (e) => (e.by_as ? ` by ${e.by_as}` : "");
+  const t = end ? `${r.last_outcome.action === "cancel" ? "Cancelled" : "Not done"}${by(r.last_outcome)} · ${r.last_outcome.reason} · ${r.last_outcome.by_name || ""}`
+    : r.moved_to ? `Rescheduled${by(r.moved_to)} to ${shortDate(r.moved_to.to_date)} · ${r.moved_to.reason} · ${r.moved_to.by_name || ""}`
+    : r.moved_from ? `Moved from ${shortDate(r.moved_from.from_date)}${by(r.moved_from)} · ${r.moved_from.reason}` : null;
   const sub = end && r.moved_from ? `Moved from ${shortDate(r.moved_from.from_date)} · ${r.moved_from.reason}` : null;
   return t ? <>
     <span className={`block text-[12.5px] font-semibold ${end ? "text-[#B42318]" : r.moved_to ? "text-[#1d4ed8]" : "text-[#56625a]"}`} data-testid={testid}>{t}</span>

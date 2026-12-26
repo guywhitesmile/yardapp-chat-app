@@ -8,6 +8,9 @@ import { GROUPS, DailiesHeader, useDay } from "@/pages/Dailies";
 import { MedChecklist } from "@/components/MedChecklist";
 import { HriResult } from "@/pages/Portal";
 import { Journey, Changes } from "@/components/JourneyEditor";
+
+// "rescheduled by vet · Dr Name" / "cancelled by farrier · Name" (or just the person when office staff did it)
+const byWho = (verb, e) => `${verb} by ${e.by_as ? `${e.by_as}${e.by_name ? ` · ${e.by_name}` : ""}` : e.by_name || "the office"}`;
 import { useMe } from "@/App";
 import { Link } from "react-router-dom";
 import { chatLink } from "@/components/horse/records";
@@ -188,9 +191,9 @@ function OpRows({ rows, d, date, onOpen, reload }) {
         <div className="flex-1 min-w-0">
         <Item testid={`op-row-${r.row_id || r.op_id}`} onClick={() => onOpen(r.op_id)} title={r.horses.filter(Boolean).join(", ") + (r.partial ? " (+ others)" : "") || "—"}
           line={r.title + (r.portal_done?.result ? ` — result: ${r.portal_done.result}` : "") + (r.portal_done?.notes || r.portal_pending?.notes ? ` — notes: ${r.portal_done?.notes || r.portal_pending.notes}` : "")} muted={["planned", "rescheduled", "instructed"].includes(st(r))} strike={st(r) === "cancelled"}
-          warn={r.course_note || (r.moved_to ? `Rescheduled to ${shortDate(r.moved_to.to_date)} · ${r.moved_to.reason}${r.moved_to.by_name ? ` · ${r.moved_to.by_name}` : ""}` : r.abnormal ? "Above the yard's temperature threshold" : r.needs_review ? "Messages disagree — check" : st(r) === "unconfirmed" ? STATE_LABEL.unconfirmed : null)}
+          warn={r.course_note || (r.moved_to ? `Rescheduled to ${shortDate(r.moved_to.to_date)} · ${r.moved_to.reason}` : r.abnormal ? "Above the yard's temperature threshold" : r.needs_review ? "Messages disagree — check" : st(r) === "unconfirmed" ? STATE_LABEL.unconfirmed : null)}
           meta={`${when(r, date)}${r.moved_from ? ` · moved from ${shortDate(r.moved_from.from_date)}` : ""}${r.last_outcome && ["cancel", "not_done"].includes(r.last_outcome.action) ? ` · ${r.last_outcome.reason}` : ""}${d.past && r.state !== r.state_on_day ? ` · later: ${STATE_LABEL[r.state] || r.state}` : ""}`}
-          tag={r.portal_done ? `done by ${r.portal_done.word}${r.portal_done.by ? ` · ${r.portal_done.by}` : ""}` : r.portal_pending ? "results pending" : r.verification === "verified" ? "verified" : ["reported_completed"].includes(st(r)) ? "reported, not verified" : null} />
+          tag={r.portal_done ? `done by ${r.portal_done.word}${r.portal_done.by ? ` · ${r.portal_done.by}` : ""}` : r.moved_to ? byWho("rescheduled", r.moved_to) : r.last_outcome?.action === "cancel" && st(r) === "cancelled" ? byWho("cancelled", r.last_outcome) : r.portal_pending ? "results pending" : r.verification === "verified" ? "verified" : ["reported_completed"].includes(st(r)) ? "reported, not verified" : null} />
         </div>
         <OutcomeMenu r={r} date={date} onDone={reload} testid={`op-${r.row_id || r.op_id}`} />
         </div>

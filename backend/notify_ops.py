@@ -4,6 +4,7 @@ import os
 import re
 import hmac
 import asyncio
+from datetime import date as _date
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -102,6 +103,25 @@ async def trip_changed(trip: dict, verb: str, only: set | None, member: dict, se
         log.error("trip_changed %s: %s", trip.get("id"), e)
 
 
+SUPPLIER_ROLES = {"visiting_vet", "farrier", "clipper", "chiropractor", "physio"}
+GROUP = {"vet": "veterinary", "farriery": "services", "clipping": "services", "chiropractor": "services", "physio": "services"}
+
+
+async def _tell_office(op: dict, op_id: str, action: str, names: str, member: dict, new_date: str | None):
+    """A supplier moved or cancelled work: a push to everyone given "supplier changes" (Henry and the office), opening that day's Dailies section."""
+    from core import has_perm, member_roles
+    last = (op.get("outcomes") or [{}])[-1]
+    day = last.get("from_date") or op.get("occurred_date") or today_local()
+    who = WORD[op["category"]].capitalize()
+    title = f"{who} {'rescheduled' if action == 'reschedule' else 'cancelled'} {names}"
+    to = f" to {_date.fromisoformat(new_date).strftime('%a')} {int(new_date[8:])} {_date.fromisoformat(new_date).strftime('%b')}" if new_date else ""
+    body = f"{op.get('title')}{to} · {last.get('reason') or ''} · {member.get('name') or who}".replace(" ·  · ", " · ")
+    for u in await find_all("users", {"active": True, "role": {"$ne": "pending"}}, proj={"_id": 0, "user_id": 1, "role": 1, "extra_roles": 1, "grants": 1}):
+        if u["user_id"] != member["user_id"] and has_perm(u, "dailies.supplier_changes") and not (member_roles(u) & SUPPLIER_ROLES):
+            await notify.notify(u["user_id"], title, body, f"/dailies/c/{GROUP.get(op['category'], 'services')}?date={day}", kind="supplier_change",
+                         dedupe_key=f"sup:{op_id}:{len(op.get('outcomes') or [])}:{u['user_id']}")
+
+
 async def work_changed(op_id: str, action: str, horse_ids: list, member: dict, new_date: str | None):
     try:
         op = await db.operations.find_one({"id": op_id}, {"_id": 0, "category": 1, "title": 1, "occurred_date": 1, "outcomes": 1})
@@ -114,6 +134,8 @@ async def work_changed(op_id: str, action: str, horse_ids: list, member: dict, n
         day = new_date or op.get("occurred_date") or today_local()
         await _send_group(op["category"], day, f"{WORD[op['category']].capitalize()} work {verb}", [f"{names}: {op.get('title')}"],
                           f"chg:{op_id}:{len(op.get('outcomes') or [])}", member["user_id"])
+        if action in ("reschedule", "cancel") and member.get("role") in SUPPLIER_ROLES:
+            await _tell_office(op, op_id, action, names, member, new_date)
     except Exception as e:
         log.error("work_changed %s: %s", op_id, e)
 
@@ -270,6 +292,10 @@ async def still_relevant(n: dict) -> bool:
         return False
     if n.get("kind") == "work":
         return await _work_relevant(n, u)
+    if n.get("kind") == "supplier_change":  # still given supplier-change alerts (Henry can take it away in Roles)
+        from core import has_perm
+        full = await db.users.find_one({"user_id": u["user_id"]}, {"_id": 0, "role": 1, "extra_roles": 1, "grants": 1})
+        return has_perm(full, "dailies.supplier_changes")
     if n.get("kind") in ("message", "mention"):  # removed from the chat, muted it, or the message was deleted: nothing is sent
         m = re.match(r"^/chat/([^/?]+)", n.get("link") or "")
         mem = m and await db.memberships.find_one({"channel_id": m.group(1), "user_id": n["user_id"]}, {"_id": 0, "muted": 1})

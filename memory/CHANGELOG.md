@@ -886,6 +886,13 @@
 - Physio + Chiropractor portals: removed "Performed — results pending" button, its ⋯ menu option and the "Results awaited" tile (vet only now). Findings box unchanged. Live views 15/15.
 - Physio portal card header renamed "Today's Requests".
 
+## 2026-12-26 — Supplier reschedules/cancels shown in Dailies + office push
+- Clipping and Chiropractor portal headers now "Today's Requests" (all supplier portals consistent).
+- outcomes.py: outcome entries record by_as (vet/farrier/clipper/chiropractor/physio) when a supplier acts; moved_info passes it. Dailies rows tag "rescheduled by vet · Name" (original day; new day shows "moved from") and "cancelled by farrier · Name"; OutcomeNote reads "Cancelled by vet · reason · Name".
+- notify_ops._tell_office: on supplier reschedule/cancel, notification kind "supplier_change" to everyone with new permission dailies.supplier_changes (default trainer, barn_manager, racing_office; editable in Roles), link /dailies/c/<veterinary|services>?date=<original day>; push shows title/body (like approvals); re-checked at send time.
+- Evidence: test_t69_supplier_changes_in_dailies.py 6/6; post-corrections + supplier push suites 31/31 total; evidence_supplier_changes.py 5/5.
+
+
 
 
 
