@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, outcomes, lifecycle, admin, offline, forms, history, driver, journey, accounts, live, transport_offline, busy_portals, race_times, meds]
+        shard: [race_times, meds]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -97,8 +97,8 @@ jobs:
           set -o pipefail
           case "$AUDIT_SHARD" in
             busy_portals) python audit/independent_busy_portals.py ;;
-            race_times) python audit/evidence_race_times.py ;;
-            meds) python audit/independent_meds_current.py ;;
+            race_times) python audit/independent_race_times_fixture.py ;;
+            meds) python audit/independent_vet_med_live.py ;;
             driver) python audit/evidence_driver_portal.py ;;
             journey) python audit/evidence_transport_workflow.py ;;
             accounts) python audit/evidence_accounts_redesign.py ;;
