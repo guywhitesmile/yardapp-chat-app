@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Minus, Plus, X, Search, Pencil, CalendarDays, Pill, Tablets, Syringe, Wheat, Thermometer, UtensilsCrossed, Trophy, Stethoscope, Footprints, Scale, Bandage, ScanSearch, BriefcaseMedical, Scissors, Hammer, ClipboardList } from "lucide-react";
 
 const TYPE_ICON = { peptizole: Pill, antepsin: Tablets, antibiotics: Syringe, other_medication: BriefcaseMedical, oats_left: Wheat, leavers: UtensilsCrossed,
@@ -477,10 +478,15 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
   const pick = (h, hq) => {
     if (!h) return setD({ hq });
     const next = { ...s, draft: { ...d, horse: h, hq: "" } };
+    if (t.fields === "temperature") {  // straight into the temperature box, focused inside the same tap so the phone keeps the number keyboard open
+      flushSync(() => set(next));
+      tempRef.current?.focus(); tempRef.current?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     set(next);
     if (sheet) { horseRef.current?.blur(); setTimeout(() => { document.activeElement?.blur?.(); bodyRef.current?.scrollTo({ top: 0 }); }, 0); return; }  // the keyboard goes away and the bar returns
     if (t.fields === "dates" || t.fields === "leavers" || t.fields === "racing") setTimeout(() => { document.activeElement?.blur?.(); const b = t.fields === "leavers" ? leftRef.current : dateRef.current; b?.focus(); b?.scrollIntoView({ block: "nearest" }); }, 30);  // the next thing to fill in
-    else if (t.fields !== "form") setTimeout(() => (t.fields === "temperature" ? tempRef : noteRef).current?.focus(), 30);
+    else if (t.fields !== "form") setTimeout(() => noteRef.current?.focus(), 30);
   };
   const edit = (i) => {
     if (draftBlocked(s)) { toast.warning(`Finish ${d.horse.name}'s details, or remove that horse, first`); return; }

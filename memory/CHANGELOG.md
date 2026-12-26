@@ -871,4 +871,9 @@
 - Evidence: audit/test_t68_hri_declarations_schedule.py 3/3; t66+t67 12/12 (fresh env).
 
 
+## 2026-12-26 — Temperatures: cursor lands in the temperature box
+- StructuredInput pick(): for Temperatures, flushSync the chosen horse then focus the temperature input inside the same tap (keeps the phone's number keyboard open), also in the mobile sheet. Other categories unchanged.
+- Evidence: audit/evidence_temp_focus.py 8/8 (360/390, touch, two horses).
+
+
 
