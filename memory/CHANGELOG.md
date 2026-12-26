@@ -884,6 +884,8 @@
 - Clipping portal: one "Requested Clippings" card for the day (no split by clip type); each row still shows its clip type/sedation. Screens audit/design-review-2026-12-26/clipping-one-card/; live views 15/15.
 - Farrier portal: one "Today's Requests" card for the day (no split by type of work); rows still show the work. Screens design-review-2026-12-26/farrier-one-card/; live views 15/15.
 - Physio + Chiropractor portals: removed "Performed — results pending" button, its ⋯ menu option and the "Results awaited" tile (vet only now). Findings box unchanged. Live views 15/15.
+- Physio portal card header renamed "Today's Requests".
+
 
 
 

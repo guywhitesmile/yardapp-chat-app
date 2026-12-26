@@ -133,7 +133,7 @@ const PALETTE = ["#1f3a2e", "#2b3d57", "#8a3324", "#5b4a3a", "#4a3f6b", "#3d5c55
 const VET_PROCS = ["Stomach scope", "Bloods", "X-ray", "Vaccination", "Antibiotics", "Injection", "Sedation", "Duphalyte", "Tracheal wash", "Xray back", "Treat back",
   "Xray + treat back", "Scope", "Heamo - 1 Litre", "Heamo + Duphalyte", "Duphalyte - 500ml", "Duphalyte - 1 Litre", "Duphalyte 1 Litre + Heamo", "Cartrophen"];  // the Vet Board's own procedures
 // vet: one card per procedure; farrier, clipping, chiropractor / physio: one card for the day
-const KIND_GROUP = { chiropractor: "Chiropractor visits", physio: "Physio visits", clipping: "Requested Clippings", farrier: "Today's Requests" };
+const KIND_GROUP = { chiropractor: "Chiropractor visits", physio: "Today's Requests", clipping: "Requested Clippings", farrier: "Today's Requests" };
 const groupOf = (kind, r) => {
   if (KIND_GROUP[kind]) return KIND_GROUP[kind];
   const g = (r.procedure || r.title.split(" · ")[0] || "").trim();
