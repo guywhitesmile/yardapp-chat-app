@@ -58,7 +58,7 @@ jobs:
             python audit/audit_env.py test -q --tb=short --junitxml=../audit-existing.xml | tee audit-existing.log
           elif [ "${{ matrix.suite }}" = "transport_adversarial" ]; then
             cd audit
-            python -m pytest -p no:cacheprovider -c pytest.ini test_independent_transport_adversarial.py test_t65_any_employee_driver.py test_t66_hri_race_times.py -s -q --tb=short
+            python -m pytest -p no:cacheprovider -c pytest.ini test_independent_transport_adversarial.py test_t65_any_employee_driver.py test_t66_hri_race_times.py test_independent_hri_race_times.py -s -q --tb=short
           elif [ "${{ matrix.suite }}" = "ongoing" ]; then
             cd audit
             python -m pytest -p no:cacheprovider -c pytest.ini test_independent_ongoing_courses.py test_t59_recheck_fixes.py -s -q --tb=short
