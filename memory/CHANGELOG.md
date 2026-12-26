@@ -881,6 +881,8 @@
 - Chat: Weights messages where every horse has a recorded kg render like Temperatures (horse name left, "512 kg" right; no "Record weight"/date line). Request-weights messages unchanged. evidence_temp_focus.py 18/18.
 - Bandages / Poultices: form no longer asks start/last date, status or frequency (fields marked "hidden" in structured_forms; start auto = posting day server-side, status default Instruction; older entries' values kept). Chat/summary show only type · where · when. evidence_bandages.py 4/4, new-form checks 24/24, test_audit_findings pass.
 - Clipping sedation choices now Required / May Require / Not Required (old values accepted as "legacy" so older entries stay editable). Chat/summary/portal plan text read "Sedation: <choice>". evidence_clipping_sedation.py 6/6; portal matrix passes.
+- Clipping portal: one "Requested Clippings" card for the day (no split by clip type); each row still shows its clip type/sedation. Screens audit/design-review-2026-12-26/clipping-one-card/; live views 15/15.
+
 
 
 

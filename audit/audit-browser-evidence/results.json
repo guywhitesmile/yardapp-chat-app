@@ -1,121 +1,76 @@
 [
   {
-    "case": "oats_left / visible leavers-amount",
+    "case": "vet_board live multi-user completion appears on both open Dailies",
+    "pass": true,
+    "details": "Henry=1.8s staff=1.8s"
+  },
+  {
+    "case": "vet_board live multi-user horse section actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "oats_left / visible structured-temperature-input",
+    "case": "vet_board live multi-user Accounts actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "oats_left / note button visible",
+    "case": "farrier live multi-user completion appears on both open Dailies",
+    "pass": true,
+    "details": "Henry=1.79s staff=2.29s"
+  },
+  {
+    "case": "farrier live multi-user horse section actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "leavers / visible leavers-amount",
+    "case": "farrier live multi-user Accounts actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "leavers / visible structured-temperature-input",
+    "case": "clipping live multi-user completion appears on both open Dailies",
+    "pass": true,
+    "details": "Henry=2.3s staff=1.79s"
+  },
+  {
+    "case": "clipping live multi-user horse section actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "leavers / note button visible",
+    "case": "clipping live multi-user Accounts actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "other_medication / visible structured-field-product",
+    "case": "chiropractor live multi-user completion appears on both open Dailies",
+    "pass": true,
+    "details": "Henry=1.8s staff=0.78s"
+  },
+  {
+    "case": "chiropractor live multi-user horse section actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "other_medication / visible structured-field-dose",
+    "case": "chiropractor live multi-user Accounts actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "other_medication / visible structured-field-frequency",
+    "case": "physio live multi-user completion appears on both open Dailies",
+    "pass": true,
+    "details": "Henry=0.79s staff=2.29s"
+  },
+  {
+    "case": "physio live multi-user horse section actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "other_medication / visible structured-date-start",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "other_medication / visible structured-date-last",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "other_medication / note button visible",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "bandages / visible structured-field-location",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "bandages / visible structured-field-when",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "bandages / note button visible",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / visible structured-field-feet",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / note button visible",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / visible structured-field-sedation",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / note button visible",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "trot_up / visible structured-field-when",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "trot_up / note button visible",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / visible structured-field-xray_of",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / note button visible",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "going_racing / note button visible",
+    "case": "physio live multi-user Accounts actual UI",
     "pass": true,
     "details": ""
   }

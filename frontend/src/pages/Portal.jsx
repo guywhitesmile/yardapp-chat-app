@@ -132,14 +132,13 @@ function VetTreatments({ date }) {
 const PALETTE = ["#1f3a2e", "#2b3d57", "#8a3324", "#5b4a3a", "#4a3f6b", "#3d5c55", "#6b4f1d", "#3d4a5c"];
 const VET_PROCS = ["Stomach scope", "Bloods", "X-ray", "Vaccination", "Antibiotics", "Injection", "Sedation", "Duphalyte", "Tracheal wash", "Xray back", "Treat back",
   "Xray + treat back", "Scope", "Heamo - 1 Litre", "Heamo + Duphalyte", "Duphalyte - 500ml", "Duphalyte - 1 Litre", "Duphalyte 1 Litre + Heamo", "Cartrophen"];  // the Vet Board's own procedures
-const KIND_GROUP = { chiropractor: "Chiropractor visits", physio: "Physio visits" };
-// vet: one card per procedure; clipping: per clip type; farrier: per type of work; chiropractor / physio: one card for the day's visits
+// vet: one card per procedure; farrier: per type of work; clipping, chiropractor / physio: one card for the day
+const KIND_GROUP = { chiropractor: "Chiropractor visits", physio: "Physio visits", clipping: "Requested Clippings" };
 const groupOf = (kind, r) => {
   if (KIND_GROUP[kind]) return KIND_GROUP[kind];
   const g = (r.procedure || r.title.split(" · ")[0] || "").trim();
   if (kind === "vet") return VET_PROCS.find((p) => p.toLowerCase() === g.toLowerCase()) || (g && g.length <= 24 ? g : "Other veterinary work");
-  const c = kind === "clipping" ? g.replace(/^clipping\s*[—-]\s*/i, "") : g;  // "Clipping — full clip" and "Full clip" are the same card
-  return c && c.length <= 24 ? c[0].toUpperCase() + c.slice(1) : kind === "farrier" ? "Other farrier work" : "Other clipping";
+  return g && g.length <= 24 ? g[0].toUpperCase() + g.slice(1) : "Other farrier work";
 };
 const stageOf = (r) => (r.moved_to || r.state === "cancelled" || r.state === "confirmed_not_done" ? "moved" : r.done ? "done" : r.pending ? "pending" : "todo");
 const STAGES = [["pending", "Results awaited"], ["todo", "To do"], ["done", "Done"], ["moved", "Moved or cancelled"]];
