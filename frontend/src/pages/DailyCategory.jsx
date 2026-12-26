@@ -6,9 +6,20 @@ import { Spinner, ErrorNote } from "@/components/Shell";
 import { Sec, Item, OpSheet, STATE_LABEL, shortDate } from "@/components/v3";
 import { GROUPS, DailiesHeader, useDay } from "@/pages/Dailies";
 import { MedChecklist } from "@/components/MedChecklist";
-import { HriResult } from "@/pages/Portal";
+import { HriResult, vetGroupOf, VET_PALETTE } from "@/pages/Portal";
 import { Journey, Changes } from "@/components/JourneyEditor";
 
+// Henry's Veterinary Dailies: the vet portal's cards, one per procedure with its counts; outstanding first, done and moved work greyed in place
+function VetCards({ rows, d, ...p }) {
+  const groups = [];
+  rows.forEach((r) => { const g = vetGroupOf(r); let x = groups.find((y) => y.name.toLowerCase() === g.toLowerCase()); if (!x) groups.push((x = { name: g, rows: [] })); x.rows.push(r); });
+  return groups.map((g, i) => {
+    const k = g.rows.map((r) => RANK(r.portal_done ? "reported_completed" : d?.past ? r.state_on_day : r.state, r));
+    const n = [k.filter((x) => x === 1).length, k.filter((x) => x === 0).length, k.filter((x) => x === 2).length, k.filter((x) => x === 3).length];
+    const sub = [n[0] && `${n[0]} to do`, n[1] && `${n[1]} results awaited`, n[2] && `${n[2]} done`, n[3] && `${n[3]} moved/cancelled`].filter(Boolean).join(" · ");
+    return <JobCard key={g.name} title={g.name} sub={sub} color={VET_PALETTE[i % VET_PALETTE.length]} rows={g.rows} d={d} testid={`vet-daily-${g.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`} {...p} />;
+  });
+}
 // "rescheduled by vet · Dr Name" / "cancelled by farrier · Name" (or just the person when office staff did it)
 const byWho = (verb, e) => `${verb} by ${e.by_as ? `${e.by_as}${e.by_name ? ` · ${e.by_name}` : ""}` : e.by_name || "the office"}`;
 import { useMe } from "@/App";
@@ -90,14 +101,16 @@ function MonitoringCards({ c, leavers }) {
 }
 
 // Horse Services: Farrier and Clipping each as a card; ticked off in the farrier's / clipper's own Dailies
-function JobCard({ title, color, rows, d, onOpen, testid, reload, date }) {
+const RANK = (st, r) => (r.moved_to || ["cancelled", "confirmed_not_done"].includes(st) ? 3 : r.portal_done || ["reported_completed", "verified_completed"].includes(st) ? 2 : r.portal_pending ? 0 : 1);
+function JobCard({ title, color, rows, d, onOpen, testid, reload, date, sub }) {
+  const stOf = (r) => (r.portal_done ? "reported_completed" : d?.past ? r.state_on_day : r.state);
   return (
-    <DropCard title={title} color={color} n={rows.length} testid={testid}>
-      {rows.map((r) => {
+    <DropCard title={title} color={color} n={rows.length} testid={testid} sub={sub} keep>
+      {[...rows].sort((a, b) => RANK(stOf(a), a) - RANK(stOf(b), b)).map((r) => {
         const done = r.portal_done;
-        const st = done ? "reported_completed" : d?.past ? r.state_on_day : r.state;
+        const st = stOf(r);
         return (
-          <div key={r.row_id} className="flex items-center border-t border-[#eef0ea] pr-1">
+          <div key={r.row_id} className={`flex items-center border-t border-[#eef0ea] pr-1 transition-opacity ${RANK(st, r) >= 2 ? "opacity-60" : ""}`}>
           <button type="button" onClick={() => onOpen(r.op_id)} className="flex-1 min-w-0 flex items-center gap-3 px-4 py-2.5 text-left active:bg-[#f4f6f1]" data-testid={`${testid}-row-${r.row_id}`}>
             <span className="flex-1 min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] break-words">{r.horses.filter(Boolean).join(", ") || "—"}</b>
               <span className="block text-[14px] text-[#374151]">{r.title}</span>
@@ -216,7 +229,8 @@ export default function DailyCategory() {
   const clipping = svc ? all.filter((r) => r.category === "clipping") : [];
   const chiro = svc ? all.filter((r) => r.category === "chiropractor") : [];
   const physio = svc ? all.filter((r) => r.category === "physio") : [];
-  const rows = svc ? all.filter((r) => !["farriery", "clipping", "chiropractor", "physio"].includes(r.category)) : all;
+  const vet = group === "veterinary" ? all.filter((r) => r.category === "vet" && r.row_id) : [];
+  const rows = svc ? all.filter((r) => !["farriery", "clipping", "chiropractor", "physio"].includes(r.category)) : all.filter((r) => !vet.includes(r));
   const trips = group === "racing_movements" ? d?.trips || [] : [];
   const cards = group === "monitoring" && d?.cards;
   const q = date === todayDublin() ? "" : `?date=${date}`;
@@ -231,10 +245,11 @@ export default function DailyCategory() {
           {svc && <JobCard title="Clipping" color="#3d4a5c" rows={clipping} d={d} onOpen={setOpen} testid="clipping-card" reload={reload} date={date} />}
           {svc && <JobCard title="Chiropractor" color="#4a3d5c" rows={chiro} d={d} onOpen={setOpen} testid="chiropractor-card" reload={reload} date={date} />}
           {svc && <JobCard title="Physio" color="#3d5c55" rows={physio} d={d} onOpen={setOpen} testid="physio-card" reload={reload} date={date} />}
+          {vet.length > 0 && <VetCards rows={vet} d={d} onOpen={setOpen} reload={reload} date={date} />}
           {trips.map((t) => <TripCard key={t.id || t.racecourse} t={t} date={date} reload={reload} />)}
           <OpRows rows={rows} d={d} date={date} onOpen={setOpen} reload={reload} />
           {rows.length > 0 && <p className="text-[12px] text-[#8a948c] mt-5 text-center">Tap any item for the messages, charges and history</p>}
-          {!rows.length && !cards && !svc && !trips.length && <p className="text-[15px] text-[#56625a] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>}
+          {!rows.length && !vet.length && !cards && !svc && !trips.length && <p className="text-[15px] text-[#56625a] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>}
         </>}
       </div>
       <OpSheet id={open} onClose={() => setOpen(null)} />

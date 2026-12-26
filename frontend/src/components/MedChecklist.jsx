@@ -159,7 +159,8 @@ function VetPhase({ t, p, pl, rs, rowsOf }) {
   );
 }
 
-function VetMedCard({ t, name, m, rowsOf }) {
+// one closed card per medication (name, unique horses, chevron) for the vet and Henry alike; it stays mounted, so its open state survives refreshes
+function MedCard({ t, name, m, children }) {
   const [open, setOpen] = useState(false);
   const ph = Object.entries(PH).map(([p, pl]) => [p, pl, m.sections.find((s) => s.key === `${t}_${p}`)?.rows || []]);
   const total = new Set(ph.flatMap(([, , rs]) => rs.map((r) => r.horse?.id || r.horse?.name))).size;
@@ -173,7 +174,7 @@ function VetMedCard({ t, name, m, rowsOf }) {
         </span>
       </button>
       <div hidden={!open}>
-        {ph.map(([p, pl, rs]) => <VetPhase key={p} t={t} p={p} pl={pl} rs={rs} rowsOf={rowsOf} />)}
+        {children(ph)}
       </div>
     </section>
   );
@@ -184,10 +185,8 @@ function Overview({ m, date, onPick, rowsOf }) {
   const q = date === todayDublin() ? "" : `?date=${date}`;
   const used = new Set(m.sections.map((s) => s.type));
   const extra = [...used].filter((t) => !MEDS[t]);  // any other treatment type in use gets its own card too
-  return [...Object.entries(MEDS), ...extra.map((t) => [t, m.sections.find((s) => s.type === t)?.label?.split(" · ")[0] || t])].filter(([t]) => !(ONLY_WHEN_USED.has(t) || !MEDS[t]) || used.has(t)).map(([t, name]) => onPick ? <VetMedCard key={t} t={t} name={name} m={m} rowsOf={rowsOf} /> : (
-    <section key={t} className="mx-4 mt-4 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-testid={`med-group-${t}`}>
-      <h2 className="px-4 py-3 text-[22px] font-extrabold text-white tracking-[-0.2px]" style={{ background: MED_COLOR[t] || "#4b5d3a" }}>{name}{ANTIBIOTIC.has(t) && <small className="ml-2 text-[13px] font-semibold text-white/75">Antibiotic</small>}</h2>
-      {Object.entries(PH).map(([p, pl]) => {
+  return [...Object.entries(MEDS), ...extra.map((t) => [t, m.sections.find((s) => s.type === t)?.label?.split(" · ")[0] || t])].filter(([t]) => !(ONLY_WHEN_USED.has(t) || !MEDS[t]) || used.has(t)).map(([t, name]) => onPick ? <MedCard key={t} t={t} name={name} m={m}>{(ph) => ph.map(([p, pl, rs]) => <VetPhase key={p} t={t} p={p} pl={pl} rs={rs} rowsOf={rowsOf} />)}</MedCard> : (
+    <MedCard key={t} t={t} name={name} m={m}>{() => Object.entries(PH).map(([p, pl]) => {
         const rs = m.sections.find((s) => s.key === `${t}_${p}`)?.rows || [];
         const body = <>
             <span className="flex-1 min-w-0 leading-tight"><b className="block font-bold text-[17px] text-[#18261e]">{pl}</b><small className="block text-[13.5px] text-[#6b746d] mt-0.5">{PH_SUB[p]}{onPick ? ` · ${rs.length} horse${rs.length === 1 ? "" : "s"}` : ""}</small></span>
@@ -196,8 +195,7 @@ function Overview({ m, date, onPick, rowsOf }) {
         const cls = "w-full text-left flex items-center gap-3 px-4 py-3 border-t border-[#eef0ea] first-of-type:border-t-0 active:bg-[#f4f6f1] transition-colors";
         return onPick ? <button key={p} type="button" onClick={() => onPick(`${t}_${p}`)} className={cls} data-testid={`med-phase-${t}_${p}`}>{body}</button>
           : <Link key={p} to={`/dailies/c/treatments/${t}_${p}${q}`} className={cls} data-testid={`med-phase-${t}_${p}`}>{body}</Link>;
-      })}
-    </section>
+      })}</MedCard>
   ));
 }
 

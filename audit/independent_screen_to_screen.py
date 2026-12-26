@@ -28,7 +28,12 @@ async def daily(p,h,k):
         toggle=p.get_by_test_id(card+'-toggle')
         await toggle.wait_for(timeout=15000)
         if await toggle.get_attribute('aria-expanded')=='false': await toggle.click()
-    await p.get_by_text(h['name'],exact=False).first.wait_for(timeout=15000)
+    if group=='veterinary':  # Henry's Veterinary Dailies: one closed card per procedure, as in the vet portal (a card can arrive with the background refresh)
+        for _ in range(30):
+            await p.evaluate("() => document.querySelectorAll('[data-testid^=vet-daily-] > button[aria-expanded=false]').forEach((b) => b.click())")
+            if await p.get_by_text(h['name'],exact=False).locator('visible=true').count(): break
+            await p.wait_for_timeout(500)
+    await p.get_by_text(h['name'],exact=False).locator('visible=true').first.wait_for(timeout=15000)
 async def history(p,h,k,opt):
     sec,_,_=MAP[k]
     await go(p,'/horses/'+h['id'])

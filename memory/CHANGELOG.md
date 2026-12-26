@@ -894,6 +894,12 @@
 
 - Vet portal: "Performed — results pending" button and ⋯ option removed (no portal can set it now). Work already marked results-pending still shows that status and the "Results awaited" tile only while any exist. Live views 15/15.
 
+## 2026-12-26 — Henry's Veterinary + Treatments Dailies match the vet portal
+- Veterinary Dailies: vet work grouped into DropCards per procedure (same grouping/palette as vet portal via exported vetGroupOf/VET_PALETTE), header counts (to do · results awaited · done · moved/cancelled), outstanding first, done/moved greyed in place; other chat vet notes stay below. JobCard (also Horse Services cards) now sorts outstanding first and greys done/moved rows.
+- Treatments & Medication Dailies: each medication is a closed dropdown card (name, unique horses, chevron) shared with the vet portal (MedCard); opening shows Starters/Continuers/Finishers links with progress pills to Henry's tick lists as before.
+- Evidence: evidence_henry_vet_meds.py 10/10, vet hierarchy 17/17, meds current 16/16 PASS, screen-to-screen 78/79 (one first-post setup KeyError on oats, environmental), supplier changes 5/5.
+
+
 
 
 
