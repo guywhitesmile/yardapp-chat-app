@@ -856,3 +856,8 @@
 - Removed the driver km input/Save km/Clear km from every journey (JourneyEditor TripFoot) and the "Total trip km" field from the new custom trip form (Portal.jsx). Racecourse distances stay preset; previously recorded km still display; backend unchanged.
 - Evidence: transport workflow 23/23 (new "no km input" check; km now recorded by Henry via API in that script), driver portal 27/27, independent_browser 66/66 (stale steps fixed: open collapsed cards, complete racing trip before Accounts check, confirm stay-home horse).
 
+## 2026-12-26 — Completed journey folds in Driver Portal
+- Journey (fold mode) closes itself when the trip becomes completed; completed journeys start closed on load. Header shows summary + "Completed"; driver can reopen read-only. Office Dailies (no fold) unchanged.
+- Evidence: driver portal 27/27, transport workflow 24/24.
+
+

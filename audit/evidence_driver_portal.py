@@ -114,13 +114,13 @@ async def main():
                 await p.wait_for_timeout(700)
                 await p.get_by_test_id(f"trip-horse-tick-{h['id']}").click(); await p.wait_for_timeout(900)
             await p.get_by_test_id(f"trip-complete-{own}").click(); await p.wait_for_timeout(1200)
-            check(f"{user}: confirms their own journey", await p.get_by_test_id(f"trip-completed-{own}").count() == 1)
+            check(f"{user}: confirms their own journey; the card folds to its header reading Completed", await p.get_by_test_id(f"trip-body-{own}").count() == 0
+                  and "Completed" in await p.get_by_test_id(f"trip-status-{own}").inner_text())
             if user == A:
                 await p.wait_for_timeout(10500)  # a background refresh
-                check("open/closed state kept through weights, ticks, completion and background refresh", await p.locator(f"[data-trip-id='{own}']").get_attribute("data-open") == "true"
-                      and await p.locator("[data-open=true]").count() == 1)
+                check("completed card stays closed through a background refresh", await p.locator(f"[data-trip-id='{own}']").get_attribute("data-open") == "false")
                 await p.get_by_test_id(f"trip-toggle-{own}").click(); await p.wait_for_timeout(200)
-                check("a completed journey closes too, showing Completed", await p.get_by_test_id(f"trip-body-{own}").count() == 0 and "Completed" in await p.get_by_test_id(f"trip-status-{own}").inner_text())
+                check("the driver can still open the completed journey (read-only)", await p.get_by_test_id(f"trip-completed-{own}").count() == 1)
             await p.wait_for_timeout(800)
             await p.screenshot(path=str(OUT / f"02-driver-portal-{user}.png"), full_page=True)
             await c.close()
@@ -177,7 +177,8 @@ async def non_driver(b):
     await p.get_by_test_id(f"trip-horse-tick-{h['id']}").click(); await p.wait_for_timeout(900)
     await p.get_by_test_id(f"trip-complete-{t['id']}").click(); await p.wait_for_timeout(1200)
     acc = [x for s in req(TR, f"/api/accounts/day?date={day()}")["sections"] if s["key"] == "racing_transport" for x in s["trips"] if x["id"] == f"trip:{t['id']}"]
-    check("non-driver completes it; Accounts names them as driver", await p.get_by_test_id(f"trip-completed-{t['id']}").count() == 1 and acc and acc[0]["driver"] == "Yard Hand Two (fictional)")
+    check("non-driver completes it (card folds, Completed); Accounts names them as driver", "Completed" in await p.get_by_test_id(f"trip-status-{t['id']}").inner_text()
+          and await p.get_by_test_id(f"trip-body-{t['id']}").count() == 0 and acc and acc[0]["driver"] == "Yard Hand Two (fictional)")
     await p.screenshot(path=str(OUT / "05-non-driver-assigned.png"), full_page=True)
     await c.close()
 

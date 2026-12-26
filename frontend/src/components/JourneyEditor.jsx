@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Truck, Users, X, Pencil, History, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { api, useFetch, errMsg, fmtTime, outbox, retryable, newId } from "@/lib/api";
@@ -87,7 +87,12 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 // a journey: what the office planned, what the driver records; the same record from planning to Accounts
 // fold: the Driver Portal shows it as a card that opens and closes (its open state survives every save and refresh)
 export function Journey({ t, date, setTrip, setDay, future, same, fold, me }) {
-  const [open, setOpen] = useState(fold === undefined || fold === "open");
+  const [open, setOpen] = useState(fold === undefined || (fold === "open" && !t.completed));
+  const wasDone = useRef(!!t.completed);
+  useEffect(() => {
+    if (fold && t.completed && !wasDone.current) { setOpen(false); }  // the driver just completed it: fold to the header, which reads "Completed"
+    wasDone.current = !!t.completed;
+  }, [t.completed, fold]);
   const ed = t.can_edit;
   const refresh = async () => setDay((await api.get(`/portal/transport?date=${date}`)).data);
   const post = async (url, body) => {
