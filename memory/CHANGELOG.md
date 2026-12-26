@@ -794,3 +794,10 @@
 - Results: independent adversarial 10/10, full regression 522/0, evidence 22/22 + 18/18 + 36/36. Report: audit/TRANSPORT_SNAPSHOT_REPORT_2026-12-25.md.
 
 
+
+## 2026-12-26 — Historical integrity: corrected names, cancelled driver
+- Staff and custom-trip horses added by a correction (or before completion) store their name at that moment (`transport_trips.names.<id>`); trips() uses it ahead of the directory, so later renames never rewrite history.
+- Snapshot now also holds `assigned_driver`; a cancelled journey shows its snapshot driver, so withdrawing the original Going Racing message or a later instruction never drops/changes it. Reinstate clears the snapshot (live again).
+- Driver Portal "Loading…" failure: API ~20 ms; the portal frame renders before its journeys (premature read). Evidence now waits for the spinner to go; no app change.
+- Results: independent adversarial 12/12, new t64 checks 2/2, full audit 525 passed + 1 order-dependent env failure (phase10 notification test after a test restarts the audit server with NOTIFICATIONS_OFF=1; passes in its own suite 175/175), evidence 22/22 + 18/18 + 36/36. Report: audit/TRANSPORT_INTEGRITY_REPORT_2026-12-26.md.
+

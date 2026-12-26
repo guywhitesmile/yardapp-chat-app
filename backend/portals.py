@@ -516,20 +516,21 @@ async def trips(day: str) -> list[dict]:
                 for h in st.get("horses_removed") or []:
                     out[st["id"]]["horses"].pop(h, None)
                 for h in st.get("horses_added") or []:
-                    out[st["id"]]["horses"].setdefault(h, {"id": h, "name": hn.get(h, {}).get("name", "?")})
+                    out[st["id"]]["horses"].setdefault(h, {"id": h, "name": (st.get("names") or {}).get(h) or hn.get(h, {}).get("name", "?")})
     for t in out.values():
         st = state.get(t["id"], {})
         for sid in st.get("staff_removed") or []:  # the driver's staff changes on this journey (the planned list in the instruction is kept)
             t["staff"].pop(sid, None)
         if st.get("staff_added"):
             nm = {s["user_id"]: s["name"] for s in await racing_staff_list()}
-            for sid in st["staff_added"]:
-                t["staff"].setdefault(sid, {"id": sid, "name": nm.get(sid, "?"), "added": True})
+            for sid in st["staff_added"]:  # the name as it was when added, so a later directory rename never rewrites the record
+                t["staff"].setdefault(sid, {"id": sid, "name": (st.get("names") or {}).get(sid) or nm.get(sid, "?"), "added": True})
         hs = [{**h, **(st.get("horses") or {}).get(h["id"], {}), "hri": ran(t["racecourse"], h["name"])} for h in t["horses"].values()]
         sf = [{**s, **(st.get("staff") or {}).get(s["id"], {})} for s in t["staff"].values()]
         m = t["km_one_way"]
         res.append({**t, "kind": t.get("kind", "racing"), "horses": hs, "staff": sf, "km_return": round(m * 2, 1) if m else None, "driver": st.get("driver_name"), "updated_at": st.get("updated_at"),
-                    "driver_km": _driver_km(st), "driver_id": st.get("driver_id"), "assigned_driver": st.get("assigned_driver") or (None if st.get("completed") else t.get("planned_driver")),
+                    "driver_km": _driver_km(st), "driver_id": st.get("driver_id"),
+                    "assigned_driver": st.get("assigned_driver") or (st.get("snapshot") or {}).get("assigned_driver") if st.get("cancelled") else st.get("assigned_driver") or (None if st.get("completed") else t.get("planned_driver")),
                     "completed": st.get("completed"), "cancelled": st.get("cancelled"), "history": st.get("history") or [], "driver_note": st.get("driver_note"),
                     "notes": [*t["notes"], *([st["driver_note"]] if st.get("driver_note") else [])]})
         if (st.get("completed") or st.get("cancelled")) and not st.get("snapshot"):  # journeys closed before snapshots existed: fixed from now on
@@ -539,7 +540,7 @@ async def trips(day: str) -> list[dict]:
 
 def _snapshot(t: dict) -> dict:
     """Who and what the journey was when it was completed or cancelled (the recorded ticks, weights and km stay on the record itself)."""
-    return {"at": now_iso(), "journey": t.get("journey", 1), "km_one_way": t.get("km_one_way"), "messages": t.get("messages") or [],
+    return {"at": now_iso(), "journey": t.get("journey", 1), "km_one_way": t.get("km_one_way"), "messages": t.get("messages") or [], "assigned_driver": t.get("assigned_driver"),
             "notes": [n for n in t.get("notes") or [] if n != t.get("driver_note")],
             "horses": [{k: h[k] for k in ("id", "name", "source_withdrawn") if k in h} for h in t["horses"]],
             "staff": [{k: s[k] for k in ("id", "name", "added") if k in s} for s in t["staff"]]}
@@ -723,7 +724,7 @@ async def edit_trip_staff(body: StaffEditIn, member: dict = Depends(require_perm
         if body.staff_id in on:
             raise HTTPException(409, "Already on this journey")
         name = (await staff_named([body.staff_id]))[0]["name"]
-        op, cond = {"$addToSet": {"staff_added": body.staff_id}, "$pull": {"staff_removed": body.staff_id}}, {"staff_added": {"$ne": body.staff_id}}
+        op, cond = {"$addToSet": {"staff_added": body.staff_id}, "$pull": {"staff_removed": body.staff_id}, "$set": {f"names.{body.staff_id}": name}}, {"staff_added": {"$ne": body.staff_id}}
     else:
         if body.staff_id not in on:
             raise HTTPException(404, "Not on this journey")
@@ -766,7 +767,7 @@ async def edit_trip_horse(body: HorseEditIn, member: dict = Depends(require_perm
             raise HTTPException(422, "Unknown horse")
         await require_active([body.horse_id])
         name = hs[body.horse_id]["name"]
-        op, cond = {"$pull": {"horses_removed": body.horse_id}, "$addToSet": {"horses_added": body.horse_id}}, {"horses_added": {"$ne": body.horse_id}}
+        op, cond = {"$pull": {"horses_removed": body.horse_id}, "$addToSet": {"horses_added": body.horse_id}, "$set": {f"names.{body.horse_id}": name}}, {"horses_added": {"$ne": body.horse_id}}
     else:
         if body.horse_id not in on:
             raise HTTPException(404, "Not on this journey")

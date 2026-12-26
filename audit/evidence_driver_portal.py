@@ -71,6 +71,7 @@ async def main():
         for user, mine, kg in ((B, hs[2:], "531"), (A, hs[:2], "505")):
             c, p = await context(b, user)
             await go(p, "/"); await p.get_by_test_id("transport-portal").wait_for(timeout=25000)
+            await p.get_by_test_id("transport-portal").locator("[data-ya-loading]").wait_for(state="detached", timeout=25000)  # the page frame shows before its journeys load
             check(f"{user}: no lorry selector or lorry numbering", await p.locator("[data-testid^=trip-lorry-]").count() == 0 and "lorry 2" not in (await p.get_by_test_id("transport-portal").inner_text()).lower())
             if user == B:
                 pt = await p.get_by_test_id("transport-portal").inner_text()

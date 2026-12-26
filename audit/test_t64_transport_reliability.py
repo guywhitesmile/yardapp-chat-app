@@ -278,3 +278,54 @@ def test_cancelled_journey_snapshot_and_new_unassigned_horse_after_closed_journe
     later = [y for y in trips(c=c) if h3["id"] in [h["id"] for h in y["horses"]]]
     assert len(later) == 1 and later[0]["id"] not in (t["id"], u["id"]) and not later[0].get("completed")
     assert [h["id"] for h in next(y for y in trips(c=c) if y["id"] == u["id"])["horses"]] == [h2["id"]]
+
+
+
+def test_cancelled_journey_keeps_everything_against_withdrawal_renames_and_new_instructions():
+    s = staff(2)
+    hs, t = make("REL cancel full", 1, people=s[:1])
+    c = t["racecourse"]
+    json_ok(post(A, "note", t, text="Box 3"))
+    json_ok(tick(A, t, "horse", hs[0]["id"], weight_kg=510))
+    json_ok(post(A, "miles", t, km=260))
+    json_ok(post(OFFICE, "action", t, action="cancel", reason="Meeting abandoned"))
+    before = next(x for x in trips(c=c) if x["id"] == t["id"])
+    assert before["assigned_driver"]["id"] == A and before["cancelled"]["reason"] == "Meeting abandoned"
+    go_racing(c, hs, driver=B, people=s[1:])
+    DB.users.update_one({"user_id": s[0]["user_id"]}, {"$set": {"name": s[0]["name"] + " (renamed)"}})
+    try:
+        DB.structured_entries.update_many({"type": "going_racing", "horse_id": hs[0]["id"]}, {"$set": {"withdrawn": True}})
+        after = next(x for x in trips(c=c) if x["id"] == t["id"])
+        for k in ("staff", "driver", "assigned_driver", "km_one_way", "driver_km", "notes", "messages", "cancelled", "racecourse"):
+            assert after[k] == before[k], k
+        assert [(h["id"], h["name"], h.get("weight_kg")) for h in after["horses"]] == [(h["id"], h["name"], h.get("weight_kg")) for h in before["horses"]]
+        assert after["horses"][0].get("source_withdrawn") and not acc(t["id"])
+    finally:
+        DB.users.update_one({"user_id": s[0]["user_id"]}, {"$set": {"name": s[0]["name"]}})
+        DB.structured_entries.update_many({"type": "going_racing", "horse_id": hs[0]["id"]}, {"$unset": {"withdrawn": ""}})
+    json_ok(post(OFFICE, "action", t, action="reinstate", reason="Back on"))
+    assert not next(x for x in trips(c=c) if x["id"] == t["id"]).get("cancelled")
+
+
+def test_office_correction_names_stay_historical_for_staff_and_horses():
+    s = staff(1)
+    h0, h1 = new_horse(), new_horse()
+    body = {"client_id": f"AUDIT_{uuid.uuid4()}", "date": today(), "destination": "AUDIT Name Clinic", "horse_ids": [h0["id"]]}
+    ct = next(y for y in json_ok(call(A, "POST", "/api/portal/transport/custom", json=body))["trips"] if y.get("destination") == "AUDIT Name Clinic")
+    json_ok(tick(A, ct, "horse", h0["id"], went=True))
+    json_ok(call(A, "POST", "/api/portal/transport/custom/action", json={"date": today(), "trip_id": ct["id"], "action": "complete"}))
+    json_ok(post(OFFICE, "horse", ct, action="add", horse_id=h1["id"]))
+    json_ok(tick(OFFICE, ct, "horse", h1["id"], went=True))
+    json_ok(post(OFFICE, "staff", ct, action="add", staff_id=s[0]["user_id"]))
+    json_ok(tick(OFFICE, ct, "staff", s[0]["user_id"], went=True))
+    before = next(y for y in trips() if y["id"] == ct["id"])
+    old = DB.horses.find_one({"id": h1["id"]}, {"_id": 0, "name": 1})["name"]
+    DB.horses.update_one({"id": h1["id"]}, {"$set": {"name": old + " RENAMED"}})
+    DB.users.update_one({"user_id": s[0]["user_id"]}, {"$set": {"name": "AUDIT renamed"}})
+    try:
+        after = next(y for y in trips() if y["id"] == ct["id"])
+        assert [(h["id"], h["name"]) for h in after["horses"]] == [(h["id"], h["name"]) for h in before["horses"]]
+        assert [(x["id"], x["name"]) for x in after["staff"]] == [(x["id"], x["name"]) for x in before["staff"]] == [(s[0]["user_id"], s[0]["name"])]
+    finally:
+        DB.horses.update_one({"id": h1["id"]}, {"$set": {"name": old}})
+        DB.users.update_one({"user_id": s[0]["user_id"]}, {"$set": {"name": s[0]["name"]}})
