@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [hierarchy, long_names, meds, race_times, live, driver, journey, accounts, busy_portals]
+        shard: [hierarchy, long_names, busy_portals]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:

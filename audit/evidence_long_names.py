@@ -6,7 +6,7 @@ from independent_browser import TR, req, context, go
 from pathlib import Path
 fixture=Path(__file__).with_name('evidence_portal_design.py')
 ns={'__file__':str(fixture),'__name__':'audit_fixture'}
-exec(compile(fixture.read_text().rsplit('asyncio.run(main())',1)[0],str(fixture),'exec'),ns)
+exec(compile(fixture.read_text().split('if __name__ == "__main__":')[0].rsplit("asyncio.run(main())",1)[0],str(fixture),'exec'),ns)
 seed,post,ADMIN=ns['seed'],ns['post'],ns['ADMIN']
 
 OUT = Path(__file__).parent / "design-review-2026-12-26" / "long-names"
