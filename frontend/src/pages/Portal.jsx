@@ -80,7 +80,6 @@ function JobRow({ kind, r, date, future, me, setRow, reload }) {
   const needs = r.result_required && !result.trim();
   const complete = () => send({ done: true, result: result || null, notes: notes || null }, { done: { done_by_name: me?.name, done_at: new Date().toISOString(), result, notes }, pending: null });
   const untick = () => send({ done: false }, { done: null });
-  const pending = () => send({ done: true, stage: "pending", notes: notes || null }, { pending: { pending_by_name: me?.name, pending_at: new Date().toISOString(), notes } });
   const tid = `${kind}-${r.row_id}`;
   const moved = !!r.moved_to;
   const settled = !!r.done || moved || r.state === "cancelled" || r.state === "confirmed_not_done";
@@ -99,17 +98,14 @@ function JobRow({ kind, r, date, future, me, setRow, reload }) {
           {r.done?.result && <span className="block mt-1 text-[13.5px] text-[#18261e]" data-testid={`${tid}-result`}><b className="font-semibold">{J.results ? "Result" : "Findings"}:</b> {r.done.result}</span>}
           {(r.done?.notes || r.pending?.notes) && <span className="block text-[13px] text-[#56625a]" data-testid={`${tid}-notes`}><b className="font-semibold">Notes:</b> {r.done?.notes || r.pending.notes}</span>}
         </div>
-        <OutcomeMenu r={r} date={date} onDone={reload} onPending={kind === "vet" && !r.pending && !r.done && !future ? pending : null} testid={tid} />
+        <OutcomeMenu r={r} date={date} onDone={reload} onPending={null} testid={tid} />
       </div>
       {!r.done && !future && !moved && (
         <div className="mt-2 space-y-1.5 pl-14">
           {J.results && <textarea value={result} onChange={(e) => setResult(e.target.value)} rows={result.includes("\n") || result.length > 40 ? 3 : 1} placeholder={r.result_required ? "Result / findings (required)" : "Findings (optional)"}
             className="block w-full min-h-10 rounded-[10px] border border-[#d8ded3] bg-[#fbfbf8] px-2.5 py-2 text-[15px] leading-5 resize-none focus:outline-none focus:border-[#1f3a2e] focus:bg-white" data-ya-draft={`${dk}|result`} data-testid={`${tid}-result-input`} />}
           <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" className="block w-full h-10 rounded-[10px] border border-[#d8ded3] bg-[#fbfbf8] px-2.5 text-[15px] focus:outline-none focus:border-[#1f3a2e] focus:bg-white" data-ya-draft={`${dk}|notes`} data-testid={`${tid}-notes-input`} />
-          {(kind === "vet" && !r.pending) || needs ? <div className="flex items-center justify-between gap-2 min-h-8">
-            {needs ? <p className="text-[12.5px] text-[#8a948c]">Add the result to tick it done</p> : <span />}
-            {kind === "vet" && !r.pending && <button type="button" onClick={pending} disabled={busy} className="shrink-0 h-8 px-2.5 rounded-[8px] text-[13px] font-semibold text-[#B54708] bg-[#fdf3e7] active:scale-[0.98] transition-transform" data-testid={`${tid}-pending-btn`}>Performed — results pending</button>}
-          </div> : null}
+          {needs && <p className="text-[12.5px] text-[#8a948c] min-h-8 flex items-center">Add the result to tick it done</p>}
         </div>)}
     </div>
   );
@@ -184,7 +180,7 @@ function JobsPortal({ kind, me, back }) {
         {loading && !data ? <Spinner /> : !rows.length ? <Empty testid={`${kind}-empty`}>{J.empty}</Empty> : <>
           <div className="flex gap-2" data-testid={`${kind}-progress`}>
             <Chip n={c("todo")} label="To do" tone="bg-white border border-[#e7e8e1] text-[#18261e]" testid={`${kind}-count-todo`} />
-            {kind === "vet" && <Chip n={c("pending")} label="Results awaited" tone="bg-[#fdf3e7] text-[#B54708]" testid={`${kind}-count-pending`} />}
+            {kind === "vet" && c("pending") > 0 && <Chip n={c("pending")} label="Results awaited" tone="bg-[#fdf3e7] text-[#B54708]" testid={`${kind}-count-pending`} />}
             <Chip n={c("done")} label="Done" tone="bg-[#e3f1e6] text-[#15803D]" testid={`${kind}-count-done`} />
           </div>
           <WorkGroups kind={kind} rows={rows} date={date} future={future} me={me} setRow={setRow} reload={reload} />

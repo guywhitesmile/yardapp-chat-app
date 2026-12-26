@@ -892,6 +892,8 @@
 - notify_ops._tell_office: on supplier reschedule/cancel, notification kind "supplier_change" to everyone with new permission dailies.supplier_changes (default trainer, barn_manager, racing_office; editable in Roles), link /dailies/c/<veterinary|services>?date=<original day>; push shows title/body (like approvals); re-checked at send time.
 - Evidence: test_t69_supplier_changes_in_dailies.py 6/6; post-corrections + supplier push suites 31/31 total; evidence_supplier_changes.py 5/5.
 
+- Vet portal: "Performed — results pending" button and ⋯ option removed (no portal can set it now). Work already marked results-pending still shows that status and the "Results awaited" tile only while any exist. Live views 15/15.
+
 
 
 
