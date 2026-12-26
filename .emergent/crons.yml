@@ -15,8 +15,16 @@ crons:
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true
   - name: hri-declarations
-    description: "Fetches the trainer's declared runners from HRI at 11:00 Dublin time (declarations close 10:00 two days before racing)"
-    cron: "0 11 * * *"
+    description: "Fetches the trainer's declared runners (every race date HRI lists) at 10:15 Dublin time; declarations are published 10:00 two days before racing"
+    cron: "15 10 * * *"
+    timezone: "Europe/Dublin"
+    endpoint: "{{BASE_URL}}/api/cron/hri-declarations"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true
+  - name: hri-declarations-later
+    description: "Checks HRI declarations again at 11:00, 13:00 and 16:00 Dublin time (each check retries quietly if HRI fails or is busy)"
+    cron: "0 11,13,16 * * *"
     timezone: "Europe/Dublin"
     endpoint: "{{BASE_URL}}/api/cron/hri-declarations"
     method: POST

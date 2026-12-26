@@ -4,7 +4,8 @@ import asyncio
 import hmac
 import os
 import re
-from datetime import date as _date
+from datetime import date as _date, datetime
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -146,10 +147,29 @@ def hri_routes_sync():
     return hri_routes.sync
 
 
-def _spawn(trigger: str):
-    t = asyncio.create_task(refresh(trigger))
+def _spawn(trigger: str, run: str | None = None):
+    t = asyncio.create_task(_scheduled(run) if run else refresh(trigger))
     _tasks.add(t)
     t.add_done_callback(_tasks.discard)
+
+
+RETRY_WAIT = 300
+
+
+async def _scheduled(run: str):
+    """A scheduled check, retried quietly up to 3 more times 5 minutes apart when HRI fails or is busy; the outcome is kept on the cron-run record."""
+    for attempt in range(1, 5):
+        try:
+            res = await refresh("scheduled")
+        except Exception as e:
+            log.exception("HRI declarations scheduled check crashed")
+            res = {"error": str(e) or type(e).__name__}
+        ok = not (res.get("error") or res.get("skipped"))
+        await db.hri_decl_cron_runs.update_one({"run_id": run}, {"$set": {"attempts": attempt, "finished_at": now_iso(), "ok": ok,
+                                                                    "outcome": res.get("error") or res.get("skipped") or f"{res.get('count', 0)} declarations"}})
+        if ok or attempt == 4:
+            return res
+        await asyncio.sleep(RETRY_WAIT)
 
 
 @router.get("/portal/declarations")
@@ -187,9 +207,9 @@ async def cron(request: Request):
     from core import ENV
     if ENV != "live":  # only the live app signs in to HRI on schedule (each HRI login ends any other session on the account)
         return {"accepted": True, "skipped": "preview"}
-    run = request.headers.get("x-webhook-id") or today_local()
+    run = request.headers.get("x-webhook-id") or f"{today_local()}|{datetime.now(ZoneInfo('Europe/Dublin')):%H}"
     if await db.hri_decl_cron_runs.find_one({"run_id": run}):
         return {"accepted": True, "duplicate": True}
     await db.hri_decl_cron_runs.insert_one({"run_id": run, "received_at": now_iso()})
-    _spawn("scheduled")
+    _spawn("scheduled", run)
     return {"accepted": True}

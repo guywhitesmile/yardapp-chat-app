@@ -865,4 +865,10 @@
 - Evidence: evidence_race_times.py 25/25 (360/390 Driver Portal checks), driver portal 27/27, transport workflow 24/24.
 
 
+## 2026-12-26 — HRI declarations: set check times + quiet retry
+- RCA (production): 26 Dec 11:02 scheduled check was accepted (202) but its background refresh never saved; 28 Dec rows first stored by manual "Check HRI now" at 16:53. No retry existed. Fetch already reads every race date HRI lists (no date filter).
+- crons.yml: hri-declarations 10:15 + hri-declarations-later 11:00/13:00/16:00 Dublin. Cron run_id falls back to date|hour. _scheduled(): up to 3 quiet retries 5 min apart on error/busy/crash; outcome/attempts/ok stored on hri_decl_cron_runs.
+- Evidence: audit/test_t68_hri_declarations_schedule.py 3/3; t66+t67 12/12 (fresh env).
+
+
 
