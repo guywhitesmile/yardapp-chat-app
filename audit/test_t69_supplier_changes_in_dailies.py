@@ -59,3 +59,18 @@ def test_office_moving_work_does_not_send_the_supplier_change_alert():
     assert DB.notifications.count_documents({"dedupe_key": {"$regex": f"^sup:{op}:"}}) == 0
     c0, = [c for g in json_ok(call(TRAINER, 'GET', f'/api/dailies2?date={D(0)}'))['changes'].values() for c in g if h['name'] in c['horses']]
     assert c0['by_as'] is None and c0['by_name']
+
+
+def test_past_due_work_moved_today_is_not_todays_work_anywhere():
+    from test_journeys import structured
+    h = new_horse()
+    structured(TRAINER, 'vet_board', [{'horse_id': h['id'], 'values': {'procedure': 'Bloods', 'status': 'Requested', 'date': D(-1)}}])
+    r, = [x for x in json_ok(call('audit_visiting_vet', 'GET', f'/api/portal/vet?date={D(0)}'))['rows'] if h['id'] in x['horse_ids']]
+    json_ok(outcome(r['op_id'], user='audit_visiting_vet', action='reschedule', new_date=D(4), reason='AUDIT vet away'))
+    assert not [x for x in json_ok(call('audit_visiting_vet', 'GET', f'/api/portal/vet?date={D(0)}'))['rows'] if h['id'] in x['horse_ids']], 'not on the vet portal today'
+    assert not dr(h, D(0)) and not dr(h, D(-1)), "not a card in Henry's Dailies today or on the day it was due"
+    assert [x for x in json_ok(call('audit_visiting_vet', 'GET', f'/api/portal/vet?date={D(4)}'))['rows'] if h['id'] in x['horse_ids']], 'on the new day'
+    orla = DB.users.find_one({'role': 'vet', 'active': True}, {'_id': 0, 'user_id': 1})
+    if orla:
+        rs = [x for g in json_ok(call(orla['user_id'], 'GET', f'/api/dailies2?date={D(0)}'))['groups'].values() for x in g if h['id'] in x['horse_ids']]
+        assert not rs, 'an in-house vet user sees the banner, not a card'

@@ -1,396 +1,76 @@
 [
   {
-    "case": "oats_left / None / Chat setup or posting",
-    "pass": false,
-    "details": "KeyError('structured')"
-  },
-  {
-    "case": "vet_board / Vaccination / Chat post",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Vaccination / Henry Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Vaccination / Staff Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Vaccination / Horse detail actual visible record",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Vaccination / Supplier completion and backend links",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Vaccination / Horse detail after completion",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Duphalyte / Chat post",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Duphalyte / Henry Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Duphalyte / Staff Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Duphalyte / Horse detail actual visible record",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Duphalyte / Supplier completion and backend links",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Duphalyte / Horse detail after completion",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Xray + treat back / Chat post",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Xray + treat back / Henry Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Xray + treat back / Staff Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Xray + treat back / Horse detail actual visible record",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Xray + treat back / Supplier completion and backend links",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Xray + treat back / Horse detail after completion",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Duphalyte - 500ml / Chat post",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Duphalyte - 500ml / Henry Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Duphalyte - 500ml / Staff Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Duphalyte - 500ml / Horse detail actual visible record",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Duphalyte - 500ml / Supplier completion and backend links",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Duphalyte - 500ml / Horse detail after completion",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Other / Chat post",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Other / Henry Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Other / Staff Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Other / Horse detail actual visible record",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Other / Supplier completion and backend links",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "vet_board / Other / Horse detail after completion",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / Replace shoe / Chat post",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / Replace shoe / Henry Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / Replace shoe / Staff Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / Replace shoe / Horse detail actual visible record",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / Replace shoe / Supplier completion and backend links",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / Replace shoe / Horse detail after completion",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / Remove nails / Chat post",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / Remove nails / Henry Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / Remove nails / Staff Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / Remove nails / Horse detail actual visible record",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / Remove nails / Supplier completion and backend links",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "farrier / Remove nails / Horse detail after completion",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / Hunter / Chat post",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / Hunter / Henry Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / Hunter / Staff Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / Hunter / Horse detail actual visible record",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / Hunter / Supplier completion and backend links",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / Hunter / Horse detail after completion",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / Legs / Chat post",
+    "case": "vet_board live multi-user completion appears on both open Dailies",
     "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / Legs / Henry Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / Legs / Staff Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / Legs / Horse detail actual visible record",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / Legs / Supplier completion and backend links",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "clipping / Legs / Horse detail after completion",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "bandages / Honey bandage / Chat post",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "bandages / Honey bandage / Henry Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "bandages / Honey bandage / Staff Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "bandages / Honey bandage / Horse detail actual visible record",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "bandages / Cold hosing / Chat post",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "bandages / Cold hosing / Henry Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "bandages / Cold hosing / Staff Dailies",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "bandages / Cold hosing / Horse detail actual visible record",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "antibiotics / Baytril / Chat post",
-    "pass": true,
-    "details": ""
-  },
-  {
-    "case": "antibiotics / Baytril / Henry Dailies",
-    "pass": true,
-    "details": ""
+    "details": "Henry=1.79s staff=0.79s"
   },
   {
-    "case": "antibiotics / Baytril / Staff Dailies",
+    "case": "vet_board live multi-user horse section actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "antibiotics / Baytril / Horse detail actual visible record",
+    "case": "vet_board live multi-user Accounts actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "leavers / 3 / Chat post",
+    "case": "farrier live multi-user completion appears on both open Dailies",
     "pass": true,
-    "details": ""
+    "details": "Henry=1.29s staff=1.79s"
   },
   {
-    "case": "leavers / 3 / Henry Dailies",
+    "case": "farrier live multi-user horse section actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "leavers / 3 / Staff Dailies",
+    "case": "farrier live multi-user Accounts actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "leavers / 3 / Horse detail actual visible record",
+    "case": "clipping live multi-user completion appears on both open Dailies",
     "pass": true,
-    "details": ""
+    "details": "Henry=2.29s staff=2.29s"
   },
   {
-    "case": "weights / 510 / Chat post",
+    "case": "clipping live multi-user horse section actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "weights / 510 / Henry Dailies",
+    "case": "clipping live multi-user Accounts actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "weights / 510 / Staff Dailies",
+    "case": "chiropractor live multi-user completion appears on both open Dailies",
     "pass": true,
-    "details": ""
+    "details": "Henry=1.79s staff=1.79s"
   },
   {
-    "case": "weights / 510 / Horse detail actual visible record",
+    "case": "chiropractor live multi-user horse section actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "peptizole / None / Chat post",
+    "case": "chiropractor live multi-user Accounts actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "peptizole / None / Henry Dailies",
+    "case": "physio live multi-user completion appears on both open Dailies",
     "pass": true,
-    "details": ""
+    "details": "Henry=1.79s staff=1.79s"
   },
   {
-    "case": "peptizole / None / Staff Dailies",
+    "case": "physio live multi-user horse section actual UI",
     "pass": true,
     "details": ""
   },
   {
-    "case": "peptizole / None / Horse detail actual visible record",
+    "case": "physio live multi-user Accounts actual UI",
     "pass": true,
     "details": ""
   }

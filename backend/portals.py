@@ -192,7 +192,7 @@ async def last_seen(kind: str, horse_ids: list | None = None) -> dict:
 async def job_rows(kind: str, day: str, member: dict) -> list[dict]:
     from ledger import dailies2
     coll, group, cat, _ = JOBS[kind]
-    d = await dailies2(day, {**member, "role": "vet"})  # the visiting vet / farrier sees every horse with their kind of work that day
+    d = await dailies2(day, {**member, "role": "vet", "_portal": True})  # the visiting vet / farrier sees every horse with their kind of work that day
     ticks = {j["row_id"]: j for j in await find_all(coll, {"date": day, "$or": [{"done": True}, {"pending": True}]})}
     rows = [r for r in d["groups"].get(group, []) if (not cat or r.get("category") == cat) and (r["state"] != "cancelled" or (ticks.get(r["row_id"]) or {}).get("done"))]
     plans = {}

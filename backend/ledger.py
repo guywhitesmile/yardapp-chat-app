@@ -624,7 +624,9 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
             if st in ("planned", "rescheduled") and (det.get("occurred_date") or "9999") < today_local():
                 st = "unconfirmed"
             row_mv = {k: x for k, x in mv.items() if k != "moved_to" or (det.get("occurred_date") or date) != date}
-            if o.get("category") in SUPPLIER_CATS and not past and member.get("role") != "vet" and (row_mv.get("moved_to") or st == "cancelled" or (det.get("occurred_date") or date) != date and not row_mv.get("moved_from") and touched):
+            if o.get("category") in SUPPLIER_CATS and not past and (
+                    (det.get("occurred_date") or date) != date and not row_mv.get("moved_from") and not row_mv.get("moved_to") and touched  # only touched today: it belongs to its own day
+                    or not member.get("_portal") and (row_mv.get("moved_to") or st == "cancelled")):  # Henry: told in the banner (portals keep them greyed)
                 continue  # moved away, cancelled, or only touched today: told in "Changes to arrangements", not as work for this day
             groups.setdefault(GROUPS.get(o.get("category")) or o.get("group") or "other", []).append({
                 **row_mv, "version": o.get("version"),

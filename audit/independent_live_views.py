@@ -7,7 +7,7 @@ from independent_browser import DB, OUT, TR, STAFF, PORTALS, context, horse, go,
 from independent_browser import RESULT
 
 async def visible(page, text, limit=25):
-    await page.get_by_text(text,exact=False).first.wait_for(state='visible',timeout=limit*1000)
+    await page.get_by_text(text,exact=False).locator('visible=true').first.wait_for(state='visible',timeout=limit*1000)
 async def one(b,k,opt):
     h=horse(); p,u,a=PORTALS[k]; group='veterinary' if p=='vet' else 'services'
     label=f'{k} live multi-user'
@@ -34,6 +34,12 @@ async def one(b,k,opt):
         r,=[r for r in req(u,'/api/portal/'+p+'?date='+day())['rows'] if h['id'] in r['horse_ids']]
         rid=r['row_id'];tid=p+'-'+rid
         await reveal(pro,p+'-tick-'+rid)  # several work cards start closed: open the one holding this horse
+        if group=='veterinary':  # Henry's Veterinary Dailies: one closed card per procedure (a new card can arrive with the refresh)
+            for v in (henry,staff):
+                for _ in range(30):
+                    await v.evaluate("() => document.querySelectorAll('[data-testid^=vet-daily-] > button[aria-expanded=false]').forEach((b) => b.click())")
+                    if await v.get_by_text(h['name'],exact=False).locator('visible=true').count(): break
+                    await v.wait_for_timeout(500)
         await asyncio.gather(visible(henry,h['name']),visible(staff,h['name']),visible(pro,h['name']))
         tick=pro.get_by_test_id(p+'-tick-'+rid);await tick.wait_for(timeout=15000)
         result=note(); notes=note(); has=await pro.get_by_test_id(tid+'-result-input').count()>0
