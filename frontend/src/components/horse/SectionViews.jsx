@@ -18,8 +18,8 @@ const PALETTE = ["#1f3a2e", "#2b3d57", "#8a3324", "#5b4a3a", "#4a3f6b", "#3d5c55
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 // one dropdown card per procedure, service or medication, like the Dailies: every time it was done, newest first
-function RecCard({ g, color, only, atLabel, top }) {
-  const [open, setOpen] = useState(only);
+function RecCard({ g, color, atLabel, top }) {
+  const [open, setOpen] = useState(false);
   const day = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
   const next = g.items.filter((x) => (x.at || "").slice(0, 10) > day).at(-1)?.at;
   const last = g.items.find((x) => x.at && x.at.slice(0, 10) <= day)?.at;
@@ -43,7 +43,7 @@ function Grouped({ items, empty, rank, atLabel = "last", fixed }) {
   gs.forEach((g) => { g.items.sort((a, b) => (b.at || "").localeCompare(a.at || "")); g.flag = rank?.(g)?.[1]; });
   gs.sort((a, b) => (fixed ? (fixed[a.name]?.rank ?? 99) - (fixed[b.name]?.rank ?? 99) : 0) || (rank ? rank(a)[0] - rank(b)[0] : 0) || (b.items[0].at || "").localeCompare(a.items[0].at || ""));
   if (!gs.length) return <Empty>{empty}</Empty>;
-  return gs.map((g, i) => <RecCard key={g.key} g={g} color={fixed?.[g.name]?.color || PALETTE[i % PALETTE.length]} only={gs.length === 1} atLabel={atLabel} top={fixed?.[g.name]?.top} />);
+  return gs.map((g, i) => <RecCard key={g.key} g={g} color={fixed?.[g.name]?.color || PALETTE[i % PALETTE.length]} atLabel={atLabel} top={fixed?.[g.name]?.top} />);
 }
 const structTitle = (e) => (e.type === "stomach_scope" ? "Stomach scope" : e.type === "vet_board" ? e.values?.procedure : e.type === "other_medication" ? e.values?.product : e.type_label) || e.type_label || "Record";
 const structItems = (h, section, group) => structFor(h, section).map((e) => ({ group: group(e), at: e.values?.date || e.values?.start || e.reported_at, el: <StructRow key={e.id} e={e} /> }));

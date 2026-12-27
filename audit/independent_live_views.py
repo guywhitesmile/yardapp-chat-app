@@ -55,7 +55,9 @@ async def one(b,k,opt):
             return round(time.monotonic()-start,2)
         htime,stime=await asyncio.gather(watch(henry),watch(staff))
         record(label+' completion appears on both open Dailies',True,f'Henry={htime}s staff={stime}s')
-        # Horse record rendered on screen, with result / expanded notes as applicable.
+        # Horse record rendered on screen, with result / expanded notes as applicable (cards start closed: open the first).
+        card=hp.locator('button[data-testid^="rec-card-"][aria-expanded="false"]').first
+        await card.wait_for(timeout=30000); await card.click()
         work=hp.locator('button[data-testid^="rec-work-"]').first
         await work.wait_for(timeout=30000)
         if has: await visible(hp,result)

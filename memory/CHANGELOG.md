@@ -952,3 +952,7 @@
 
 
 
+## 2026-12-27 — Horse profile cards closed by default
+- `RecCard`: every card in Horse Monitoring / Veterinary / Horse Services / Treatments & Medication now starts closed (a lone card no longer opens itself). Audit live-view script opens the card first. Evidence 18/18, 16/16, live views 15/15.
+
+
