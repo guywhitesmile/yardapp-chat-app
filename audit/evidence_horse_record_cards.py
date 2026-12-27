@@ -58,6 +58,14 @@ async def main():
             check(f"{w}px meds: one card each, running first", names[:2] == ["Antepsin", "Peptizole"] and "Running" in v["Antepsin"], str(v))
             await p.get_by_test_id("rec-card-peptizole-toggle").click(); await p.wait_for_timeout(300)
             check(f"{w}px meds: Peptizole dates inside", await p.get_by_test_id("rec-card-peptizole-body").count() == 1)
+            await p.get_by_test_id("rec-card-antepsin-toggle").click(); await p.wait_for_timeout(300)
+            ex = p.locator("[data-testid^=course-expand-]")
+            labels = await ex.all_inner_texts()
+            check(f"{w}px meds: dose day lists start closed, named 'Dose <start> to <last>'", await p.locator("[data-testid^=course-day-]").count() == 0
+                  and any(l.startswith("Dose ") and " to " in l for l in labels), str(labels))
+            if await ex.count():
+                await ex.first.click(); await p.wait_for_timeout(300)
+                check(f"{w}px meds: dose list opens", await p.locator("[data-testid^=course-log-]").count() == 1 and await ex.first.get_attribute("aria-expanded") == "true")
             await p.screenshot(path=str(OUT / f"meds-{w}.png"))
             sw = await p.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth")
             check(f"{w}px no sideways scroll", sw)

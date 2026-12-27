@@ -8,6 +8,7 @@ import { kindOf, stateOf, chatLink, opChat, medGroups, series, obsSection, lifeL
 import { typeDef, formSummary } from "@/components/StructuredInput";
 
 const dm = (d) => (d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "—");
+const dmy = (d) => (d ? d.slice(0, 10).split("-").reverse().map(Number).join("/") : "—");
 const fmtClock = (iso) => new Date(iso).toLocaleTimeString("en-IE", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Dublin" });
 const live = (xs) => (xs || []).filter((x) => !x.withdrawn);
 export const Sub = ({ children }) => <p className="text-[12px] font-bold text-[#6B7280] uppercase tracking-wide mt-5 mb-1.5">{children}</p>;
@@ -98,8 +99,8 @@ function CourseLog({ c, id }) {
   );
 }
 
-function MedRow({ t, onOpen, past }) {
-  const [open, setOpen] = useState(!past);
+function MedRow({ t, onOpen }) {
+  const [open, setOpen] = useState(false);  // the day-by-day doses fold away under "Dose <start> to <last>"
   const reported = t.status === "draft";
   const ended = t.course_log?.status === "scheduled" && t.end_date && t.end_date.slice(0, 10) < new Date().toISOString().slice(0, 10);
   const given = t.course_log?.status === "scheduled" && (t.course_log.given || 0) > 0;
@@ -114,9 +115,12 @@ function MedRow({ t, onOpen, past }) {
       </span>
       {[t.dose && `${t.dose}${t.unit || ""}`, t.route, t.frequency, t.notes].filter(Boolean).length > 0 && <small className="block mt-1 text-[13px] text-[#4B5563]">{[t.dose && `${t.dose}${t.unit || ""}`, t.route, t.frequency, t.notes].filter(Boolean).join(" · ")}</small>}
       <span className="block mt-1"><ChatLink to={chatLink(t.source)} /></span>
-      {t.course_log && (open ? <CourseLog c={t.course_log} id={t.id} />
-        : <span role="button" tabIndex={0} onClick={(e) => { e.stopPropagation(); setOpen(true); }} className="block mt-1.5 text-[12.5px] font-semibold text-[#1f3a2e]" data-testid={`course-expand-${t.id}`}>
-          {t.course_log.given}{t.course_log.open_ended ? "" : `/${t.course_log.total}`} doses confirmed · show each day</span>)}
+      {t.course_log && <span role="button" tabIndex={0} aria-expanded={open} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}
+        className="mt-2 flex items-center gap-1.5 text-[14px] font-semibold text-[#1f3a2e]" data-testid={`course-expand-${t.id}`}>
+        <span className="tnum">Dose {dmy(t.start_date)} to {t.end_date ? dmy(t.end_date) : "ongoing"}</span>
+        <ChevronDown className={`h-4 w-4 shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+        <small className="ml-auto text-[12.5px] font-medium text-[#6B7280] tnum">{t.course_log.given}{t.course_log.open_ended ? "" : `/${t.course_log.total}`} confirmed</small></span>}
+      {t.course_log && open && <CourseLog c={t.course_log} id={t.id} />}
     </button>
   );
 }
@@ -127,7 +131,7 @@ export function Medication({ h, ops, hid, onOpen }) {
   const name = (s) => (s || "").trim() || "Medication";
   const items = [
     ...[["current", g.current], ["upcoming", g.upcoming], ["previous", g.previous], ["cancelled", g.cancelled]].flatMap(([st, xs]) => xs.map((t) => ({
-      group: name(t.product), at: t.start_date, st, el: <MedRow key={t.id} t={t} onOpen={onOpen} past={st === "previous" || st === "cancelled"} /> }))),
+      group: name(t.product), at: t.start_date, st, el: <MedRow key={t.id} t={t} onOpen={onOpen} /> }))),
     ...other.map((o) => ({ group: o.title && o.title.split(/ [·—-] /)[0].length <= 24 ? o.title.split(/ [·—-] /)[0] : "Other medication messages", at: opAt(o), el: <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} /> })),
     ...structItems(h, "medication", (e) => name(structTitle(e))),
   ];
@@ -161,12 +165,20 @@ export function Graph({ data, unit, testid }) {
   );
 }
 
-const ReadingRow = ({ m, unit, onOpen, testid }) => (
-  <button onClick={() => m.op_id && onOpen(m.op_id)} className="w-full text-left py-2.5 border-b border-[#F0F1F3] flex items-center gap-3" data-testid={`${testid}-${m.id}`}>
-    <b className="text-[16px] w-[72px] tnum">{m.v.toFixed(1)}{unit}</b>
-    <span className="flex-1 min-w-0"><small className="block text-[12.5px] text-[#6B7280]">{fmtDT(m.at)}{m.notes ? ` · ${m.notes}` : ""}</small></span>
-    <ChatLink to={chatLink(m.source)} />
+// a Horse Monitoring line laid out like the Dailies: when on the left, the reading or detail on the far right
+const MonRow = ({ at, sub, value, link, op, onOpen, testid, pill }) => (
+  <button onClick={() => op && onOpen?.(op)} className="w-full text-left py-2.5 border-b border-[#F0F1F3] last:border-0 flex items-start gap-3" data-testid={testid}>
+    <span className="min-w-0 shrink-0 max-w-[48%]"><span className="block text-[14.5px] text-[#18261e] tnum">{fmtDT(at)}</span>
+      {sub && <small className="block text-[12px] text-[#6B7280]">{sub}</small>}<span className="block mt-0.5"><ChatLink to={link} /></span></span>
+    <span className="flex-1 min-w-0 text-right"><b className="block text-[15.5px] font-bold text-[#18261e] break-words tnum" data-testid={`${testid}-value`}>{value}</b>{pill && <span className="inline-block mt-1"><Pill k={pill} /></span>}</span>
   </button>);
+const ReadingRow = ({ m, unit, onOpen, testid }) => <MonRow at={m.at} sub={m.notes} value={`${m.v.toFixed(1)}${unit}`} link={chatLink(m.source)} op={m.op_id} onOpen={onOpen} testid={`${testid}-${m.id}`} />;
+const ObsMonRow = ({ o, onOpen }) => <MonRow at={o.occurred_at} value={(o.text || "").replace(/^(Leavers?|Left their oats behind)\s*[·:-]\s*/i, "")} link={chatLink(o.source)} op={o.op_id} onOpen={onOpen} testid={`rec-obs-${o.id}`} />;
+const StructMonRow = ({ e }) => {
+  const t = typeDef(e.type), v = e.values || {};
+  const k = v.kind === "update" ? { label: "Update", cls: "bg-[#FFF7ED] text-[#9A3412]" } : kindOf(KIND_STATE[v.kind] || "observed");
+  return <MonRow at={e.reported_at} sub={[e.sender_name, v.note].filter(Boolean).join(" · ")} value={t ? formSummary(t, v) : e.type_label} link={chatLink(e)} pill={k} testid={`rec-struct-${e.id}`} />;
+};
 
 const isFeed = (o) => obsSection(o) === "training";
 const ObsRow = ({ o, onOpen }) => (
@@ -188,9 +200,9 @@ export function Health({ h, ops, hid, onOpen }) {
   const items = [
     ...temps.map((m) => ({ group: "Temperatures", at: m.at, el: <ReadingRow key={m.id} m={m} unit="°" onOpen={onOpen} testid="rec-temp" /> })),
     ...weights.map((m) => ({ group: "Weights", at: m.at, el: <ReadingRow key={m.id} m={m} unit=" kg" onOpen={onOpen} testid="rec-weight" /> })),
-    ...otherObs.map((o) => ({ group: obsGroup(o), at: o.occurred_at, el: <ObsRow key={o.id} o={o} onOpen={onOpen} /> })),
+    ...otherObs.map((o) => ({ group: obsGroup(o), at: o.occurred_at, el: <ObsMonRow key={o.id} o={o} onOpen={onOpen} /> })),
     ...structFor(h, "health").filter((e) => e.record?.collection !== "observations")
-      .map((e) => ({ group: MON_STRUCT[e.type] || "Other monitoring", at: e.values?.date || e.values?.start || e.reported_at, el: <StructRow key={e.id} e={e} /> })),
+      .map((e) => ({ group: MON_STRUCT[e.type] || "Other monitoring", at: e.values?.date || e.values?.start || e.reported_at, el: <StructMonRow key={e.id} e={e} /> })),
     ...rest.map((o) => ({ group: "Other monitoring", at: opAt(o), el: <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} /> })),
   ];
   const graphs = { Temperatures: temps.length > 0 && <Graph data={temps} unit="°" testid="rec-temp-graph" />, Weights: weights.length > 0 && <Graph data={weights} unit=" kg" testid="rec-weight-graph" /> };

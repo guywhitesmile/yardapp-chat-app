@@ -46,12 +46,17 @@ async def main():
             await p.get_by_test_id("rec-card-temperatures-toggle").click(); await p.wait_for_timeout(400)
             body = await p.get_by_test_id("rec-card-temperatures-body").inner_text()
             check(f"{w}px temps newest first + graph", body.find("38.6") < body.find("38.1") and await p.get_by_test_id("rec-temp-graph").count() == 1)
-            for k, txt in (("leavers", "Leaver"), ("bandages-poultices", "Poultice"), ("trot-ups", "Sound")):
+            for k, txt in (("leavers", "scoop"), ("bandages-poultices", "Poultice"), ("trot-ups", "Sound")):
                 await p.get_by_test_id(f"rec-card-{k}-toggle").click(); await p.wait_for_timeout(250)
                 bt = await p.get_by_test_id(f"rec-card-{k}-body").inner_text()
                 check(f"{w}px {k} details inside", txt.lower() in bt.lower(), bt.replace("\n", " | ")[:140])
             check(f"{w}px no loose lists", await p.get_by_text("From the chats", exact=True).count() == 0 and await p.get_by_text("Observations", exact=True).count() == 0)
             check(f"{w}px no sideways scroll", await p.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth"))
+            await p.get_by_test_id("rec-card-temperatures-body").scroll_into_view_if_needed()
+            await p.screenshot(path=str(OUT / f"temps-{w}.png"))
+            row = p.locator("[data-testid^=rec-temp-]:not([data-testid$=-value]):not([data-testid$=-graph])").first
+            bx, vb = await row.bounding_box(), await row.locator("[data-testid$=-value]").bounding_box()
+            check(f"{w}px temp value on the far right, date on the left", vb["x"] + vb["width"] > bx["x"] + bx["width"] - 24 and (await row.inner_text()).split("\n")[0][:3].isalpha(), str((bx, vb)))
             await p.screenshot(path=str(OUT / f"monitoring-{w}.png"), full_page=True)
         await c.close(); await b.close()
     print(f"HORSE MONITORING CARD CHECKS {sum(R)} / {len(R)}")

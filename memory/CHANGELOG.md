@@ -956,3 +956,9 @@
 - `RecCard`: every card in Horse Monitoring / Veterinary / Horse Services / Treatments & Medication now starts closed (a lone card no longer opens itself). Audit live-view script opens the card first. Evidence 18/18, 16/16, live views 15/15.
 
 
+## 2026-12-27 — Monitoring rows Dailies-style + folded dose lists
+- Horse Monitoring rows (`MonRow`): date/time on the left, reading or detail on the far right (temps, weights, leavers, oats, bandages, trot-ups).
+- Treatments & Medication: each course's day-by-day list folds under "Dose d/m/yyyy to d/m/yyyy ⌄" (closed by default, "x/y confirmed" on the right); one line per course.
+- Evidence: monitoring 20/20, record cards 20/20.
+
+
