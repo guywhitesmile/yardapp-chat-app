@@ -920,3 +920,11 @@
 - `Dailies.jsx`: new collapsed amber row under Requires attention, showing the total supplier reschedules/cancellations for the day (from `/dailies2` `changes`); expands to Veterinary / Horse Services with counts, each linking to that section's banner. Hidden when there are none.
 - Evidence: `audit/evidence_arrangement_changes.py` extended — ARRANGEMENT CHECKS 14 / 14 (360 + 390px).
 
+## 2026-12-27 — Calendar/Today on Dailies + portals, banner closed by default, race times & reserves
+- `DailiesHeader` (Dailies, sub pages, all portals): calendar icon opens the native date picker directly (transparent input over the icon); the extra date box is gone; a "Today" button shows only on other dates.
+- "Changes to arrangements" banner on Veterinary/Services Dailies now collapsed by default.
+- Racing / Transport Dailies: race time (and "Reserve N · TBC") shown beside Going/Went per horse; off_time/reserve kept in completed-trip snapshots (`portals._snapshot`, `daycards.racing`).
+- Reserves come from HRI automatically; chat, picker and Driver Portal show "Reserve N · TBC"; driver tick remains the only record it ran.
+- Testing agent iteration 62: 100% frontend + backend. TEST_ data removed from preview.
+
+
