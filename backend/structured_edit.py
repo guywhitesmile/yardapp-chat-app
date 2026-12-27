@@ -39,14 +39,14 @@ async def _acted(mid: str, e: dict) -> str | None:
                                                                                       {"completed": {"$ne": None, "$exists": True}, "racecourse": v.get("racecourse")}]}, {"_id": 1})
         return "the driver has already ticked this trip" if t else None
     recs, ops = await _linked(mid, e)
+    for coll, *_ in JOBS.values():
+        if ops and await db[coll].find_one({"op_id": {"$in": ops}, "$or": [{"done": True}, {"pending": True}]}, {"_id": 1}):
+            return "it has already been ticked in the portal"
     for p in await db.plans.find({"id": {"$in": recs.get("plans", [])}}, {"_id": 0, "history": 1}).to_list(50):
         if any((h.get("source") or {}).get("message_id") != mid for h in p.get("history") or []):
             return "its work has already been updated in a portal or Dailies"
     if ops and await db.operations.find_one({"id": {"$in": ops}, "outcomes.0": {"$exists": True}}, {"_id": 1}):
         return "the work was rescheduled or cancelled after it was posted"
-    for coll, *_ in JOBS.values():
-        if ops and await db[coll].find_one({"op_id": {"$in": ops}, "$or": [{"done": True}, {"pending": True}]}, {"_id": 1}):
-            return "it has already been ticked in the portal"
     ins = recs.get("treatment_instructions", [])
     if ins and await db.administrations.find_one({"instruction_id": {"$in": ins}, "status": {"$in": ["given", "not_given"]}}, {"_id": 1}):
         return "doses have already been confirmed"
@@ -72,7 +72,7 @@ def _same(t: str, old: dict, new: dict) -> bool:
 
 @router.put("/messages/{mid}/structured")
 async def edit_structured(mid: str, body: StructuredIn, member: dict = Depends(active_member)):
-    from structured import _validate, _save, _text, TYPES
+    from structured import _validate
     from chat import membership
     m = await db.messages.find_one({"id": mid}, {"_id": 0})
     if not m:
@@ -85,6 +85,21 @@ async def edit_structured(mid: str, body: StructuredIn, member: dict = Depends(a
     if body.type != m["structured"]["type"]:
         raise HTTPException(422, "The category can't be changed — delete the message and post a new one")
     new = await _validate(member, body)
+    from datetime import timedelta
+    from core import now_dt
+    claim = await db.messages.update_one({"id": mid, "$or": [{"st_edit_claim": {"$exists": False}}, {"st_edit_claim": {"$lt": (now_dt() - timedelta(seconds=60)).isoformat()}}]},
+                                         {"$set": {"st_edit_claim": now_iso()}})
+    if not claim.modified_count:  # two people saving the same message at once: the second waits for the first
+        raise HTTPException(409, "Someone else is saving a change to this message — try again in a moment")
+    try:
+        return await _apply(m, mid, body, new, member)
+    finally:
+        await db.messages.update_one({"id": mid}, {"$unset": {"st_edit_claim": ""}})
+
+
+async def _apply(m: dict, mid: str, body: StructuredIn, new: list, member: dict) -> dict:
+    from structured import _save, _text, TYPES
+    m = {k: v for k, v in (await db.messages.find_one({"id": mid}, {"_id": 0}) or m).items() if k != "st_edit_claim"}
     old = await find_all("structured_entries", {"message_id": mid}, sort=[("id", 1)], limit=200)
     by_h = {e["horse_id"]: e for e in old}
     keep, add, drop = {}, [], []

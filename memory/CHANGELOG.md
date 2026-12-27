@@ -933,4 +933,11 @@
 - Evidence: evidence_horse_record_cards.py 16/16, evidence_horse_record_cards_ext.py 51/51, independent_live_views 15/15; testing agent iteration 63 100%.
 
 
+## 2026-12-27 — Edit structured chat messages + long-press menu always fits
+- `PUT /api/messages/{mid}/structured` (`structured_edit.py`): sender, or admin/trainer/racing_office (`chat.edit_structured_any`), edits a posted structured entry. Unchanged horses keep their records and ticks; changed/removed horses' records are withdrawn and re-recorded; horses already acted on (portal tick/results pending, supplier reschedule/cancel, confirmed dose, driver tick, entry that closed an earlier request) are locked (409 naming the horse). Going Racing staff/driver/note update in place. Message moves to the bottom (created_at = edit time, first_created_at kept for the delete window), `edited` flag, edit_history; one-at-a-time claim.
+- Chat: long-press → Edit opens the sheet pre-filled (`fromMessage`), "Editing your message" / "Save changes"; card shows Apple-blue "Edited" on the title row.
+- `MessageMenu`: long message preview shrinks/fades so reactions and every action always fit on screen.
+- Tests: audit/test_structured_edit.py + _extra 12/12; testing agent iteration 64 (262/262 incl. regression, UI flows).
+
+
 

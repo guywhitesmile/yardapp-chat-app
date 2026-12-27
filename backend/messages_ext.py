@@ -31,7 +31,7 @@ async def _msg(mid: str, member: dict) -> dict:
 
 
 def _age(m: dict) -> timedelta:
-    return datetime.now(timezone.utc) - datetime.fromisoformat(m["created_at"])
+    return datetime.now(timezone.utc) - datetime.fromisoformat(m.get("first_created_at") or m["created_at"])
 
 
 async def withdraw_records(mid: str, actor: str, reason: str) -> dict:

@@ -164,7 +164,7 @@ function StructuredTable({ s, edited }) {
       {s.entries.map((e, i) => (
         <div key={e.id} className="contents" data-testid={`msg-structured-row-${e.horse_id}`}>
           {i > 0 && <div className="col-span-full border-t border-[#e3e5e8] my-[5px]" />}
-          <div className="min-w-0"><p className="font-bold">{e.horse_name}</p>
+          <div className="min-w-0"><p className="font-bold break-words [overflow-wrap:anywhere]">{e.horse_name}</p>
             {e.values?.product && <p className="text-[13.5px] leading-[17px] font-semibold text-[#7a4b12]" data-testid={`msg-antibiotic-${e.horse_id}`}>{e.values.product}</p>}
             {e.values?.race_date && <p className="text-[13px] leading-[17px] text-[#56625a]" data-testid={`msg-race-${e.horse_id}`}>Race {dmy(e.values.race_date)} · {e.values.days} {e.values.days === 1 ? "day" : "days"}</p>}
             {e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>
