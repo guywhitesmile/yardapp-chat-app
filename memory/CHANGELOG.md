@@ -946,4 +946,9 @@
 - Tests: test_structured_edit.py + _extra 13/13; evidence_edit_history.py 12/12 (390 + 820px).
 
 
+## 2026-12-27 — Horse profile Horse Monitoring cards
+- `SectionViews.Health`: one dropdown card per monitoring type in the Dailies order/colours (Temperatures, Leavers, Left their oats behind, Weights, Bandages / Poultices, Trot-ups, then Other observations / Other monitoring); temperature and weight graphs inside their cards; chat entries moved into the cards (`GROUPED` includes health).
+- Evidence: evidence_horse_monitoring_cards.py 18/18; evidence_horse_record_cards.py 16/16 regression.
+
+
 

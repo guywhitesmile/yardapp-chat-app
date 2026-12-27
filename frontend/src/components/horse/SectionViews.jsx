@@ -18,7 +18,7 @@ const PALETTE = ["#1f3a2e", "#2b3d57", "#8a3324", "#5b4a3a", "#4a3f6b", "#3d5c55
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 // one dropdown card per procedure, service or medication, like the Dailies: every time it was done, newest first
-function RecCard({ g, color, only, atLabel }) {
+function RecCard({ g, color, only, atLabel, top }) {
   const [open, setOpen] = useState(only);
   const day = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
   const next = g.items.filter((x) => (x.at || "").slice(0, 10) > day).at(-1)?.at;
@@ -32,18 +32,18 @@ function RecCard({ g, color, only, atLabel }) {
         <span className="text-[15px] font-bold text-white/85 tnum" data-testid={`rec-card-${slug(g.name)}-count`}>{n}</span>
         <ChevronDown className={`h-5 w-5 text-white/85 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
-      {open && <div className="px-4" data-testid={`rec-card-${slug(g.name)}-body`}>{g.items.map((x) => x.el)}</div>}
+      {open && <div className="px-4" data-testid={`rec-card-${slug(g.name)}-body`}>{top}{g.items.map((x) => x.el)}</div>}
     </section>
   );
 }
 
-function Grouped({ items, empty, rank, atLabel = "last" }) {
+function Grouped({ items, empty, rank, atLabel = "last", fixed }) {
   const gs = [];
   items.forEach((x) => { let g = gs.find((y) => y.key === x.group.toLowerCase()); if (!g) gs.push((g = { key: x.group.toLowerCase(), name: x.group, items: [] })); g.items.push(x); });
   gs.forEach((g) => { g.items.sort((a, b) => (b.at || "").localeCompare(a.at || "")); g.flag = rank?.(g)?.[1]; });
-  gs.sort((a, b) => (rank ? rank(a)[0] - rank(b)[0] : 0) || (b.items[0].at || "").localeCompare(a.items[0].at || ""));
+  gs.sort((a, b) => (fixed ? (fixed[a.name]?.rank ?? 99) - (fixed[b.name]?.rank ?? 99) : 0) || (rank ? rank(a)[0] - rank(b)[0] : 0) || (b.items[0].at || "").localeCompare(a.items[0].at || ""));
   if (!gs.length) return <Empty>{empty}</Empty>;
-  return gs.map((g, i) => <RecCard key={g.key} g={g} color={PALETTE[i % PALETTE.length]} only={gs.length === 1} atLabel={atLabel} />);
+  return gs.map((g, i) => <RecCard key={g.key} g={g} color={fixed?.[g.name]?.color || PALETTE[i % PALETTE.length]} only={gs.length === 1} atLabel={atLabel} top={fixed?.[g.name]?.top} />);
 }
 const structTitle = (e) => (e.type === "stomach_scope" ? "Stomach scope" : e.type === "vet_board" ? e.values?.procedure : e.type === "other_medication" ? e.values?.product : e.type_label) || e.type_label || "Record";
 const structItems = (h, section, group) => structFor(h, section).map((e) => ({ group: group(e), at: e.values?.date || e.values?.start || e.reported_at, el: <StructRow key={e.id} e={e} /> }));
@@ -161,19 +161,12 @@ export function Graph({ data, unit, testid }) {
   );
 }
 
-function Readings({ title, data, unit, onOpen, testid }) {
-  if (!data.length) return null;
-  return (<>
-    <Sub>{title}</Sub>
-    <Graph data={data} unit={unit} testid={`${testid}-graph`} />
-    {[...data].reverse().map((m) => (
-      <button key={m.id} onClick={() => m.op_id && onOpen(m.op_id)} className="w-full text-left py-2.5 border-b border-[#F0F1F3] flex items-center gap-3" data-testid={`${testid}-${m.id}`}>
-        <b className="text-[16px] w-[72px] tnum">{m.v.toFixed(1)}{unit}</b>
-        <span className="flex-1 min-w-0"><small className="block text-[12.5px] text-[#6B7280]">{fmtDT(m.at)}{m.notes ? ` · ${m.notes}` : ""}</small></span>
-        <ChatLink to={chatLink(m.source)} />
-      </button>))}
-  </>);
-}
+const ReadingRow = ({ m, unit, onOpen, testid }) => (
+  <button onClick={() => m.op_id && onOpen(m.op_id)} className="w-full text-left py-2.5 border-b border-[#F0F1F3] flex items-center gap-3" data-testid={`${testid}-${m.id}`}>
+    <b className="text-[16px] w-[72px] tnum">{m.v.toFixed(1)}{unit}</b>
+    <span className="flex-1 min-w-0"><small className="block text-[12.5px] text-[#6B7280]">{fmtDT(m.at)}{m.notes ? ` · ${m.notes}` : ""}</small></span>
+    <ChatLink to={chatLink(m.source)} />
+  </button>);
 
 const isFeed = (o) => obsSection(o) === "training";
 const ObsRow = ({ o, onOpen }) => (
@@ -182,17 +175,27 @@ const ObsRow = ({ o, onOpen }) => (
     <span className="flex items-center gap-3 mt-0.5"><small className="text-[12.5px] text-[#6B7280]">{fmtDT(o.occurred_at)}</small><ChatLink to={chatLink(o.source)} /></span>
   </button>);
 
+// one card per monitoring type, in the same order and colours as Henry's Dailies Horse Monitoring
+const MON = [["Temperatures", "#8a3324"], ["Leavers", "#6b4f1d"], ["Left their oats behind", "#7a5a2b"], ["Weights", "#2b3d57"], ["Bandages / Poultices", "#3f5b4b"],
+  ["Trot-ups", "#4a3f6b"], ["Other observations", "#3d5c55"], ["Other monitoring", "#5b4a3a"]];
+const MON_STRUCT = { weights: "Weights", bandages: "Bandages / Poultices", trot_up: "Trot-ups", leavers: "Leavers", oats_left: "Left their oats behind", temperatures: "Temperatures" };
+const obsGroup = (o) => { const t = o.source?.structured_type; return t === "leavers" || /^Leaver/i.test(o.text || "") ? "Leavers" : t === "oats_left" || /^Left their oats behind/.test(o.text || "") ? "Left their oats behind" : "Other observations"; };
+
 export function Health({ h, ops, hid, onOpen }) {
   const otherObs = live(h.observations).filter((o) => !isFeed(o));  // incl. Left their oats behind and Leavers, as in Dailies' Horse Monitoring
   const rest = ops.filter((o) => !(o.links || []).some((l) => ["measurements", "observations"].includes(l.collection)));
   const temps = series(live(h.measurements), "temperature"), weights = series(live(h.measurements), "weight");
-  return (<>
-    <Readings title="Temperatures" data={temps} unit="°" onOpen={onOpen} testid="rec-temp" />
-    <Readings title="Weights" data={weights} unit=" kg" onOpen={onOpen} testid="rec-weight" />
-    {otherObs.length > 0 && <><Sub>Observations</Sub>{otherObs.map((o) => <ObsRow key={o.id} o={o} onOpen={onOpen} />)}</>}
-    {rest.length > 0 && <><Sub>Other monitoring</Sub>{rest.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
-    {!temps.length && !weights.length && !otherObs.length && !rest.length && <Empty>Nothing recorded from the chats yet.</Empty>}
-  </>);
+  const items = [
+    ...temps.map((m) => ({ group: "Temperatures", at: m.at, el: <ReadingRow key={m.id} m={m} unit="°" onOpen={onOpen} testid="rec-temp" /> })),
+    ...weights.map((m) => ({ group: "Weights", at: m.at, el: <ReadingRow key={m.id} m={m} unit=" kg" onOpen={onOpen} testid="rec-weight" /> })),
+    ...otherObs.map((o) => ({ group: obsGroup(o), at: o.occurred_at, el: <ObsRow key={o.id} o={o} onOpen={onOpen} /> })),
+    ...structFor(h, "health").filter((e) => e.record?.collection !== "observations")
+      .map((e) => ({ group: MON_STRUCT[e.type] || "Other monitoring", at: e.values?.date || e.values?.start || e.reported_at, el: <StructRow key={e.id} e={e} /> })),
+    ...rest.map((o) => ({ group: "Other monitoring", at: opAt(o), el: <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} /> })),
+  ];
+  const graphs = { Temperatures: temps.length > 0 && <Graph data={temps} unit="°" testid="rec-temp-graph" />, Weights: weights.length > 0 && <Graph data={weights} unit=" kg" testid="rec-weight-graph" /> };
+  const fixed = Object.fromEntries(MON.map(([n, color], rank) => [n, { rank, color, top: graphs[n] || null }]));
+  return <Grouped items={items} fixed={fixed} empty="Nothing recorded from the chats yet." />;
 }
 
 export function Veterinary({ h, ops, hid, onOpen }) {
@@ -287,7 +290,7 @@ export function Racing({ h, ops, hid, onOpen }) {
 }
 
 export const VIEWS = { medication: Medication, veterinary: Veterinary, health: Health, training: Training, care: Care, racing: Racing };
-export const GROUPED = new Set(["medication", "veterinary", "care"]);  // these list their chat entries inside the cards
+export const GROUPED = new Set(["medication", "veterinary", "care", "health"]);  // these list their chat entries inside the cards
 
 // Chat categories kept as their own record (vet board, trot-ups, clipping...), in the section the server's mapping gives them (e.section).
 // Weights and other medication show in the graph / medication lists instead, so never twice.
