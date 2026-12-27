@@ -10,6 +10,7 @@ import { OutcomeMenu, OutcomeNote } from "@/components/OutcomeMenu";
 import { DropCard } from "@/pages/DailyCategory";
 import { MedChecklist } from "@/components/MedChecklist";
 import { Journey } from "@/components/JourneyEditor";
+import { vetProc } from "@/components/horse/records";
 
 export const Tick = ({ on, onClick, testid, disabled }) => (
   <button type="button" onClick={onClick} disabled={disabled} aria-pressed={on} data-testid={testid}
@@ -127,14 +128,11 @@ function VetTreatments({ date }) {
 
 const PALETTE = ["#1f3a2e", "#2b3d57", "#8a3324", "#5b4a3a", "#4a3f6b", "#3d5c55", "#6b4f1d", "#3d4a5c"];
 export const VET_PALETTE = PALETTE;
-const VET_PROCS = ["Stomach scope", "Bloods", "X-ray", "Vaccination", "Antibiotics", "Injection", "Sedation", "Duphalyte", "Tracheal wash", "Xray back", "Treat back",
-  "Xray + treat back", "Scope", "Heamo - 1 Litre", "Heamo + Duphalyte", "Duphalyte - 500ml", "Duphalyte - 1 Litre", "Duphalyte 1 Litre + Heamo", "Cartrophen"];  // the Vet Board's own procedures
 // vet: one card per procedure; farrier, clipping, chiropractor / physio: one card for the day
 const KIND_GROUP = { chiropractor: "Today's Requests", physio: "Today's Requests", clipping: "Today's Requests", farrier: "Today's Requests" };
 const groupOf = (kind, r) => {
   if (KIND_GROUP[kind]) return KIND_GROUP[kind];
-  const g = (r.procedure || r.title.split(" · ")[0] || "").trim();
-  return VET_PROCS.find((p) => p.toLowerCase() === g.toLowerCase()) || (g && g.length <= 24 ? g : "Other veterinary work");
+  return vetProc(r.procedure || r.title);
 };
 export const vetGroupOf = (r) => groupOf("vet", r);  // Henry's Veterinary Dailies uses the vet's own cards
 const stageOf = (r) => (r.moved_to || r.state === "cancelled" || r.state === "confirmed_not_done" ? "moved" : r.done ? "done" : r.pending ? "pending" : "todo");

@@ -25,6 +25,16 @@ export const sectionOf = (op) => op.section || CAT[op.category] || GROUP[op.grou
 // observations: chat categories (oats left, leavers) by their section; other feeding notes stay with Exercise & Feeding, as in Dailies
 export const obsSection = (o) => o.section || (o.category === "feeding" ? "training" : "health");
 
+const VET_PROCS = ["Stomach scope", "Bloods", "X-ray", "Vaccination", "Antibiotics", "Injection", "Sedation", "Duphalyte", "Tracheal wash", "Xray back", "Treat back",
+  "Xray + treat back", "Scope", "Heamo - 1 Litre", "Heamo + Duphalyte", "Duphalyte - 500ml", "Duphalyte - 1 Litre", "Duphalyte 1 Litre + Heamo", "Cartrophen"];  // the Vet Board's own procedures
+// the card a piece of vet work belongs to: one of the Vet Board procedures, a short name of its own, or "Other veterinary work"
+export const vetProc = (name) => {
+  const g = (name || "").split(" · ")[0].trim();
+  return VET_PROCS.find((p) => p.toLowerCase() === g.toLowerCase()) || (g && g.length <= 24 ? g : "Other veterinary work");
+};
+const SVC_NAME = { farrier: "Farrier", farriery: "Farrier", clipping: "Clipping", chiropractor: "Chiropractor", physio: "Physio", dressing: "Dressing" };
+export const svcName = (k, fallback) => SVC_NAME[k] || (fallback && fallback.length <= 24 ? fallback : "Other services");
+
 const INSTR = new Set(["instructed", "planned", "rescheduled", "unconfirmed", "not_yet_reported"]);
 const DONE = new Set(["reported_completed", "verified_completed"]);
 export const stateOf = (op, hid) => (op.horse_outcomes || {})[hid] || op.state;

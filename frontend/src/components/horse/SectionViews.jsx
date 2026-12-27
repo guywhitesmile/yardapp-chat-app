@@ -4,7 +4,7 @@ import { ChevronRight, ChevronDown, MessageCircle, FileText } from "lucide-react
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import { fmtDT } from "@/lib/api";
 import { shortDate } from "@/components/v3";
-import { kindOf, stateOf, chatLink, opChat, medGroups, series, obsSection, lifeLines, pillOf } from "@/components/horse/records";
+import { kindOf, stateOf, chatLink, opChat, medGroups, series, obsSection, lifeLines, pillOf, vetProc, svcName } from "@/components/horse/records";
 import { typeDef, formSummary } from "@/components/StructuredInput";
 
 const dm = (d) => (d ? new Date(d.slice(0, 10) + "T12:00:00").toLocaleDateString("en-IE", { day: "numeric", month: "short" }) : "—");
@@ -14,6 +14,38 @@ export const Sub = ({ children }) => <p className="text-[12px] font-bold text-[#
 export const HasExtra = createContext(false);
 const Empty = ({ children }) => (useContext(HasExtra) ? null : <p className="text-[14px] text-[#9CA3AF] py-2">{children}</p>);
 const Pill = ({ k }) => <span className={`text-[11.5px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${k.cls}`}>{k.label}</span>;
+const PALETTE = ["#1f3a2e", "#2b3d57", "#8a3324", "#5b4a3a", "#4a3f6b", "#3d5c55", "#6b4f1d", "#3d4a5c"];  // the Dailies / portal card colours
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+// one dropdown card per procedure, service or medication, like the Dailies: every time it was done, newest first
+function RecCard({ g, color, only, atLabel }) {
+  const [open, setOpen] = useState(only);
+  const last = g.items[0].at;
+  const n = g.items.length;
+  return (
+    <section className="mt-3 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-testid={`rec-card-${slug(g.name)}`}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full px-4 py-3 flex items-center gap-2 text-left text-white" style={{ background: color }} data-testid={`rec-card-${slug(g.name)}-toggle`}>
+        <span className="flex-1 min-w-0"><b className="block text-[19px] font-extrabold tracking-[-0.2px] leading-tight break-words">{g.name}</b>
+          <small className="block text-[13px] font-semibold text-white/80">{[g.flag, `${n} record${n === 1 ? "" : "s"}`, last && `${atLabel} ${shortDate(last)}`].filter(Boolean).join(" · ")}</small></span>
+        <span className="text-[15px] font-bold text-white/85 tnum" data-testid={`rec-card-${slug(g.name)}-count`}>{n}</span>
+        <ChevronDown className={`h-5 w-5 text-white/85 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && <div className="px-4" data-testid={`rec-card-${slug(g.name)}-body`}>{g.items.map((x) => x.el)}</div>}
+    </section>
+  );
+}
+
+function Grouped({ items, empty, rank, atLabel = "latest" }) {
+  const gs = [];
+  items.forEach((x) => { let g = gs.find((y) => y.key === x.group.toLowerCase()); if (!g) gs.push((g = { key: x.group.toLowerCase(), name: x.group, items: [] })); g.items.push(x); });
+  gs.forEach((g) => { g.items.sort((a, b) => (b.at || "").localeCompare(a.at || "")); g.flag = rank?.(g)?.[1]; });
+  gs.sort((a, b) => (rank ? rank(a)[0] - rank(b)[0] : 0) || (b.items[0].at || "").localeCompare(a.items[0].at || ""));
+  if (!gs.length) return <Empty>{empty}</Empty>;
+  return gs.map((g, i) => <RecCard key={g.key} g={g} color={PALETTE[i % PALETTE.length]} only={gs.length === 1} atLabel={atLabel} />);
+}
+const structTitle = (e) => (e.type === "stomach_scope" ? "Stomach scope" : e.type === "vet_board" ? e.values?.procedure : e.type === "other_medication" ? e.values?.product : e.type_label) || e.type_label || "Record";
+const structItems = (h, section, group) => structFor(h, section).map((e) => ({ group: group(e), at: e.values?.date || e.values?.start || e.reported_at, el: <StructRow key={e.id} e={e} /> }));
+const opAt = (o) => o.occurred_date || o.reported_at;
 
 export function ChatLink({ to, testid }) {
   if (!to) return null;
@@ -90,12 +122,16 @@ function MedRow({ t, onOpen, past }) {
 export function Medication({ h, ops, hid, onOpen }) {
   const g = medGroups(live(h.treatments));
   const other = ops.filter((o) => !(o.links || []).some((l) => l.collection === "treatment_instructions"));
+  const name = (s) => (s || "").trim() || "Medication";
+  const items = [
+    ...[["current", g.current], ["upcoming", g.upcoming], ["previous", g.previous], ["cancelled", g.cancelled]].flatMap(([st, xs]) => xs.map((t) => ({
+      group: name(t.product), at: t.start_date, st, el: <MedRow key={t.id} t={t} onOpen={onOpen} past={st === "previous" || st === "cancelled"} /> }))),
+    ...other.map((o) => ({ group: o.title && o.title.split(/ [·—-] /)[0].length <= 24 ? o.title.split(/ [·—-] /)[0] : "Other medication messages", at: opAt(o), el: <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} /> })),
+    ...structItems(h, "medication", (e) => name(structTitle(e))),
+  ];
+  const rank = (x) => (x.items.some((i) => i.st === "current") ? [0, "Running"] : x.items.some((i) => i.st === "upcoming") ? [1, "Upcoming"] : [2, null]);
   return (<>
-    <Sub>Current</Sub>{g.current.length ? g.current.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} />) : <Empty>Nothing running from the records.</Empty>}
-    {g.upcoming.length > 0 && <><Sub>Upcoming</Sub>{g.upcoming.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} />)}</>}
-    {other.length > 0 && <><Sub>Other medication messages</Sub>{other.map((o) => <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} />)}</>}
-    {g.previous.length > 0 && <><Sub>Previous courses</Sub>{g.previous.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} past />)}</>}
-    {g.cancelled.length > 0 && <><Sub>Cancelled or withdrawn</Sub>{g.cancelled.map((t) => <MedRow key={t.id} t={t} onOpen={onOpen} past />)}</>}
+    <Grouped items={items} rank={rank} atLabel="latest started" empty="Nothing recorded from the chats yet." />
     <p className="text-[12px] text-[#9CA3AF] mt-4">Medication from the chats is a reported instruction or period, not confirmation that a dose was given.</p>
   </>);
 }
@@ -159,18 +195,21 @@ export function Health({ h, ops, hid, onOpen }) {
 
 export function Veterinary({ h, ops, hid, onOpen }) {
   const vet = live(h.vet), vac = live(h.vaccinations), docs = h.documents || [];
-  return (<>
-    <WorkCards h={h} section="veterinary" />
-    {vet.length > 0 && <><Sub>Procedures & findings</Sub>{vet.map((v) => (
-      <div key={v.id} className="py-2.5 border-b border-[#F0F1F3]" data-testid={`rec-vet-${v.id}`}>
+  const items = [
+    ...workFor(h, "veterinary").map((w, i) => ({ group: vetProc(w.title), at: w.date, el: <WorkCard key={`w-${w.date}-${w.title}-${i}`} w={w} h={h} /> })),
+    ...vet.map((v) => ({ group: vetProc(v.procedure || v.reason || v.title || "Vet visit"), at: v.occurred_at, el: (
+      <div key={v.id} className="py-2.5 border-b border-[#F0F1F3] last:border-0" data-testid={`rec-vet-${v.id}`}>
         <b className="text-[15px]">{v.procedure || v.reason || v.title || "Vet visit"}</b>
         {[v.findings, v.results, v.diagnosis].filter(Boolean).map((x, i) => <p key={i} className="text-[14px] text-[#374151]">{x}</p>)}
         <span className="flex items-center gap-3 mt-0.5"><small className="text-[12.5px] text-[#6B7280]">{fmtDT(v.occurred_at)}{v.vet_name ? ` · ${v.vet_name}` : ""}</small><ChatLink to={chatLink(v.source)} /></span>
-      </div>))}</>}
-    {ops.length > 0 && <><Sub>From the chats</Sub><OpList ops={ops} hid={hid} onOpen={onOpen} /></>}
-    {vac.length > 0 && <><Sub>Vaccinations</Sub>{vac.map((v) => <p key={v.id} className="py-2 border-b border-[#F0F1F3] text-[14.5px]">{v.vaccine || v.product} <small className="text-[#6B7280]">· {shortDate(v.occurred_at)}</small></p>)}</>}
+      </div>) })),
+    ...ops.map((o) => ({ group: vetProc(o.title), at: opAt(o), el: <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} /> })),
+    ...structItems(h, "veterinary", (e) => vetProc(structTitle(e))),
+    ...vac.map((v) => ({ group: "Vaccination", at: v.occurred_at, el: <p key={v.id} className="py-2.5 border-b border-[#F0F1F3] last:border-0 text-[14.5px]" data-testid={`rec-vac-${v.id}`}>{v.vaccine || v.product} <small className="text-[#6B7280]">· {shortDate(v.occurred_at)}</small></p> })),
+  ];
+  return (<>
+    <Grouped items={items} empty="Nothing recorded from the chats yet." />
     {docs.length > 0 && <><Sub>Attachments</Sub>{docs.map((d) => <p key={d.id} className="py-2 border-b border-[#F0F1F3] text-[14.5px] flex items-center gap-2"><FileText className="h-4 w-4 text-[#6B7280]" />{d.filename}</p>)}</>}
-    {!vet.length && !ops.length && !vac.length && !docs.length && !workFor(h, "veterinary").length && <Empty>Nothing recorded from the chats yet.</Empty>}
   </>);
 }
 
@@ -207,20 +246,21 @@ export function Care({ h, ops, hid, onOpen }) {
   const svc = live(h.services);
   const rest = ops.filter((o) => !(o.links || []).some((l) => l.collection === "service_requests"));
   const SVC = { clipping: "Clipping", farrier: "Farrier", chiropractor: "Chiropractor", dressing: "Dressing" };
-  return (<>
-    <WorkCards h={h} section="care" />
-    {svc.length > 0 && <><Sub>Services</Sub>{svc.map((s) => {
+  const items = [
+    ...workFor(h, "care").map((w, i) => ({ group: svcName(w.kind, w.title), at: w.date, el: <WorkCard key={`w-${w.date}-${w.title}-${i}`} w={w} h={h} /> })),
+    ...svc.map((s) => {
       const done = ["completed", "done"].includes(s.status);
-      return (
+      return { group: svcName(s.service, s.service), at: s.occurred_date || s.completed_at || s.requested_for || s.created_at, el: (
         <button key={s.id} onClick={() => s.op_id && onOpen(s.op_id)} className="w-full text-left py-3 border-b border-[#F0F1F3] flex items-start gap-3" data-testid={`rec-svc-${s.id}`}>
           <span className="flex-1 min-w-0"><b className="text-[15px]">{SVC[s.service] || s.service}</b>{s.detail || s.notes ? <span className="block text-[14px] text-[#374151]">{s.detail || s.notes}</span> : null}
             <span className="flex items-center gap-3 mt-0.5"><small className="text-[12.5px] text-[#6B7280]">{done ? `done ${shortDate(s.occurred_date || s.completed_at)}` : s.requested_for ? `for ${shortDate(s.requested_for)}` : `asked ${shortDate(s.created_at)}`}</small><ChatLink to={chatLink(s.source)} /></span></span>
           <Pill k={kindOf(done ? "reported_completed" : "instructed")} />
-        </button>);
-    })}</>}
-    {rest.length > 0 && <><Sub>From the chats</Sub><OpList ops={rest} hid={hid} onOpen={onOpen} /></>}
-    {!svc.length && !rest.length && !workFor(h, "care").length && <Empty>Nothing recorded from the chats yet.</Empty>}
-  </>);
+        </button>) };
+    }),
+    ...rest.map((o) => ({ group: svcName(o.category, o.title?.split(" · ")[0]), at: opAt(o), el: <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} /> })),
+    ...structItems(h, "care", (e) => svcName(e.type, e.type_label)),
+  ];
+  return <Grouped items={items} empty="Nothing recorded from the chats yet." />;
 }
 
 export function Training({ h, ops: all, hid, onOpen }) {
@@ -245,6 +285,7 @@ export function Racing({ h, ops, hid, onOpen }) {
 }
 
 export const VIEWS = { medication: Medication, veterinary: Veterinary, health: Health, training: Training, care: Care, racing: Racing };
+export const GROUPED = new Set(["medication", "veterinary", "care"]);  // these list their chat entries inside the cards
 
 // Chat categories kept as their own record (vet board, trot-ups, clipping...), in the section the server's mapping gives them (e.section).
 // Weights and other medication show in the graph / medication lists instead, so never twice.

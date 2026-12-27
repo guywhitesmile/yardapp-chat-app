@@ -7,7 +7,7 @@ import { Spinner, ErrorNote, Btn, inputCls } from "@/components/Shell";
 import { useMe, can } from "@/App";
 import { OpSheet, shortDate } from "@/components/v3";
 import { SECTIONS, SECTION, sectionOf, obsSection, medGroups, series } from "@/components/horse/records";
-import { VIEWS, SectionCard, OpRow, StructRows, StructRow, HasExtra, structFor } from "@/components/horse/SectionViews";
+import { VIEWS, GROUPED, SectionCard, OpRow, StructRows, StructRow, HasExtra, structFor } from "@/components/horse/SectionViews";
 import { typeDef, formSummary, useStructuredTypes } from "@/components/StructuredInput";
 
 const live = (xs) => (xs || []).filter((x) => !x.withdrawn);
@@ -165,7 +165,7 @@ export default function HorseDetail() {
         head={<h1 className="text-[26px] font-extrabold tracking-[-0.02em] leading-tight flex items-center gap-2.5 mt-1 break-words">
           {s && <span className="h-9 w-9 rounded-[11px] flex items-center justify-center bg-[#e4eae0] shrink-0"><s.icon className="h-[19px] w-[19px] text-[#1f3a2e]" /></span>}{title}
         </h1>}>
-        {V ? <HasExtra.Provider value={structFor(h, view).length > 0}><StructRows h={h} section={view} /><V h={h} ops={d.by[view]} hid={id} onOpen={setOpen} /></HasExtra.Provider> : view === "history" ? <History h={h} /> : <Details h={h} me={me} reload={reload} />}
+        {V ? <HasExtra.Provider value={!GROUPED.has(view) && structFor(h, view).length > 0}>{!GROUPED.has(view) && <StructRows h={h} section={view} />}<V h={h} ops={d.by[view]} hid={id} onOpen={setOpen} /></HasExtra.Provider> : view === "history" ? <History h={h} /> : <Details h={h} me={me} reload={reload} />}
         {V && canMore && (d.by[view] || []).length > 0 && <button type="button" onClick={loadOlder} disabled={older.busy} className="mt-5 w-full h-11 rounded-[12px] border border-[#cfd8cc] bg-white text-[14.5px] font-semibold text-[#18261e] disabled:opacity-50" data-testid="horse-load-earlier">{older.busy ? "Loading…" : "Show earlier records"}</button>}
         {sheet}
       </Shell>
