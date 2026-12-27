@@ -102,3 +102,18 @@ def test_going_racing_edit_staff_and_horses():
     t = [t for t in json_ok(call(TRAINER, 'GET', f'/api/portal/transport?date={today()}'))['trips'] if t['racecourse'] == 'Navan' and any(h['id'] == a['id'] for h in t['horses'])][0]
     assert {s['id'] for s in t['staff']} >= {x['user_id'] for x in staff}
     assert next(h for h in t['horses'] if h['id'] == a['id']).get('went') is True
+
+
+
+def test_edit_history_versions():
+    a, b = new_horse(), new_horse()
+    m = json_ok(structured(STAFF, 'vet_board', [vet(a, 'Bloods')]))
+    json_ok(put(m['id'], 'vet_board', [vet(a, 'X-ray')]))
+    json_ok(put(m['id'], 'vet_board', [vet(a, 'X-ray'), vet(b, 'Bloods')]))
+    v = json_ok(call(STAFF, 'GET', f"/api/messages/{m['id']}/edits"))
+    assert [x['n'] for x in v] == [2, 1, 0] and v[0]['current'] and v[-1]['original']
+    assert [len(x['structured']['entries']) for x in v] == [2, 1, 1]
+    assert 'Bloods' in v[-1]['text'] and 'X-ray' in v[1]['text']
+    assert v[-1]['by_name'] != v[0]['by_name'] and v[0]['by_name'] == v[1]['by_name']
+    assert v[-1]['at'] < v[1]['at'] <= v[0]['at']
+    assert call('audit_driver', 'GET', f"/api/messages/{m['id']}/edits").status_code in (403, 404)  # not in this chat

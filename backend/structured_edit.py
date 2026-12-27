@@ -3,7 +3,7 @@ changed or removed horses have their records withdrawn and the new details recor
 acted on (ticked, dosed, rescheduled, travelled) is locked. The edited message moves to the bottom of the chat, marked Edited."""
 from fastapi import APIRouter, Depends, HTTPException
 
-from core import db, now_iso, find_all, active_member, has_perm, audit, clean, WITHDRAWABLE
+from core import db, now_iso, find_all, active_member, has_perm, audit, clean, users_by_id, WITHDRAWABLE
 from structured import StructuredIn
 
 router = APIRouter(prefix="/api")
@@ -68,6 +68,26 @@ def _same(t: str, old: dict, new: dict) -> bool:
     if t == "going_racing":  # the trip itself; staff, driver and note are updated in place on every horse
         return all(old["values"].get(k) == new["values"].get(k) for k in ("race_date", "racecourse"))
     return old.get("values") == new.get("values")
+
+
+@router.get("/messages/{mid}/edits")
+async def edit_versions(mid: str, member: dict = Depends(active_member)):
+    """Every version of an edited message, newest first: what it said, who sent or changed it, and when."""
+    from chat import membership
+    m = await db.messages.find_one({"id": mid}, {"_id": 0})
+    if not m or m.get("deleted"):
+        raise HTTPException(404, "Message not found")
+    await membership(member, m["channel_id"])
+    h = m.get("edit_history") or []
+    us = await users_by_id([m["author_id"]] + [x["by"] for x in h if x.get("by")])
+    name = lambda u: us.get(u, {}).get("name") or (m.get("author_name") if u == m["author_id"] else "Someone")
+    texts = [x.get("text") for x in h] + [m.get("text")]
+    sts = [x.get("structured") for x in h] + [m.get("structured")]
+    whens = [m.get("first_created_at") or m["created_at"]] + [x["at"] for x in h]
+    whos = [m["author_id"]] + [x.get("by") or m["author_id"] for x in h]
+    out = [{"n": i, "text": texts[i], "structured": sts[i] if m.get("kind") == "structured" else None, "at": whens[i], "by_name": name(whos[i]),
+            "original": i == 0, "current": i == len(h)} for i in range(len(h) + 1)]
+    return out[::-1]
 
 
 @router.put("/messages/{mid}/structured")

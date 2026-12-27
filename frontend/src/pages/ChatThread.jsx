@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Plus, Camera, Mic, SendHorizontal, Trash2, CheckCheck, Check, FileText, Clock, ChevronLeft, ChevronDown, MoreHorizontal, Pin, Archive, Star, Paperclip, Search, X, Ban, Forward, Pencil } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
-import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache, retryable, readCache, writeCache, refreshChatsCopy } from "@/lib/api";
+import { api, errMsg, useFetch, fmtDT, outbox, newId, openAttachment, patchChannelCache, retryable, readCache, writeCache, refreshChatsCopy } from "@/lib/api";
 import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
 import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked, typeDef, formSummary, useStructuredTypes, scoops, raceLine, fromMessage } from "@/components/StructuredInput";
@@ -116,14 +116,42 @@ function Ticks({ m }) {
 
 const dmy = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
 const dayName = (d) => new Date(`${d}T12:00:00`).toLocaleDateString("en-IE", { weekday: "short", day: "numeric", month: "short" });
-const EditedTag = () => <span className="ml-auto pl-3 shrink-0 text-[13px] font-semibold text-[#007AFF]" data-testid="msg-structured-edited">Edited</span>;
+const EditsCtx = createContext(null);  // tap "Edited" to see every earlier version
+const EditedTag = ({ id }) => {
+  const open = useContext(EditsCtx);
+  return <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); open?.(id); }}
+    className="ml-auto pl-3 shrink-0 text-[13px] font-semibold text-[#007AFF] active:opacity-60" data-testid="msg-structured-edited">Edited</button>;
+};
+const EditedText = ({ id }) => {
+  const open = useContext(EditsCtx);
+  return <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); open?.(id); }} className="active:opacity-60" data-testid="msg-edited">Edited</button>;
+};
+
+function EditsSheet({ id, onClose }) {
+  const { data } = useFetch(`/messages/${id}/edits`);
+  return (
+    <Sheet title="Edit history" onClose={onClose} testid="edits-sheet">
+      <div className="px-4 pb-4 max-h-[70dvh] overflow-y-auto">
+        {!data ? <p className="py-6 text-center text-[15px] text-[#667781]">Loading…</p> : data.map((v) => (
+          <div key={v.n} className="pt-3" data-testid={`edits-version-${v.n}`}>
+            <p className="text-[13px] font-semibold text-[#54656f]" data-testid={`edits-version-${v.n}-who`}>
+              <span className={v.current ? "text-[#007AFF]" : "text-[#18261e]"}>{v.current ? "Current" : v.original ? "Original" : `Version ${v.n + 1}`}</span>
+              {` · ${v.original ? "sent" : "changed"} by ${v.by_name} · ${fmtDT(v.at)}`}</p>
+            <div className={`mt-1.5 rounded-[14px] border px-[11px] pt-[6px] pb-[7px] ${v.current ? "border-[#007AFF]/40 bg-white" : "border-[#e0e4db] bg-[#fafaf7]"}`}>
+              {v.structured?.entries?.length ? <StructuredTable s={v.structured} /> : <p className="text-[15.5px] whitespace-pre-wrap break-words text-[#18261e]">{v.text}</p>}
+            </div>
+          </div>))}
+      </div>
+    </Sheet>
+  );
+}
 // Going Racing: one meeting per message — racecourse and day on top, the horses, then the staff going
 function RacingCard({ s, edited }) {
   const v = s.entries[0]?.values || {};
   const notes = [...new Set(s.entries.map((e) => e.values?.note).filter(Boolean))], shared = notes.length === 1 && s.entries.every((e) => e.values?.note === notes[0]);  // one trip note shows once
   return (
     <div className="text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]" data-testid="msg-structured">
-      <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}{edited && <EditedTag />}</p>
+      <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}{edited && <EditedTag id={edited} />}</p>
       <p className="mt-0.5 text-[15px] font-bold text-[#1f3a2e]" data-testid="msg-racing-meeting">{v.racecourse} · {v.race_date ? dayName(v.race_date) : ""}</p>
       <div className="mt-1.5 border-t border-[#e3e5e8] pt-1.5 space-y-1">
         {s.entries.map((e) => <div key={e.id} data-testid={`msg-structured-row-${e.horse_id}`}><p className="font-bold">{e.horse_name}</p>{raceLine(e.values) && <p className="text-[13.5px] leading-[18px] text-[#56625a]" data-testid={`msg-racing-race-${e.horse_id}`}>{raceLine(e.values)}</p>}{!shared && e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>)}
@@ -142,7 +170,7 @@ function StructuredTable({ s, edited }) {
   const wt = s.type === "weights" && s.entries.every((e) => e.values?.kg != null && e.values.kg !== "");  // recorded weights read like temperatures: name, weight on the right
   if ((ft?.fields === "form" && !wt) || generic) return (
     <div className="text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]" data-testid="msg-structured">
-      <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}{edited && <EditedTag />}</p>
+      <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}{edited && <EditedTag id={edited} />}</p>
       {s.entries.map((e, i) => (
         <div key={e.id} className={i ? "mt-[13px] pt-[13px] border-t border-[#e3e5e8]" : "mt-1"} data-testid={`msg-structured-row-${e.horse_id}`}>
           <p className="font-bold">{e.horse_name}</p>
@@ -156,7 +184,7 @@ function StructuredTable({ s, edited }) {
   const cols = dates || lv ? "grid-cols-[1fr_auto_auto]" : temp ? "grid-cols-[1fr_auto]" : "grid-cols-1";
   return (
     <div className={`grid ${cols} gap-x-3 gap-y-1.5 text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]`} data-testid="msg-structured">
-      <p className={`flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c] self-end ${edited ? "col-span-full" : ""}`}><FileText className="h-4 w-4 shrink-0" />{s.label}{s.entries.some((e) => e.values?.antepsin_start) ? " + Antepsin" : ""}{edited && <EditedTag />}</p>
+      <p className={`flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c] self-end ${edited ? "col-span-full" : ""}`}><FileText className="h-4 w-4 shrink-0" />{s.label}{s.entries.some((e) => e.values?.antepsin_start) ? " + Antepsin" : ""}{edited && <EditedTag id={edited} />}</p>
       {edited && (dates || lv) && <p />}
       {dates && <><p className="text-[12px] text-[#667781] self-end text-right">Start date</p><p className="text-[12px] font-bold text-[#b42318] self-end text-right">Last date</p></>}
       {temp && <p />}
@@ -189,7 +217,7 @@ function RichText({ text, names }) {
 
 function Body({ m, names }) {
   if (m.deleted) return <p className="text-[16px] italic text-[#667781] flex items-center gap-1.5" data-testid="msg-deleted"><Ban className="h-4 w-4" />This message was deleted</p>;
-  if (m.kind === "structured" && m.structured?.entries?.length) return <StructuredTable s={m.structured} edited={m.edited} />;
+  if (m.kind === "structured" && m.structured?.entries?.length) return <StructuredTable s={m.structured} edited={m.edited ? m.id : null} />;
   return m.text ? <p className="text-[17px] leading-[22px] text-[#111b21] whitespace-pre-wrap break-words"><RichText text={m.text} names={names} /></p> : null;
 }
 
@@ -233,7 +261,7 @@ function BubbleInner({ m, mine, first, group, reload, me, names, onPhoto, onQuot
       {m.kind === "voice" && !m.deleted && <Transcript m={m} mine={mine} reload={reload} />}
       {me.features?.tasks && m.acks?.length > 0 && <p className="text-[11px] text-[#2e8b57]">Acknowledged by {m.acks.map((a) => a.name.split(" ")[0]).join(", ")}</p>}
       <div className="float-right ml-3 -mb-1 mt-1 flex items-center gap-1 text-[12px] leading-4 text-[#667781]" data-testid="msg-time">
-        {m.starred && <Star className="h-3 w-3 fill-current" data-testid="msg-starred" />}{m.edited && !m.deleted && m.kind !== "structured" && <span data-testid="msg-edited">Edited</span>}
+        {m.starred && <Star className="h-3 w-3 fill-current" data-testid="msg-starred" />}{m.edited && !m.deleted && m.kind !== "structured" && <EditedText id={m.id} />}
         <span>{timeOf(m.created_at)}</span>{mine && !m.deleted && <Ticks m={m} />}
       </div>
       <div className="clear-both" />
@@ -673,6 +701,7 @@ export function ChatThreadInner() {
   const canSend = sEntries.length > 0 || !!text.trim();
   const newBelow = !atBottom;
   return (
+    <EditsCtx.Provider value={(mid) => setSheet({ type: "edits", id: mid })}>
     <div className="wa-thread fixed inset-x-0 top-[var(--sat)] max-w-[760px] mx-auto h-[calc(100dvh-var(--sat))] flex flex-col overflow-hidden bg-[#f5f4ef]" data-testid="chat-thread"
       style={{ boxShadow: "0 -100vh 0 0 #1f3a2e, 0 100vh 0 0 #f8f7f2", ...(kb ? { height: kb.height, borderTop: "var(--sat) solid #1f3a2e" } : {}) }}>
       {sel ? (
@@ -781,10 +810,12 @@ export function ChatThreadInner() {
             className="w-full text-left px-4 py-3.5 text-[17px] text-[#e5484d]" data-testid="pinned-sheet-unpin">Unpin</button>
         </Sheet>
       )}
+      {sheet?.type === "edits" && <EditsSheet id={sheet.id} onClose={() => setSheet(null)} />}
       {photos.length > 0 && <PhotoSendPreview files={photos} setFiles={setPhotos} onSend={sendPhotos} busy={busy} />}
       {viewer && <Lightbox images={viewer.imgs} index={viewer.idx} caption={viewer.cap} onClose={() => setViewer(null)} />}
       </div>, document.body)}
     </div>
+    </EditsCtx.Provider>
   );
 }
 

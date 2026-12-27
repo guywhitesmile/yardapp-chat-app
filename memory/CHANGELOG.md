@@ -940,4 +940,10 @@
 - Tests: audit/test_structured_edit.py + _extra 12/12; testing agent iteration 64 (262/262 incl. regression, UI flows).
 
 
+## 2026-12-27 — Edit history view
+- `GET /api/messages/{mid}/edits` (chat members only): every version newest first — text/structured, who sent or changed it, when.
+- Chat: tapping the blue "Edited" on a structured card (or "Edited" on a text message) opens an "Edit history" sheet: Current, earlier versions, Original.
+- Tests: test_structured_edit.py + _extra 13/13; evidence_edit_history.py 12/12 (390 + 820px).
+
+
 
