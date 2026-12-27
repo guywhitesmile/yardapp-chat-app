@@ -32,10 +32,10 @@ export function DailiesHeader({ title, date, setDate, back, backLabel = "Dailies
         <div className="flex items-center gap-1.5 no-print">
           {date !== today && <button onClick={() => setDate(today)} className="h-10 px-3.5 rounded-[12px] bg-white text-[#1f3a2e] text-[15px] font-bold active:scale-95 transition-transform" data-testid="dailies-today-btn">Today</button>}
           {/* the native date picker opens straight from the calendar icon */}
-          <label className="relative h-10 w-10 rounded-[12px] bg-[#e4eae0] text-[#1f3a2e] grid place-items-center active:scale-95 transition-transform cursor-pointer" aria-label="Pick a date" data-testid="dailies-calendar-btn">
+          <label className="relative overflow-hidden h-10 w-10 rounded-[12px] bg-[#e4eae0] text-[#1f3a2e] grid place-items-center active:scale-95 transition-transform cursor-pointer" aria-label="Pick a date" data-testid="dailies-calendar-btn">
             <Calendar className="h-5 w-5" />
             <input type="date" value={date} onChange={(e) => { if (e.target.value) setDate(e.target.value); }} onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* older browsers open it on tap */ } }}
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" data-testid="diary-date-input" />
+              className="absolute inset-0 w-full h-full min-w-0 max-w-full opacity-0 cursor-pointer appearance-none" data-testid="diary-date-input" />
           </label>
           {right}
         </div>

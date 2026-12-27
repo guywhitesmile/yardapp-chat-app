@@ -70,6 +70,7 @@ html, body, button, input, select, textarea, .font-diary, .font-mono, .font-seri
 /* Every page starts below the iPhone status bar. #ya-top-edge is a real fixed, full-width, opaque bar at top:0: iOS 26+ only removes the status-bar blur when it finds one (pseudo-elements don't count). */
 :root { --sat: calc(env(safe-area-inset-top, 0px) + 12px); }
 html { overscroll-behavior-y: none; }
+html, body, #root { max-width: 100%; overflow-x: clip; overscroll-behavior-x: none; }
 #root { padding-top: var(--sat); }
 #ya-top-edge { position: fixed; top: 0; left: 0; right: 0; height: var(--sat); background-color: var(--ya-status, #fff); z-index: 45; pointer-events: none; }
 .wa-wallpaper {
