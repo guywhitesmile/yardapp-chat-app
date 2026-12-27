@@ -99,6 +99,21 @@ const toEntry = (d, t) => {
     ...(t?.fields === "racing" ? { race_date: d.rdate, racecourse: d.course, staff_ids: d.staff || [], staff_names: d.staffNames || [] } : {}) };
 };
 export const allEntries = (s) => [...s.entries, ...(draftValid(s) ? [toEntry(s.draft, tdef(s))] : [])];
+// a posted message back into the sheet, every horse and answer as it was sent, to change and post again
+export function fromMessage(m) {
+  const st = m.structured, t = typeDef(st.type);
+  const entries = st.entries.map((e) => {
+    const v = e.values || {}, base = { horse_id: e.horse_id, horse_name: e.horse_name, note: v.note || undefined };
+    if (t?.fields === "form") return { ...base, values: formValues(t, v) };
+    if (t?.fields === "racing") return { ...base, race_date: v.race_date, racecourse: v.racecourse, staff_ids: (v.staff || []).map((x) => x.id), staff_names: (v.staff || []).map((x) => x.name),
+      driver_id: v.driver?.id, driver_name: v.driver?.name };
+    return { ...base, start_date: v.start_date, last_date: v.last_date || undefined, temperature: v.temperature_c ?? undefined, amount_left: v.amount_left,
+      ...(v.product ? { product: v.product } : {}), ...(v.race_date ? { race_date: v.race_date, days: v.days } : {}), ...(v.antepsin_start ? { antepsin_start: v.antepsin_start, antepsin_last: v.antepsin_last } : {}) };
+  });
+  const r = st.type === "going_racing" ? entries[0] : null;
+  const draft = { ...emptyStructured().draft, v: formDefaults(t), ...(r ? { rdate: r.race_date, course: r.racecourse, staff: r.staff_ids, staffNames: r.staff_names, driver: r.driver_id || "", driverName: r.driver_name || "", note: r.note || "" } : {}) };
+  return { ...emptyStructured(), open: true, type: st.type, entries, draft, editing: m.id };
+}
 export const draftBlocked = (s) => !!s.draft.horse && !draftValid(s);
 const dm = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
 const baseLine = (t, e) => t.fields === "form" ? `${e.horse_name} — ${formSummary(t, e.values || {})}` : t.fields === "racing" ? `${e.horse_name} — ${e.racecourse} ${dm(e.race_date)}` : t.fields === "leavers" ? `${e.horse_name} — left ${scoops(e.amount_left)}${e.temperature != null ? ` · ${e.temperature}°` : ""}` : t.fields === "oats" ? `${e.horse_name} — ${e.amount_left ? `left ${LEFT.includes(e.amount_left) ? scoops(e.amount_left) : e.amount_left}` : "amount not known"}${e.temperature != null ? ` · ${e.temperature}°` : ""}` : t.fields === "dates" ? `${e.horse_name} — ${e.product ? `${e.product} ` : ""}${dm(e.start_date)} ${e.last_date ? `to ${dm(e.last_date)}` : "onwards, until stopped"}${e.antepsin_start ? ` · Antepsin ${dm(e.antepsin_start)} to ${dm(e.antepsin_last)}` : ""}${e.race_date ? ` · race ${dm(e.race_date)}` : ""}` : t.fields === "temperature" ? `${e.horse_name} — ${e.temperature}°` : e.horse_name;
@@ -587,7 +602,8 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
         <div className="shrink-0 flex items-start justify-between gap-3 px-5 pt-5 pb-3 border-b border-[#eceee8]">
           <div className="min-w-0">
             <h2 className="text-[24px] leading-[29px] font-bold text-[#18261e] truncate" data-testid="structured-type-title">{t.label}</h2>
-            <button onClick={changeType} className="mt-0.5 text-[13.5px] font-semibold active:opacity-70" style={{ color: BLUE }} data-testid="structured-change-type">Change category</button>
+            {s.editing ? <p className="mt-0.5 text-[13.5px] font-semibold" style={{ color: BLUE }} data-testid="structured-editing-note">Editing your message</p>
+              : <button onClick={changeType} className="mt-0.5 text-[13.5px] font-semibold active:opacity-70" style={{ color: BLUE }} data-testid="structured-change-type">Change category</button>}
           </div>
           <button onClick={sheet.onClose} aria-label="Close" className="h-11 w-11 shrink-0 rounded-[12px] bg-[#eef1ea] flex items-center justify-center active:scale-95 transition-transform" data-testid="structured-sheet-close"><X className="h-5 w-5 text-[#18261e]" /></button>
         </div>
@@ -598,7 +614,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
             <Plus className="h-[18px] w-[18px] shrink-0" strokeWidth={2.5} /><span className="truncate">Add another horse</span></button>}
           <button onMouseDown={(e) => e.preventDefault()} onClick={sheet.onPost} disabled={!ready}
             className="flex-1 min-w-0 h-12 rounded-[12px] bg-[#1f3a2e] text-white text-[15px] font-semibold px-3 disabled:opacity-40 active:scale-[0.98] transition-transform" data-testid="structured-post">
-            <span className="block truncate">Post to {sheet.groupName}</span></button>
+            <span className="block truncate">{s.editing ? "Save changes" : `Post to ${sheet.groupName}`}</span></button>
         </div>}
       </div>
     </div>

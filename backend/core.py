@@ -305,6 +305,7 @@ PERMS = {
     "portal.physio": {"physio", "admin", "trainer", "barn_manager"},
     "import.visits": {"admin", "trainer"},
     "dailies.supplier_changes": {"trainer", "barn_manager", "racing_office"},  # a push when a vet / farrier / clipper / chiro / physio reschedules or cancels
+    "chat.edit_structured_any": {"admin", "trainer", "racing_office"},  # edit anyone's structured chat entry (everyone may edit their own)
 }
 for _s in PERMS.values():  # medication staff: everything yard staff can do (their core job is confirming doses)
     if "yard_staff" in _s:
@@ -320,7 +321,7 @@ PERM_LABELS = {
     "racing.read": "See racing", "racing.manage": "Manage racing", "travel.manage": "Manage transport", "travel.bookings": "Travel bookings",
     "services.manage": "Manage services", "tasks.manage_all": "Manage all tasks", "staff.manage": "Manage staff roster",
     "incidents.report": "Report incidents", "incidents.manage": "Manage incidents", "import.roster": "Import roster", "import.visits": "Import past visits",
-    "dailies.supplier_changes": "Told when a supplier reschedules or cancels",
+    "dailies.supplier_changes": "Told when a supplier reschedules or cancels", "chat.edit_structured_any": "Edit anyone's structured chat entries",
     "portal.vet": "Vet portal", "portal.farrier": "Farrier portal", "portal.clipping": "Clipping portal", "portal.chiropractor": "Chiropractor portal",
     "portal.physio": "Physio portal", "portal.transport": "Transport portal", "accounts.view": "See Accounts", "accounts.daily": "Accounts by day",
     "accounts.decide": "Accounts decisions", "accounts.manage": "Manage Accounts", "rates.view": "See prices", "users.manage": "Manage personnel",

@@ -13,7 +13,7 @@ import os
 
 from core import db, client, log
 from clerk_auth import clerk_router
-import notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence, visit_import
+import notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, structured_edit, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence, visit_import
 import notify_ops
 import outcomes
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
@@ -158,7 +158,7 @@ async def health():
 
 
 app.include_router(clerk_router)
-for m in (notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence, visit_import, notify_ops):
+for m in (notify, tasks, chat, ai, horses, treatments, ops, dailies, ask, admin, activities, ledger, jobs, replay, security, structured, structured_edit, hri_routes, messages_ext, reliability, meds, portals, hri_declarations, hri_results, wiw, intelligence, visit_import, notify_ops):
     app.include_router(m.router)
 app.include_router(outcomes.router, prefix="/api")
 

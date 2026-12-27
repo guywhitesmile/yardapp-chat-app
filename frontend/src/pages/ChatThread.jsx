@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { api, errMsg, useFetch, outbox, newId, openAttachment, patchChannelCache, retryable, readCache, writeCache, refreshChatsCopy } from "@/lib/api";
 import { Spinner, Btn } from "@/components/Shell";
 import ProposalCard from "@/components/ProposalCard";
-import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked, typeDef, formSummary, useStructuredTypes, scoops, raceLine } from "@/components/StructuredInput";
+import { StructuredBar, StructuredPanel, emptyStructured, allEntries, draftBlocked, typeDef, formSummary, useStructuredTypes, scoops, raceLine, fromMessage } from "@/components/StructuredInput";
 import { MessageMenu, noteLongPressEnd } from "@/components/chat/MessageMenu";
 import { DeleteSheet, ForwardSheet, InfoSheet, ReactionsSheet, Sheet } from "@/components/chat/ChatSheets";
 import { haptic } from "@/lib/haptic";
@@ -116,13 +116,14 @@ function Ticks({ m }) {
 
 const dmy = (d) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : "");
 const dayName = (d) => new Date(`${d}T12:00:00`).toLocaleDateString("en-IE", { weekday: "short", day: "numeric", month: "short" });
+const EditedTag = () => <span className="ml-auto pl-3 shrink-0 text-[13px] font-semibold text-[#007AFF]" data-testid="msg-structured-edited">Edited</span>;
 // Going Racing: one meeting per message — racecourse and day on top, the horses, then the staff going
-function RacingCard({ s }) {
+function RacingCard({ s, edited }) {
   const v = s.entries[0]?.values || {};
   const notes = [...new Set(s.entries.map((e) => e.values?.note).filter(Boolean))], shared = notes.length === 1 && s.entries.every((e) => e.values?.note === notes[0]);  // one trip note shows once
   return (
     <div className="text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]" data-testid="msg-structured">
-      <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}</p>
+      <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}{edited && <EditedTag />}</p>
       <p className="mt-0.5 text-[15px] font-bold text-[#1f3a2e]" data-testid="msg-racing-meeting">{v.racecourse} · {v.race_date ? dayName(v.race_date) : ""}</p>
       <div className="mt-1.5 border-t border-[#e3e5e8] pt-1.5 space-y-1">
         {s.entries.map((e) => <div key={e.id} data-testid={`msg-structured-row-${e.horse_id}`}><p className="font-bold">{e.horse_name}</p>{raceLine(e.values) && <p className="text-[13.5px] leading-[18px] text-[#56625a]" data-testid={`msg-racing-race-${e.horse_id}`}>{raceLine(e.values)}</p>}{!shared && e.values?.note && <p className="text-[14px] leading-[19px] text-[#56625a]">{e.values.note}</p>}</div>)}
@@ -133,15 +134,15 @@ function RacingCard({ s }) {
     </div>
   );
 }
-function StructuredTable({ s }) {
-  if (s.type === "going_racing") return <RacingCard s={s} />;
+function StructuredTable({ s, edited }) {
+  if (s.type === "going_racing") return <RacingCard s={s} edited={edited} />;
   const ft = typeDef(s.type);
   const generic = !ft && !["peptizole", "antepsin", "oats_left", "temperatures", "antibiotics", "leavers"].includes(s.type);
   const line = (e) => (ft ? formSummary(ft, e.values || {}) : Object.entries(e.values || {}).filter(([k]) => k !== "kind" && k !== "note").map(([, v]) => v).join(" · "));
   const wt = s.type === "weights" && s.entries.every((e) => e.values?.kg != null && e.values.kg !== "");  // recorded weights read like temperatures: name, weight on the right
   if ((ft?.fields === "form" && !wt) || generic) return (
     <div className="text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]" data-testid="msg-structured">
-      <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}</p>
+      <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c]"><FileText className="h-4 w-4" />{s.label}{edited && <EditedTag />}</p>
       {s.entries.map((e, i) => (
         <div key={e.id} className={i ? "mt-[13px] pt-[13px] border-t border-[#e3e5e8]" : "mt-1"} data-testid={`msg-structured-row-${e.horse_id}`}>
           <p className="font-bold">{e.horse_name}</p>
@@ -155,7 +156,8 @@ function StructuredTable({ s }) {
   const cols = dates || lv ? "grid-cols-[1fr_auto_auto]" : temp ? "grid-cols-[1fr_auto]" : "grid-cols-1";
   return (
     <div className={`grid ${cols} gap-x-3 gap-y-1.5 text-[16px] leading-[21px] text-[#18261e] min-w-[min(250px,66vw)]`} data-testid="msg-structured">
-      <p className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c] self-end"><FileText className="h-4 w-4 shrink-0" />{s.label}{s.entries.some((e) => e.values?.antepsin_start) ? " + Antepsin" : ""}</p>
+      <p className={`flex items-center gap-1.5 text-[13.5px] font-bold text-[#2f4a3c] self-end ${edited ? "col-span-full" : ""}`}><FileText className="h-4 w-4 shrink-0" />{s.label}{s.entries.some((e) => e.values?.antepsin_start) ? " + Antepsin" : ""}{edited && <EditedTag />}</p>
+      {edited && (dates || lv) && <p />}
       {dates && <><p className="text-[12px] text-[#667781] self-end text-right">Start date</p><p className="text-[12px] font-bold text-[#b42318] self-end text-right">Last date</p></>}
       {temp && <p />}
       {lv && <><p className="text-[12px] text-[#667781] self-end text-right">Left</p><p className="text-[12px] text-[#667781] self-end text-right">Temp</p></>}
@@ -187,7 +189,7 @@ function RichText({ text, names }) {
 
 function Body({ m, names }) {
   if (m.deleted) return <p className="text-[16px] italic text-[#667781] flex items-center gap-1.5" data-testid="msg-deleted"><Ban className="h-4 w-4" />This message was deleted</p>;
-  if (m.kind === "structured" && m.structured?.entries?.length) return <StructuredTable s={m.structured} />;
+  if (m.kind === "structured" && m.structured?.entries?.length) return <StructuredTable s={m.structured} edited={m.edited} />;
   return m.text ? <p className="text-[17px] leading-[22px] text-[#111b21] whitespace-pre-wrap break-words"><RichText text={m.text} names={names} /></p> : null;
 }
 
@@ -231,7 +233,7 @@ function BubbleInner({ m, mine, first, group, reload, me, names, onPhoto, onQuot
       {m.kind === "voice" && !m.deleted && <Transcript m={m} mine={mine} reload={reload} />}
       {me.features?.tasks && m.acks?.length > 0 && <p className="text-[11px] text-[#2e8b57]">Acknowledged by {m.acks.map((a) => a.name.split(" ")[0]).join(", ")}</p>}
       <div className="float-right ml-3 -mb-1 mt-1 flex items-center gap-1 text-[12px] leading-4 text-[#667781]" data-testid="msg-time">
-        {m.starred && <Star className="h-3 w-3 fill-current" data-testid="msg-starred" />}{m.edited && !m.deleted && <span data-testid="msg-edited">Edited</span>}
+        {m.starred && <Star className="h-3 w-3 fill-current" data-testid="msg-starred" />}{m.edited && !m.deleted && m.kind !== "structured" && <span data-testid="msg-edited">Edited</span>}
         <span>{timeOf(m.created_at)}</span>{mine && !m.deleted && <Ticks m={m} />}
       </div>
       <div className="clear-both" />
@@ -563,6 +565,19 @@ export function ChatThreadInner() {
     }
   };
   const send = async () => {
+    if (st.editing) {
+      if (draftBlocked(st)) { toast.warning(`Finish ${st.draft.horse.name}'s details, or remove that horse, before saving`); return; }
+      if (!sEntries.length) return;
+      const snap = st;
+      setSt(emptyStructured()); setAtBottom(true);
+      try {
+        const r = (await api.put(`/messages/${snap.editing}/structured`, { client_id: newId(), type: snap.type, entries: sEntries.map(({ horse_name, ...e }) => e) })).data;
+        toast.success("Message edited");
+        if (r.failed) toast.warning(`Edited, but ${r.failed} entr${r.failed > 1 ? "ies were" : "y was"} not saved to the horse record — please tell the office`);
+        msgs.reload();
+      } catch (e) { setSt(snap); toast.error(errMsg(e)); }  // refused (e.g. a horse already ticked): the sheet comes back as it was
+      return;
+    }
     if (sEntries.length) {
       if (draftBlocked(st)) { toast.warning(`Finish ${st.draft.horse.name}'s details, or remove that horse, before sending`); return; }
       const snap = st, label = typeDef(st.type)?.label || "Horse data";
@@ -627,6 +642,7 @@ export function ChatThreadInner() {
   }, () => toast("Swipe up on the mic to record a voice note", { id: "voice-hint" }));
   const flag = (f) => api.post(`/channels/${id}/flags`, f).then(() => toast.success("Updated"));
   const canEdit = (m) => m.author_id === me.user_id && !m.deleted && !m.pending && (m.kind || "text") === "text" && !(m.attachments || []).length && ageMs(m) < 15 * 60e3;
+  const canEditSt = (m) => m.kind === "structured" && m.structured?.entries?.length > 0 && !m.deleted && !m.pending && !m.forwarded && (m.author_id === me.user_id || can(me, "chat.edit_structured_any"));
   const canDeleteAll = (m) => !m.deleted && (can(me, "users.manage") || (m.author_id === me.user_id && ageMs(m) < 2 * 864e5));
   const onAction = async (a, arg) => {
     const m = menu;
@@ -636,6 +652,10 @@ export function ChatThreadInner() {
       if (a === "copy") { await navigator.clipboard.writeText(m.text || m.transcript || ""); toast.success("Copied"); return; }
       if (a === "star") await api.post(`/messages/${m.id}/star`);
       if (a === "pin") { await api.post(`/messages/${m.id}/pin`); info.reload(); }
+      if (a === "edit" && m.kind === "structured") {
+        if ((st.entries.length || st.draft.horse) && !st.editing && !window.confirm("Replace the entry you haven't sent yet with this message?")) return;
+        hideKeyboard(); setSt(fromMessage(m)); return;
+      }
       if (a === "edit") { setEditing(m); setText(m.text); setReply(null); setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 50); return; }
       if (a === "delete") {
         const el = document.getElementById(`msg-${m.id}`), list = listRef.current;
@@ -738,7 +758,7 @@ export function ChatThreadInner() {
       {st.open && st.type && !st.hidden && <StructuredPanel s={st} set={setSt} horses={horses}
         sheet={{ groupName: info.data?.name || "group", onPost: send, onClose: () => { hideKeyboard(); setSt(st.entries.length || st.draft.horse ? { ...st, hidden: true } : emptyStructured()); } }} />}
       {createPortal(<div className="wa-thread">
-      {menu && <MessageMenu m={menu} mine={menu.author_id === me.user_id} canEdit={canEdit(menu)} onAction={onAction} onClose={() => setMenu(null)}>
+      {menu && <MessageMenu m={menu} mine={menu.author_id === me.user_id} canEdit={canEdit(menu) || canEditSt(menu)} onAction={onAction} onClose={() => setMenu(null)}>
         <div className={`rounded-[16px] px-[11px] pt-[6px] pb-[7px] ${menu.kind === "structured" && menu.structured?.entries?.length ? "bg-white border border-[#e0e4db]" : menu.author_id === me.user_id ? "bg-[#dbe7d5]" : "bg-white"}`}><Body m={menu} names={names} /></div>
       </MessageMenu>}
       {sheet?.type === "delete" && <DeleteSheet ms={sheet.ms} canEveryone={sheet.ms.every(canDeleteAll)} onClose={() => setSheet(null)}

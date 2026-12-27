@@ -505,16 +505,20 @@ async def post_structured(cid: str, body: StructuredIn, member: dict = Depends(a
     from chat import post_message, MsgIn, membership
     await membership(member, cid)
     entries = await _validate(member, body)
-    label = TYPES[body.type]["label"]
-    text = "\n".join([label] + [_line(body.type, e["horse_name"], e) for e in entries])
-    if body.type == "going_racing" and entries[0]["values"]["staff"]:
-        text += "\nStaff: " + ", ".join(s["name"] for s in entries[0]["values"]["staff"])
+    text = _text(body.type, entries)
     # the entries travel inside the message itself, so a crash before the horse records are written is finished later, never lost
     msg = await post_message(member, cid, MsgIn(text=text, client_id=body.client_id, kind="structured", analyse=False, client_created_at=body.client_created_at),
                              extra={"structured_pending": {"type": body.type, "entries": entries}})
     if msg.get("structured") or not msg.get("structured_pending"):
         return msg
     return await complete_structured(member, msg)
+
+
+def _text(t: str, entries: list[dict]) -> str:
+    text = "\n".join([TYPES[t]["label"]] + [_line(t, e["horse_name"], e) for e in entries])
+    if t == "going_racing" and entries[0]["values"]["staff"]:
+        text += "\nStaff: " + ", ".join(s["name"] for s in entries[0]["values"]["staff"])
+    return text
 
 
 async def complete_structured(member, msg: dict) -> dict:
@@ -540,10 +544,10 @@ async def complete_structured(member, msg: dict) -> dict:
     return {**{k: v for k, v in msg.items() if k not in ("structured_pending", "st_claim")}, "structured": st}
 
 
-async def _save(member, t: str, entries: list[dict], source: dict, link: dict) -> list[dict]:
+async def _save(member, t: str, entries: list[dict], source: dict, link: dict, start: int = 0) -> list[dict]:
     label = TYPES[t]["label"]
     rows = []
-    for i, e in enumerate(entries):
+    for i, e in enumerate(entries, start):
         ex = await db.structured_entries.find_one({"id": f"{source['message_id']}:{i}"}, {"_id": 0})
         if ex:  # written before an interruption: kept, never written twice
             rows.append(ex)
