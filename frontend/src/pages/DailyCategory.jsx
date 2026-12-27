@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, CalendarClock } from "lucide-react";
 import { useFetch, todayDublin, fmtTime } from "@/lib/api";
 import { Spinner, ErrorNote } from "@/components/Shell";
 import { Sec, Item, OpSheet, STATE_LABEL, shortDate } from "@/components/v3";
@@ -19,6 +19,28 @@ function VetCards({ rows, d, ...p }) {
     const sub = [n[0] && `${n[0]} to do`, n[1] && `${n[1]} results awaited`, n[2] && `${n[2]} done`, n[3] && `${n[3]} moved/cancelled`].filter(Boolean).join(" · ");
     return <JobCard key={g.name} title={g.name} sub={sub} color={VET_PALETTE[i % VET_PALETTE.length]} rows={g.rows} d={d} testid={`vet-daily-${g.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`} {...p} />;
   });
+}
+// "Changes to arrangements": what a vet / farrier / clipper / physio / chiro (or the office) rescheduled or cancelled, told on the day it was due and the day it was changed
+const WORK = { vet: "Vet", farriery: "Farrier", clipping: "Clipping", chiropractor: "Chiropractor", physio: "Physio" };
+function ArrangementChanges({ items, date }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="mt-3 rounded-[14px] bg-white border border-[#F0C98A] overflow-hidden" data-testid="arrangement-changes">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full flex items-center gap-2.5 px-4 h-11 text-left" data-testid="arrangement-changes-row">
+        <CalendarClock className="h-[18px] w-[18px] shrink-0 text-[#B54708]" />
+        <span className="flex-1 text-[15px] font-semibold text-[#18261e]">Changes to arrangements</span>
+        <span className="h-[22px] min-w-[22px] px-1.5 rounded-full text-[12.5px] font-bold tnum flex items-center justify-center bg-[#B54708] text-white" data-testid="arrangement-changes-count">{items.length}</span>
+        <ChevronDown className={`h-[18px] w-[18px] text-[#8a948c] transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && items.map((c, i) => (
+        <div key={`${c.op_id}-${i}`} className="px-4 py-2.5 border-t border-[#f3ede0] leading-tight" data-testid={`arrangement-change-${c.op_id}-${i}`}>
+          <b className="block text-[15px] font-semibold text-[#18261e] break-words">{c.horses.filter(Boolean).join(", ")}</b>
+          <span className="block text-[13px] text-[#4b5563]">{WORK[c.category] || "Work"} · {c.title}{c.from_date && c.from_date !== date ? ` · due ${shortDate(c.from_date)}` : ""}</span>
+          <span className="block mt-0.5 text-[13px] font-semibold text-[#B54708]">{c.action === "reschedule" ? `Rescheduled to ${shortDate(c.to_date)}` : "Cancelled"}
+            {` by ${c.by_as || ""}${c.by_as && c.by_name ? " · " : ""}${c.by_name || (c.by_as ? "" : "the office")}`}{c.reason ? ` · ${c.reason}` : ""}</span>
+        </div>))}
+    </div>
+  );
 }
 // "rescheduled by vet · Dr Name" / "cancelled by farrier · Name" (or just the person when office staff did it)
 const byWho = (verb, e) => `${verb} by ${e.by_as ? `${e.by_as}${e.by_name ? ` · ${e.by_name}` : ""}` : e.by_name || "the office"}`;
@@ -241,6 +263,7 @@ export default function DailyCategory() {
         <ErrorNote error={error} />
         {meds ? <MedChecklist date={date} only={sub} /> : loading && !d ? <Spinner /> : d && <>
           {cards && <MonitoringCards c={cards} leavers={d.leavers || []} />}
+          {(d.changes?.[group] || []).length > 0 && <ArrangementChanges items={d.changes[group]} date={date} />}
           {svc && <JobCard title="Farrier" color="#5b4a3a" rows={farrier} d={d} onOpen={setOpen} testid="farrier-card" reload={reload} date={date} />}
           {svc && <JobCard title="Clipping" color="#3d4a5c" rows={clipping} d={d} onOpen={setOpen} testid="clipping-card" reload={reload} date={date} />}
           {svc && <JobCard title="Chiropractor" color="#4a3d5c" rows={chiro} d={d} onOpen={setOpen} testid="chiropractor-card" reload={reload} date={date} />}

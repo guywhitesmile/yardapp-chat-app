@@ -11,6 +11,8 @@ assert DB.name.endswith('_audit') and os.environ['MONGO_URL'].startswith(('mongo
 def D(n):return (date.fromisoformat(today())+timedelta(days=n)).isoformat()
 def outcome(op,user=TRAINER,**kw): return call(user,'POST',f'/api/portal/outcome/{op}',json=kw)
 def dr(h,d): return [r for g in json_ok(call(TRAINER,'GET',f'/api/dailies2?date={d}'))['groups'].values() for r in g if h['id'] in r['horse_ids']]
+# moved or cancelled professional work is told in Henry's "Changes to arrangements" banner, not as work for that day
+def ch(h,d): return [c for g in json_ok(call(TRAINER,'GET',f'/api/dailies2?date={d}'))['changes'].values() for c in g if h['name'] in c['horses']]
 def future_rows(p,u,h,d): return [r for r in json_ok(call(u,'GET',f'/api/portal/{p}?date={d}'))['rows'] if h['id'] in r['horse_ids']]
 
 @pytest.mark.parametrize('form,values',[('vet_board',{'procedure':'Bloods'}),('farrier',{'activity':'Full set'}),('clipping',{'clip':'Trace'}),('chiropractor',{}),('physio',{})])
@@ -18,14 +20,14 @@ def test_each_professional_reschedule_twice_cancel_and_reopen(form,values):
     h=new_horse();p,u,a=PORTALS[form];post(form,h,values)
     r,=rows(p,u,h['id']);op=r['op_id']
     json_ok(outcome(op,user=u,action='reschedule',new_date=D(2),reason='AUDIT first move'))
-    assert dr(h,today())[0]['moved_to']['to_date']==D(2)
+    assert ch(h,today())[-1]['to_date']==D(2) and not dr(h,today())
     assert tick(p,u,r).status_code==409
     nr,=future_rows(p,u,h,D(2));assert nr['op_id']==op
     json_ok(outcome(op,action='reschedule',new_date=D(3),reason='AUDIT second move'))
-    assert dr(h,D(2))[0]['moved_to']['to_date']==D(3)
+    assert ch(h,D(2))[-1]['to_date']==D(3) and not dr(h,D(2))
     nr,=future_rows(p,u,h,D(3));assert nr['op_id']==op
     json_ok(outcome(op,user=u,action='cancel',reason='AUDIT unable to attend'))
-    assert dr(h,D(3))[0]['state']=='cancelled'
+    assert ch(h,D(3))[-1]['action']=='cancel' and not dr(h,D(3))
     assert not charged(a,r)
     json_ok(outcome(op,action='reopen',reason='AUDIT cancellation mistaken'))
     assert dr(h,D(3))[0]['state'] in ('planned','rescheduled')

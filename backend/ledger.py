@@ -578,7 +578,7 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     from core import horses_by_id, today_local
     from portals import _day
     date = _day(date)
-    ops = await query(member, {"$or": [{"occurred_date": date}, {"day_keys": date}, {"history.at": {"$regex": f"^{date}"}}]}, limit=10000, sort=[("occurred_date", 1)])  # a busy day is never cut short
+    ops = await query(member, {"$or": [{"occurred_date": date}, {"day_keys": date}, {"history.at": {"$regex": f"^{date}"}}, {"outcomes.at": {"$regex": f"^{date}"}}]}, limit=10000, sort=[("occurred_date", 1)])  # a busy day is never cut short
     # medication courses are shown as the Treatments & Medication checklist (meds.py), not again as rows here
     ins_ids = {l["id"] for o in ops for l in o.get("links") or [] if l.get("collection") == "treatment_instructions"}
     in_checklist, course_note = set(), {}
@@ -605,8 +605,15 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     hs = await horses_by_id({h for o in ops for h in o.get("horse_ids") or []})
     past = date < today_local()
     import outcomes as oc
-    groups = {}
+    SUPPLIER_CATS = ("vet", "farriery", "clipping", "chiropractor", "physio")
+    groups, changes = {}, {}
     for o in ops:
+        touched = False
+        if o.get("category") in SUPPLIER_CATS:
+            for c in oc.day_changes(o, date):
+                touched = touched or c["made_today"]
+                changes.setdefault(GROUPS.get(o.get("category")) or o.get("group") or "other", []).append(
+                    {**c, "horses": [hs.get(h, {}).get("name") for h in c["horse_ids"] or o.get("horse_ids") or []], "title": o.get("title"), "category": o.get("category"), "op_id": o["id"]})
         on_day = view_as_of(o, date) if past else None
         if past and on_day is None and (o.get("occurred_date") or "") != date:
             continue
@@ -617,6 +624,8 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
             if st in ("planned", "rescheduled") and (det.get("occurred_date") or "9999") < today_local():
                 st = "unconfirmed"
             row_mv = {k: x for k, x in mv.items() if k != "moved_to" or (det.get("occurred_date") or date) != date}
+            if o.get("category") in SUPPLIER_CATS and not past and member.get("role") != "vet" and (row_mv.get("moved_to") or st == "cancelled" or (det.get("occurred_date") or date) != date and not row_mv.get("moved_from") and touched):
+                continue  # moved away, cancelled, or only touched today: told in "Changes to arrangements", not as work for this day
             groups.setdefault(GROUPS.get(o.get("category")) or o.get("group") or "other", []).append({
                 **row_mv, "version": o.get("version"),
                 "op_id": o["id"], "row_id": f"{o['id']}:{','.join(hids)}" if len(hids) < len(o.get("horse_ids") or []) else o["id"], "category": o.get("category"),
@@ -625,7 +634,7 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
                 "date": det.get("occurred_date"), "at": det.get("occurred_at"), "precision": det.get("occurred_precision"), "stage": o.get("stage"),
                 "verification": v.get("verification", "source_reported") if past else o.get("verification"),
                 "abnormal": (v.get("abnormal", False) if past else o.get("abnormal", False)), "needs_review": False if past else o.get("needs_review", False)})
-    out = {"date": date, "past": past, "groups": groups, "counts": {g: len(v) for g, v in groups.items()}, "summaries": {}, "exceptions": {}}
+    out = {"date": date, "past": past, "groups": groups, "changes": changes, "counts": {g: len(v) for g, v in groups.items()}, "summaries": {}, "exceptions": {}}
     for g, rows in groups.items():
         out["summaries"][g], out["exceptions"][g] = _summary([{**r, "state": r["state_on_day"] if past else r["state"]} for r in rows])
     # the medication checklist travels in the same answer, so every Dailies screen shows the same numbers at the same moment

@@ -132,6 +132,24 @@ async def outcome(op_id: str, body: OutcomeIn, member: dict = Depends(active_mem
     return {"ok": True, "plans": touched, "op": await db.operations.find_one({"id": op_id}, {"_id": 0, "history": 0, "evidence": 0})}
 
 
+def day_changes(op: dict, day: str) -> list:
+    """"Changes to arrangements" for a day: reschedules / cancellations made that day, or of work that was due that day."""
+    from core import local_date
+    out = []
+    es = op.get("outcomes") or []
+    for i, e in enumerate(es):
+        if e.get("action") not in ("reschedule", "cancel"):
+            continue
+        if e["action"] == "cancel" and any(x.get("action") == "reopen" for x in es[i + 1:]):
+            continue  # the cancellation was taken back
+        made = local_date(e["at"]) == day if e.get("at") else False
+        due = e.get("from_date") if e["action"] == "reschedule" else (e.get("from_date") or op.get("occurred_date"))
+        if made or due == day:
+            out.append({"action": e["action"], "from_date": due, "to_date": e.get("to_date"), "reason": e.get("reason"), "by_name": e.get("by_name"),
+                        "by_as": e.get("by_as"), "at": e.get("at"), "made_today": made, "horse_ids": e.get("horse_ids") or []})
+    return out
+
+
 def moved_info(op: dict, day: str) -> dict:
     """For a Dailies row: was this work moved away from this day, or onto it (with who, when and why)."""
     out = {}
