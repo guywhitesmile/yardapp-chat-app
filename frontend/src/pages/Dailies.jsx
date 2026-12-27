@@ -20,7 +20,6 @@ export const dayLabel = (d) => new Date(d + "T12:00:00").toLocaleDateString("en-
 export function DailiesHeader({ title, date, setDate, back, backLabel = "Dailies", right }) {
   const today = todayDublin();
   const nav = useNavigate();
-  const [pick, setPick] = useState(false);
   return (
     <div className="sticky top-[var(--sat)] z-30 bg-[#1f3a2e] px-4 pt-3 pb-3 text-white" data-testid="dailies-bar">
       {back ? <button onClick={() => nav(back)} className="flex items-center gap-0.5 -ml-1.5 text-[15px] font-medium text-white/85 mb-1" data-testid="dailies-back"><ChevronLeft className="h-5 w-5" />{backLabel}</button>
@@ -30,8 +29,14 @@ export function DailiesHeader({ title, date, setDate, back, backLabel = "Dailies
         </div>}
       <div className="flex items-center justify-between gap-3">
         <h1 className={`${back ? "text-[23px]" : "text-[32px]"} leading-tight font-extrabold tracking-tight`} data-testid="dailies-heading">{title}</h1>
-        <div className="flex gap-1.5 no-print">
-          <button onClick={() => setPick(!pick)} className="h-10 w-10 rounded-[12px] bg-[#e4eae0] text-[#1f3a2e] grid place-items-center active:scale-95 transition-transform" aria-label="Pick a date" data-testid="dailies-calendar-btn"><Calendar className="h-5 w-5" /></button>
+        <div className="flex items-center gap-1.5 no-print">
+          {date !== today && <button onClick={() => setDate(today)} className="h-10 px-3.5 rounded-[12px] bg-white text-[#1f3a2e] text-[15px] font-bold active:scale-95 transition-transform" data-testid="dailies-today-btn">Today</button>}
+          {/* the native date picker opens straight from the calendar icon */}
+          <label className="relative h-10 w-10 rounded-[12px] bg-[#e4eae0] text-[#1f3a2e] grid place-items-center active:scale-95 transition-transform cursor-pointer" aria-label="Pick a date" data-testid="dailies-calendar-btn">
+            <Calendar className="h-5 w-5" />
+            <input type="date" value={date} onChange={(e) => { if (e.target.value) setDate(e.target.value); }} onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* older browsers open it on tap */ } }}
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" data-testid="diary-date-input" />
+          </label>
           {right}
         </div>
       </div>
@@ -43,8 +48,6 @@ export function DailiesHeader({ title, date, setDate, back, backLabel = "Dailies
         </div>
         <button onClick={() => setDate(shift(date, 1))} className="h-10 w-10 grid place-items-center rounded-[10px] active:bg-white/10" aria-label="Next day" data-testid="diary-next-day"><ChevronRight className="h-5 w-5" /></button>
       </div>
-      {pick && <input type="date" value={date} onChange={(e) => { if (e.target.value) setDate(e.target.value); setPick(false); }}
-        className="mt-2 w-full h-11 rounded-[12px] bg-white text-[#18261e] px-3 text-[16px]" data-testid="diary-date-input" />}
     </div>
   );
 }

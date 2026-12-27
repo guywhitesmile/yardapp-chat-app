@@ -571,7 +571,7 @@ def _snapshot(t: dict) -> dict:
     """Who and what the journey was when it was completed or cancelled (the recorded ticks, weights and km stay on the record itself)."""
     return {"at": now_iso(), "journey": t.get("journey", 1), "km_one_way": t.get("km_one_way"), "messages": t.get("messages") or [], "assigned_driver": t.get("assigned_driver"),
             "notes": [n for n in t.get("notes") or [] if n != t.get("driver_note")],
-            "horses": [{k: h[k] for k in ("id", "name", "source_withdrawn") if k in h} for h in t["horses"]],
+            "horses": [{k: h[k] for k in ("id", "name", "source_withdrawn", "off_time", "reserve") if k in h} for h in t["horses"]],
             "staff": [{k: s[k] for k in ("id", "name", "added") if k in s} for s in t["staff"]]}
 
 

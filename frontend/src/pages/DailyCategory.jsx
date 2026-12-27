@@ -8,6 +8,7 @@ import { GROUPS, DailiesHeader, useDay } from "@/pages/Dailies";
 import { MedChecklist } from "@/components/MedChecklist";
 import { HriResult, vetGroupOf, VET_PALETTE } from "@/pages/Portal";
 import { Journey, Changes } from "@/components/JourneyEditor";
+import { raceLine } from "@/components/StructuredInput";
 
 // Henry's Veterinary Dailies: the vet portal's cards, one per procedure with its counts; outstanding first, done and moved work greyed in place
 function VetCards({ rows, d, ...p }) {
@@ -23,7 +24,7 @@ function VetCards({ rows, d, ...p }) {
 // "Changes to arrangements": what a vet / farrier / clipper / physio / chiro (or the office) rescheduled or cancelled, told on the day it was due and the day it was changed
 const WORK = { vet: "Vet", farriery: "Farrier", clipping: "Clipping", chiropractor: "Chiropractor", physio: "Physio" };
 function ArrangementChanges({ items, date }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   return (
     <div className="mt-3 rounded-[14px] bg-white border border-[#F0C98A] overflow-hidden" data-testid="arrangement-changes">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full flex items-center gap-2.5 px-4 h-11 text-left" data-testid="arrangement-changes-row">
@@ -164,7 +165,7 @@ function TripCard({ t, date, reload }) {
       {t.horses.map((h) => (
         <div key={h.id} className="flex items-center gap-3 px-4 py-2.5 border-t border-[#eef0ea]" data-testid={`daily-trip-horse-${h.id}`}>
           <span className="flex-1 min-w-0 leading-[1.25]"><b className="block text-[16px] font-bold text-[#18261e] break-words">{h.name}</b>
-            <span className="flex items-center gap-2 mt-0.5"><Went on={h.went} /><HriResult r={h.hri} testid={`daily-trip-hri-${h.id}`} /></span>
+            <span className="flex flex-wrap items-center gap-x-2 mt-0.5"><Went on={h.went} />{raceLine(h) && <span className="text-[12px] font-medium text-[#6b746d]" data-testid={`daily-trip-race-time-${h.id}`}>{raceLine(h)}</span>}<HriResult r={h.hri} testid={`daily-trip-hri-${h.id}`} /></span>
             {h.reason && <small className="block text-[12.5px] text-[#B42318]" data-testid={`daily-trip-reason-${h.id}`}>{h.reason}</small>}</span>
           {h.weight_kg != null && <span className="text-right leading-tight"><Val testid={`daily-trip-weight-${h.id}`}>{h.weight_kg} kg</Val><small className="block text-[11.5px] text-[#8a948c]">Racing weight</small></span>}
         </div>

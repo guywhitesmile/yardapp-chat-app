@@ -297,7 +297,7 @@ const insertAt = (list, e, at) => (at == null ? [...list, e] : [...list.slice(0,
 
 // Going Racing: the day, a racecourse with HRI declarations that day, its declared horses, and the staff going
 // under a horse: only HRI's scheduled off-time ("Race Time: 2.20pm") and, for a reserve, its reserve number; nothing when HRI has no verified time
-export const raceLine = (v) => [raceTime(v), v?.reserve && `Reserve ${v.reserve}`].filter(Boolean).join(" · ");
+export const raceLine = (v) => [raceTime(v), v?.reserve && `Reserve ${v.reserve} · TBC`].filter(Boolean).join(" · ");
 
 // "Name (driver)", or the role / When I Work position when two people share a name: the same labels in the staff and driver searches
 const labeller = (staff) => {
