@@ -915,3 +915,8 @@
 
 
 
+
+## 2026-12-27 — "Changes to arrangements" count on Dailies home
+- `Dailies.jsx`: new collapsed amber row under Requires attention, showing the total supplier reschedules/cancellations for the day (from `/dailies2` `changes`); expands to Veterinary / Horse Services with counts, each linking to that section's banner. Hidden when there are none.
+- Evidence: `audit/evidence_arrangement_changes.py` extended — ARRANGEMENT CHECKS 14 / 14 (360 + 390px).
+

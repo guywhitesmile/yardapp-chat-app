@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronLeft, ChevronRight, ChevronDown, AlertCircle, Calendar, Ellipsis, Stethoscope, Thermometer, Footprints, Scissors, Truck, Circle, Pill } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronDown, AlertCircle, Calendar, CalendarClock, Ellipsis, Stethoscope, Thermometer, Footprints, Scissors, Truck, Circle, Pill } from "lucide-react";
 import { toast } from "sonner";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api, errMsg, useFetch, todayDublin, fmtDT, warmDay, outbox } from "@/lib/api";
@@ -97,6 +97,31 @@ function Attention({ date }) {
   );
 }
 
+// slim, collapsed count of supplier reschedules/cancellations for the day; each section links to its full banner
+function Changes({ date, changes }) {
+  const [open, setOpen] = useState(false);
+  const secs = GROUPS.filter(([k]) => changes?.[k]?.length);
+  const n = secs.reduce((a, [k]) => a + changes[k].length, 0);
+  if (!n) return null;
+  return (
+    <div className="mx-4 mt-3 rounded-[14px] bg-white border border-[#E8C98A] overflow-hidden" data-testid="dailies-changes">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center gap-2.5 px-4 h-11 text-left" data-testid="dailies-changes-row">
+        <CalendarClock className="h-[18px] w-[18px] shrink-0 text-[#A4661A]" />
+        <span className="flex-1 text-[15px] font-semibold text-[#18261e]">Changes to arrangements</span>
+        <span className="h-[22px] min-w-[22px] px-1.5 rounded-full text-[12.5px] font-bold tnum flex items-center justify-center bg-[#A4661A] text-white" data-testid="dailies-changes-count">{n}</span>
+        <ChevronDown className={`h-[18px] w-[18px] text-[#8a948c] transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && secs.map(([k, label]) => (
+        <Link key={k} to={`/dailies/c/${k}?date=${date}`} className="flex items-center gap-2.5 px-4 py-2.5 border-t border-[#f3e9d6] active:bg-[#fbf7ef]" data-testid={`dailies-changes-cat-${k}`}>
+          <span className="h-2 w-2 rounded-full shrink-0 bg-[#A4661A]" />
+          <span className="flex-1 text-[14.5px] font-semibold text-[#18261e]">{label}</span>
+          <span className="text-[13px] font-bold tnum text-[#56625a]">{changes[k].length}</span>
+          <ChevronRight className="h-4 w-4 text-[#C4C8CD] shrink-0" />
+        </Link>))}
+    </div>
+  );
+}
+
 function Menu({ date }) {
   const review = async () => { try { const r = await api.post("/dailies/review", { date, barn: "" }); toast.success(`Marked reviewed (v${r.data.version})`); } catch (e) { toast.error(errMsg(e)); } };
   return (
@@ -143,6 +168,7 @@ export default function Dailies() {
       {loading && !d ? <Spinner /> : d && <>
         {/* the older Accounts & billing summary card is retired (history stays under You → Accounts & billing); Accounts is You → Accounts */}
         <Attention date={date} />
+        <Changes date={date} changes={d.changes} />
         <div className="mt-2">
           {groups.map(([k, label, Icon]) => (
             <GroupRow key={k} to={`/dailies/c/${k}?date=${date}`} Icon={Icon} title={label} n={count(k)} testid={`diary-cat-${k}`} />

@@ -39,6 +39,17 @@ async def main():
                 cards = await p.locator("[data-testid^=vet-daily-], [data-testid$=-card]").all_inner_texts()
                 check(f"{w}px {sec}: no work card for it today", not any(h["name"] in t for t in cards))
                 await p.screenshot(path=str(OUT / f"{sec}-{w}.png"))
+            await go(p, "/dailies"); await p.wait_for_timeout(4000)
+            hc = p.get_by_test_id("dailies-changes-count")
+            n = int(await hc.inner_text()) if await hc.count() else 0
+            check(f"{w}px home: changes count shown", n >= 2, str(n))
+            await p.get_by_test_id("dailies-changes-row").click(); await p.wait_for_timeout(300)
+            vis = [await p.get_by_test_id(f"dailies-changes-cat-{k}").count() for k in ("veterinary", "services")]
+            check(f"{w}px home: vet + services listed", vis == [1, 1])
+            await p.screenshot(path=str(OUT / f"home-{w}.png"))
+            if w == 390:
+                await p.get_by_test_id("dailies-changes-cat-veterinary").click(); await p.wait_for_timeout(3000)
+                check("home link opens veterinary banner", "/dailies/c/veterinary" in p.url and await p.get_by_test_id("arrangement-changes").count() == 1)
         await go(p, f"/dailies/c/veterinary?date={D(4)}"); await p.wait_for_timeout(4000)
         await p.evaluate("() => document.querySelectorAll('[data-testid^=vet-daily-] > button[aria-expanded=false]').forEach((b) => b.click())"); await p.wait_for_timeout(500)
         check("new day: the Bloods is planned there", hv["name"] in await p.locator("body").inner_text())
