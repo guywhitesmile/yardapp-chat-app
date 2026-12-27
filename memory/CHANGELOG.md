@@ -899,6 +899,13 @@
 - Treatments & Medication Dailies: each medication is a closed dropdown card (name, unique horses, chevron) shared with the vet portal (MedCard); opening shows Starters/Continuers/Finishers links with progress pills to Henry's tick lists as before.
 - Evidence: evidence_henry_vet_meds.py 10/10, vet hierarchy 17/17, meds current 16/16 PASS, screen-to-screen 78/79 (one first-post setup KeyError on oats, environmental), supplier changes 5/5.
 
+## 2026-12-27 — "Changes to arrangements" banner (Veterinary + Horse Services Dailies)
+- Bug (user, likely production): vet rescheduled yesterday's Bloods today → it showed as planned work today. Cause: op matched today via activity, row kept as plain planned.
+- outcomes.day_changes(): reschedules/cancels made that day or due that day (cancels later reopened skipped). dailies2 now returns `changes[group]`, also matches ops by outcomes.at; for supplier categories it drops rows only touched today (all members incl. portals via `_portal` flag) and, for Henry/staff/in-house vet, rows moved away or cancelled (portals keep them greyed, 409 guard intact).
+- DailyCategory ArrangementChanges banner (amber, count, collapsible, open by default): horse · work · due date · "Rescheduled to <date> by vet · Name · reason" / "Cancelled by farrier · Name · reason". Empty state reads "No other work recorded…" when changes exist.
+- Tests: t69 (+past-due test), post_corrections updated to banner semantics; 253 pytest pass; evidence_arrangement_changes 9/9; live views 15/15 (opens procedure cards); testing agent iteration_60 → fixes → iteration_61 100%.
+
+
 
 
 

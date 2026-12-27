@@ -1,0 +1,24 @@
+{
+  "summary": "Retested the two HIGH issues from iteration_60 and ran a quick regression. Both issues are fixed. (1) Past-due work moved today: for each of vet, farrier, clipping, chiropractor and physio, a request dated D-1 (26 Dec) that the supplier moved today to D+4 (31 Dec) does not appear in that supplier's portal today. Ticking it today with its op/row id is refused (404/409). The D+4 portal lists it once with moved_from=26 Dec and not done. Henry's Dailies on D-1 and today show only the banner entry (reschedule, to_date D+4, by_as correct) and no card; D+4 has one planned card. (2) The in-house vet Orla (real 'vet' token through demo_token): /api/dailies2 today has no rows for Bloods moved today (due today or past-due) or for cancelled farrier work. All of them are in changes, the same as Henry, and D+4 shows the moved Bloods. Regression: work due today and moved by the vet still shows in the portal as a greyed row with moved_to, and ticking it returns 409 'moved to'. The iteration_60 suite (cancel and reopen for all 5 suppliers, office reschedule with by_as=null) passes again: 17/17 pytest in total. UI, with seeded TEST_ARR_ horses in the preview DB, at 360 and 390 px: Henry's Veterinary page today and on 26 Dec shows the banner only (count 1, line 'Vet · Bloods · due Sat, 26 Dec | Rescheduled to Thu, 31 Dec by vet · … · TEST owner away'); 31 Dec shows the Bloods card. Services today shows a banner with count 2 (farrier cancelled, clip rescheduled to 29 Dec) and the control farrier card; 29 Dec shows the clipping card. No horizontal scroll. The visiting-vet portal UI today shows 'No veterinary work on this day', and on 31 Dec it shows Bloods 1 to do with 'Moved from Sat, 26 Dec by vet'. With the preview role 'vet', /dailies/c/veterinary behaves like Henry's view.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Dailies > Veterinary (day with only banner entries)", "issues": ["Below the 'Changes to arrangements' banner the empty state says 'Nothing recorded for this day', which reads oddly when a change is listed right above it. Optional wording tweak, e.g. 'No other veterinary work recorded for this day'."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter61_arrangement_retest.py", "/app/backend/tests/test_iter_arrangement_changes.py", "/app/test_reports/pytest/iter61_arrangement.xml"],
+  "action_items": ["None required. Optional: change the empty-state wording when only banner entries exist."],
+  "critical_code_review_comments": [
+    "ledger.dailies2 exclusion now uses an explicit _portal flag with parentheses: clearer and role-independent. portals.job_rows still overrides role to 'vet' as well; that is fine for visibility, but the _portal flag is now the real switch.",
+    "Partial group moves were not tested: each structured entry creates its own op, so a two-horse post made two ops. The unmoved horse stayed on today's cards. The per-op 'touched' flag could still hide horses on true multi-horse ops.",
+    "ledger.py is still very large; dailies2 should be split."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter61_arrangement_retest.py (new)"],
+  "success_rate": {"backend": "100% (17/17)", "frontend": "100%"},
+  "seed_data_creation": "pytest data was in the _autotest DB (TEST_ARR_ horses deleted by id). For the UI, ui_seed_arrangements.py seeded 4 TEST_ARR_ horses in the preview DB and its clean step deleted them by id. preview_role was restored to 'trainer' (verified via /api/me).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter61_arrangement_retest.py tests/test_iter_arrangement_changes.py -p no:xdist -o addopts='' -s. UI: python tests/ui_seed_arrangements.py seed, then browse, then clean. Switch roles with fetch POST /api/preview-role inside the page and always restore 'trainer'. The first navigation right after a role switch may land on Chats, so navigate again. The browser tool rewrites page.screenshot calls and breaks f-strings or concatenated paths in them, so use literal paths only."
+}

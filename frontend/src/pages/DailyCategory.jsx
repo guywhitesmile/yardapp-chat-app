@@ -272,7 +272,7 @@ export default function DailyCategory() {
           {trips.map((t) => <TripCard key={t.id || t.racecourse} t={t} date={date} reload={reload} />)}
           <OpRows rows={rows} d={d} date={date} onOpen={setOpen} reload={reload} />
           {rows.length > 0 && <p className="text-[12px] text-[#8a948c] mt-5 text-center">Tap any item for the messages, charges and history</p>}
-          {!rows.length && !vet.length && !cards && !svc && !trips.length && <p className="text-[15px] text-[#56625a] mt-6" data-testid="category-empty">Nothing recorded for this day. That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>}
+          {!rows.length && !vet.length && !cards && !svc && !trips.length && <p className="text-[15px] text-[#56625a] mt-6" data-testid="category-empty">{(d.changes?.[group] || []).length ? "No other work recorded for this day. " : "Nothing recorded for this day. "}That doesn't mean nothing happened — only what was mentioned in the chats is here.</p>}
         </>}
       </div>
       <OpSheet id={open} onClose={() => setOpen(null)} />
