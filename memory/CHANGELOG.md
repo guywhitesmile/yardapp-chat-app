@@ -927,4 +927,10 @@
 - Reserves come from HRI automatically; chat, picker and Driver Portal show "Reserve N · TBC"; driver tick remains the only record it ran.
 - Testing agent iteration 62: 100% frontend + backend. TEST_ data removed from preview.
 
+## 2026-12-27 — Horse profile cards (Veterinary, Horse Services, Treatments & Medication)
+- `SectionViews.jsx`: records in these three sections now sit in Dailies-style dropdown cards — one per procedure (`vetProc`, shared with the vet portal), service (`svcName`) or medication product; every record newest first, header "N records · next <date> · last <date>" (meds: "Running"/"Upcoming", "started"). Same records as before; chat entries moved inside the cards (`GROUPED`).
+- Also: no sideways scroll on any page (`index.css` overflow-x clip; calendar picker clipped in its button).
+- Evidence: evidence_horse_record_cards.py 16/16, evidence_horse_record_cards_ext.py 51/51, independent_live_views 15/15; testing agent iteration 63 100%.
+
+
 

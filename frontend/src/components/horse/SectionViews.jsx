@@ -20,13 +20,15 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 // one dropdown card per procedure, service or medication, like the Dailies: every time it was done, newest first
 function RecCard({ g, color, only, atLabel }) {
   const [open, setOpen] = useState(only);
-  const last = g.items[0].at;
+  const day = new Date().toLocaleDateString("en-CA", { timeZone: "Europe/Dublin" });
+  const next = g.items.filter((x) => (x.at || "").slice(0, 10) > day).at(-1)?.at;
+  const last = g.items.find((x) => x.at && x.at.slice(0, 10) <= day)?.at;
   const n = g.items.length;
   return (
     <section className="mt-3 rounded-[16px] overflow-hidden bg-white border border-[#e7e8e1] shadow-[0_1px_2px_rgba(0,0,0,0.04)]" data-testid={`rec-card-${slug(g.name)}`}>
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="w-full px-4 py-3 flex items-center gap-2 text-left text-white" style={{ background: color }} data-testid={`rec-card-${slug(g.name)}-toggle`}>
         <span className="flex-1 min-w-0"><b className="block text-[19px] font-extrabold tracking-[-0.2px] leading-tight break-words">{g.name}</b>
-          <small className="block text-[13px] font-semibold text-white/80">{[g.flag, `${n} record${n === 1 ? "" : "s"}`, last && `${atLabel} ${shortDate(last)}`].filter(Boolean).join(" · ")}</small></span>
+          <small className="block text-[13px] font-semibold text-white/80">{[g.flag, `${n} record${n === 1 ? "" : "s"}`, next && `next ${shortDate(next)}`, last && `${atLabel} ${shortDate(last)}`].filter(Boolean).join(" · ")}</small></span>
         <span className="text-[15px] font-bold text-white/85 tnum" data-testid={`rec-card-${slug(g.name)}-count`}>{n}</span>
         <ChevronDown className={`h-5 w-5 text-white/85 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
@@ -35,7 +37,7 @@ function RecCard({ g, color, only, atLabel }) {
   );
 }
 
-function Grouped({ items, empty, rank, atLabel = "latest" }) {
+function Grouped({ items, empty, rank, atLabel = "last" }) {
   const gs = [];
   items.forEach((x) => { let g = gs.find((y) => y.key === x.group.toLowerCase()); if (!g) gs.push((g = { key: x.group.toLowerCase(), name: x.group, items: [] })); g.items.push(x); });
   gs.forEach((g) => { g.items.sort((a, b) => (b.at || "").localeCompare(a.at || "")); g.flag = rank?.(g)?.[1]; });
@@ -131,7 +133,7 @@ export function Medication({ h, ops, hid, onOpen }) {
   ];
   const rank = (x) => (x.items.some((i) => i.st === "current") ? [0, "Running"] : x.items.some((i) => i.st === "upcoming") ? [1, "Upcoming"] : [2, null]);
   return (<>
-    <Grouped items={items} rank={rank} atLabel="latest started" empty="Nothing recorded from the chats yet." />
+    <Grouped items={items} rank={rank} atLabel="started" empty="Nothing recorded from the chats yet." />
     <p className="text-[12px] text-[#9CA3AF] mt-4">Medication from the chats is a reported instruction or period, not confirmation that a dose was given.</p>
   </>);
 }

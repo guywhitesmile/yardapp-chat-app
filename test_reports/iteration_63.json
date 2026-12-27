@@ -1,0 +1,30 @@
+{
+  "summary": "Frontend-only check of the horse profile layout change (Veterinary / Horse Services / Treatments & Medication now show one dropdown card per procedure, service or product). Ran in the isolated yardapp_audit environment, which was set up and then torn down. Results: the existing evidence_horse_record_cards.py passed 16/16. The new evidence_horse_record_cards_ext.py passed 51/51 at 390px and 820px. It covers: a vet portal tick with findings (Bloods, Stomach scope) showing inside its card, with no duplicate Requested row; two X-ray requests in one card; a farrier reschedule showing its 'Rescheduled Sun 27 Dec → Tue 29 Dec · reason · who' line inside the Farrier card; clipping done; chiropractor and physio findings in their own cards; treatments-form courses (antepsin, peptizole past and upcoming, antibiotics Wondercef) plus an other_medication Antepsin all landing in the right product card; running cards first, then Upcoming; MedRow Start / Last day, status pill and course log; the 'N/M doses confirmed · show each day' line on past courses; for all three sections, the section-list count equals the sum of card counts (vet 4=4, care 4=4, meds 5=5); several cards start closed and a lone card starts open; no 'From the chats' list; Horse Monitoring has no cards; no sideways scroll; /portal/vet still groups by procedure (Bloods, X-ray, Scope, Stomach scope, Other veterinary work). Regression: independent_live_views.py passed 15/15. No functional bugs found.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Horse Services / Veterinary card header", "issues": [
+        "The 'latest <date>' header uses the newest date of any record, including a requested or rescheduled future one. After a reschedule the Farrier card reads 'latest Tue, 29 Dec', a date that has not happened yet. The old WorkCards header said 'Chiropractor · last seen <date>' using the last visit that was done; that information is now lost. Consider 'next <date>' for future items, or bringing back 'last seen' for chiropractor and physio."
+      ]}
+    ]
+  },
+  "test_report_links": ["/app/audit/evidence_horse_record_cards.py", "/app/audit/evidence_horse_record_cards_ext.py", "/app/audit/independent_live_views.py"],
+  "action_items": [
+    "Optional: restore 'last seen <date>' for Chiropractor/Physio card headers, and avoid labelling future (rescheduled or requested) dates as 'latest'"
+  ],
+  "critical_code_review_comments": [
+    "Already true before this change: the Veterinary section count (HorseDetail sectionData n.veterinary) does not include h.vaccinations, but the Veterinary view shows vaccinations in a 'Vaccination' card. On a horse with vaccinations, the section-list count will be lower than the card total. No vaccinations were created in this run, so this is from reading the code only.",
+    "RecCard's open state is set once (useState(only)). If a horse goes from 1 card to several during the 15s auto-refresh, the first card stays open, and the reverse. Minor.",
+    "slug(g.name) can give two cards the same data-testid when names differ only in punctuation (e.g. 'X-ray' and 'X ray'). Grouping uses the lower-cased exact name, so they would be two cards with one testid. Minor, affects tests only.",
+    "Inside a product card, rows are sorted by start date, newest first. So an upcoming course is listed above the course that is running now in the same card (seen with Peptizole). This is acceptable but worth knowing.",
+    "Portal.jsx groupOf now calls vetProc(r.procedure || r.title). This behaves the same as before and no longer crashes when title is missing. Vet portal grouping was checked and is unchanged."
+  ],
+  "updated_files": ["/app/audit/evidence_horse_record_cards_ext.py (new test script; no app code changed)"],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "100% (16/16 + 51/51 + 15/15)"},
+  "seed_data_creation": "Only fictional AUDIT_MATRIX_ horses and records in the isolated yardapp_audit DB; it was torn down at the end. The preview DB was not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use the audit environment: export MONGO_URL=mongodb://localhost:27017 DB_NAME=yardapp_audit; cd /app/audit; python audit_ui.py stop; (cd .. && python audit/audit_env.py teardown; python audit/audit_env.py setup); python audit_ui.py start; run evidence_horse_record_cards.py and evidence_horse_record_cards_ext.py; teardown afterwards. The antibiotics structured type requires product in meds.ANTIBIOTICS values (Doxivet / Wondercef / Baytril). HorseDetail briefly renders a second copy inside #ya-snap, so scope locators to '#root'."
+}
