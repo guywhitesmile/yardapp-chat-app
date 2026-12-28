@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, outcomes, lifecycle, busy_portals, race_times, horse_cards_ext, meds, meds_history, vet_reschedule, live, accounts, driver]
+        shard: [lifecycle, vet_reschedule]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:

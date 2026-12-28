@@ -13,7 +13,7 @@ async def open_daily(p,h,k,d):
         await t.wait_for(timeout=15000)
         if await t.get_attribute('aria-expanded')=='false': await t.click()
     elif group=='veterinary':  # one card per procedure, closed on entry: wait for the cards before opening them
-        await p.locator('[data-testid^=vet-daily-][data-testid$=-toggle]').first.wait_for(timeout=15000)
+        await p.locator('[data-testid^=vet-daily-][data-testid$=-toggle], [data-testid=arrangement-changes]').first.wait_for(timeout=15000)
     await p.wait_for_timeout(500)
     await p.evaluate("() => document.querySelectorAll('button[data-testid$=-toggle][aria-expanded=false], [data-testid=arrangement-changes-row][aria-expanded=false]').forEach(b=>b.click())")
     await p.get_by_text(h['name'],exact=False).locator('visible=true').first.wait_for(timeout=15000)

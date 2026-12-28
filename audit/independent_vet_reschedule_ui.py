@@ -56,8 +56,12 @@ async def banner_text(p, d):
 
 async def no_charge(p, h, d):
     await go(p, f"/accounts/day?date={d}"); await p.get_by_test_id("accounts-day").wait_for(timeout=15000)
-    for t in await p.locator('[data-testid^="acct-toggle-"][aria-expanded=false]').all():
-        await t.click()
+    # Snapshot stable test IDs, not nth() locators in a shrinking list.
+    ids = await p.locator('[data-testid^="acct-toggle-"]').evaluate_all("(els) => els.map(e=>e.getAttribute('data-testid'))")
+    for tid in ids:
+        t = p.get_by_test_id(tid)
+        if await t.get_attribute('aria-expanded') == 'false':
+            await t.click()
     return await p.get_by_text(h["name"], exact=True).count() == 0
 
 
