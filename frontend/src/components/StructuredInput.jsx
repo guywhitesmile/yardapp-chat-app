@@ -546,6 +546,14 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
   const [noteOpen, setNoteOpen] = [!!d.note || !!d.noteOpen, (x) => setD({ noteOpen: x })];
   // racing: one note for the whole trip, carried on every horse already ticked (like staff)
   const setNote = (x) => (t.fields === "racing" ? set({ ...s, draft: { ...d, note: x }, entries: s.entries.map((e) => ({ ...e, note: x.trim() || undefined })) }) : setD({ note: x }));
+  const pickLeft = (a) => {
+    const val = d.left === a && t.fields === "oats" ? "" : a;
+    flushSync(() => setD({ left: val }));
+    if (!val || a === "other") return;
+    const el = tempRef.current, box = el?.closest("[data-testid='temperature-block']");
+    el?.focus({ preventScroll: true });  // inside the tap, so the phone opens the number keyboard
+    [0, 120, 350, 650].forEach((ms) => setTimeout(() => keepInView(el?.closest("[data-testid='structured-panel']"), box || el), ms));  // label + box stay above the keyboard
+  };
   const tempInput = (
     <div className="flex items-center gap-2">
       <input ref={tempRef} type="text" inputMode="decimal" pattern="[0-9]*[.,]?[0-9]*" value={d.temp} placeholder="e.g. 38.2" enterKeyHint="done"
@@ -571,10 +579,10 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
       {(t.fields === "leavers" || t.fields === "oats") && <>
         <Label>{t.fields === "oats" ? "Amount left (scoops, if known)" : "Amount left (scoops)"}</Label>
         <div className="flex gap-2" data-testid="leavers-amount">
-          {[...LEFT, ...(t.fields === "oats" ? ["other"] : [])].map((a, i) => <button key={a} ref={i === 0 ? leftRef : undefined} type="button" onClick={() => { setD({ left: d.left === a && t.fields === "oats" ? "" : a }); if (a !== "other") setTimeout(() => tempRef.current?.focus(), 30); }} className={seg(d.left === a)} data-testid={`leavers-amount-${a.replace("/", "-")}`}>{a === "1/2" ? "½" : a === "other" ? "Other" : a}</button>)}
+          {[...LEFT, ...(t.fields === "oats" ? ["other"] : [])].map((a, i) => <button key={a} ref={i === 0 ? leftRef : undefined} type="button" onClick={() => pickLeft(a)} className={seg(d.left === a)} data-testid={`leavers-amount-${a.replace("/", "-")}`}>{a === "1/2" ? "½" : a === "other" ? "Other" : a}</button>)}
         </div>
         {d.left === "other" && <input value={d.leftOther || ""} onChange={(e) => setD({ leftOther: e.target.value.slice(0, 20) })} placeholder="e.g. 1½ scoops" className={`${fieldCls} mt-2`} data-testid="oats-amount-other" />}
-        <Label>Temperature (optional)</Label>{tempInput}
+        <div data-testid="temperature-block"><Label>Temperature (optional)</Label>{tempInput}</div>
       </>}
       {t.fields === "dates" && (t.key !== "peptizole" || d.mode !== "race") && (
         <div className="grid grid-cols-2 gap-3">
