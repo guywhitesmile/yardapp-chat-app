@@ -7,7 +7,7 @@ from pydantic import BaseModel,field_validator
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'backend')); import structured_forms as sf
 src=ast.parse((ROOT/'backend/structured.py').read_text())
-sel={'TYPES','LEFT','EntryIn','StructuredIn','_form_values','_race_plan','_validate','_line','_dm','scoops'}
+sel={'TYPES','LEFT','INACTIVE','EntryIn','StructuredIn','_form_values','_race_plan','_validate','_line','_dm','scoops'}
 ns=dict(globals(), FORMS=sf.FORMS, kind_of=sf.kind_of,visible=sf.visible,summary=sf.summary)
 for node in src.body:
  if (isinstance(node,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)) and node.name in sel) or (isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id in sel for t in node.targets)) or (isinstance(node,ast.Expr) and isinstance(node.value,ast.Call) and isinstance(node.value.func,ast.Attribute) and isinstance(node.value.func.value,ast.Name) and node.value.func.value.id=='TYPES'):
@@ -19,7 +19,8 @@ async def course_names():return {'Navan','Leopardstown'}
 async def staff_named(ids):return [{'id':i,'name':'Test '+i} for i in ids]
 class Decls:
  async def find_one(self,q,*a):return {'race':1,'off_time':'14:00'} if q['racecourse']=='Navan' and q['horse_id']!='nonrunner' else None
-ns.update(find_all=find_all,allowed_horse_ids=allowed_horse_ids,db=types.SimpleNamespace(hri_declarations=Decls()))
+async def _guard_work(t,h,v): return None  # needs the database (open requests, results rules): covered by the API suites, not this pure check
+ns.update(find_all=find_all,allowed_horse_ids=allowed_horse_ids,_guard_work=_guard_work,db=types.SimpleNamespace(hri_declarations=Decls()))
 sys.modules['portals']=types.SimpleNamespace(course_names=course_names,staff_named=staff_named);sys.modules['meds']=types.SimpleNamespace(ANTIBIOTICS={'1':'Doxivet','2':'Wondercef','3':'Baytril'})
 D='2026-12-23';E='2026-12-27';counts=Counter();fail=[]
 async def check(t,entry,ok=True):
@@ -35,7 +36,7 @@ async def main():
   # All discrete options (including optional omission), date variants and value boundary checks per schema.
   def combos(i,vals):
    if i==len(form['fields']):yield dict(vals);return
-   f=form['fields'][i];k=f['k'];
+   f=form['fields'][i];k=f['k']
    if not sf.visible(f,vals):yield from combos(i+1,vals);return
    if f['kind']=='chips': options=f['options']+([None] if not f.get('req') else [])
    elif f['kind']=='date':options=[D,E] if f.get('req') else [None,E]
@@ -68,8 +69,9 @@ async def main():
  await check('oats_left',{})
  for course,horse in [('Navan','h1'),('Navan','nonrunner'),('Leopardstown','h1'),('invalid','h1')]: await check('going_racing',{'race_date':D,'racecourse':course,'horse_id':horse,'staff_ids':['s1']},course=='Navan' and horse=='h1')
  await check('vet_board',{'horse_id':'h-left','values':{'procedure':'Bloods','date':D}},False)
- print('categories',len(ns['TYPES']));print('accepted/rejected cases',sum(counts.values()),'mismatches',len(fail));
+ print('categories',len(ns['TYPES']));print('accepted/rejected cases',sum(counts.values()),'mismatches',len(fail))
  for t in ns['TYPES']:
   print(t, sum(n for (k,o,a),n in counts.items() if k==t), 'mismatch',sum(n for (k,o,a),n in counts.items() if k==t and o!=a))
  for f in fail[:15]:print('MISMATCH',f)
-asyncio.run(main())
+ return len(fail)
+raise SystemExit(1 if asyncio.run(main()) else 0)  # any mismatch fails the suite

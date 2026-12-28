@@ -19,6 +19,7 @@ async def main():
         ctx, p = await context(br, 'audit_visiting_vet')
         try:
             await go(p, '/portal/vet'); await p.wait_for_timeout(4000)
+            await p.evaluate("() => document.querySelectorAll('button[data-testid$=-toggle][aria-expanded=false]').forEach(b => b.click())"); await p.wait_for_timeout(500)  # cards start closed
             body = await p.locator('#root').inner_text()
             seg = [l for l in body.split('\n') if b['name'] in l]
             idx = body.find(b['name'])
@@ -35,6 +36,7 @@ async def main():
             rec('horse profile shows Scope, not Tracheal wash', 'Scope' in body and 'Tracheal wash' not in body)
             await p.screenshot(path='/app/audit/t1_shots/horse_profile.png')
             await go(p, '/dailies/c/veterinary'); await p.wait_for_timeout(4000)
+            await p.evaluate("() => document.querySelectorAll('button[data-testid$=-toggle][aria-expanded=false]').forEach(b => b.click())"); await p.wait_for_timeout(500)  # vet cards start closed
             body = await p.locator('#root').inner_text()
             i = body.find(b['name'])
             rec('dailies veterinary lists horse', i >= 0)
@@ -46,3 +48,4 @@ async def main():
     print(f'RESULT {sum(RES)}/{len(RES)}')
 
 asyncio.run(main())
+raise SystemExit(0 if RES and all(RES) else 1)  # any failed check fails the suite

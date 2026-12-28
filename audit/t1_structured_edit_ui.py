@@ -70,7 +70,7 @@ async def main():
             n = await p.locator('[data-testid^=structured-entry-]').filter(has_not=p.locator('button[data-testid]')).count()
             ents = await p.locator('[data-testid=structured-entry-list] [data-testid^=structured-entry-edit-]').count()
             rec('vet: sheet editing note + Save changes + 2 horses', note == 'Editing your message' and post == 'Save changes' and ents == 2, f'{note!r} {post!r} entries={ents}')
-            await p.screenshot(path='/app/audit/t1_shots/vet_sheet.png'); 
+            await p.screenshot(path='/app/audit/t1_shots/vet_sheet.png')
             await p.get_by_test_id('structured-entry-edit-1').click(); await p.wait_for_timeout(300)
             await chip(p, 'procedure', 'X-ray'); await p.get_by_test_id('structured-field-xray_of').fill('TEST left fore')
             await p.get_by_test_id('structured-add-another').click(); await p.wait_for_timeout(300)
@@ -106,7 +106,8 @@ async def main():
             ents = await p.locator('[data-testid=structured-entry-list] [data-testid^=structured-entry-edit-]').count()
             sheet_open = await p.get_by_test_id('structured-sheet').is_visible()
             rec('lock: 409 + toast names horse + sheet back', r.status == 409 and any(a['name'] in t for t in toast) and sheet_open, f'status={r.status} toast={toast} entries={ents}')
-            rec('lock: sheet restored with 3 horses (unchanged)', ents == 3, ents)
+            # the sheet comes back as the user left it (their edits kept, nothing saved on the server), so they can put the locked horse back
+            rec('lock: sheet back with the attempted edit kept (2 horses), message unchanged on the server', ents == 2, ents)
             await p.screenshot(path='/app/audit/t1_shots/lock_toast.png')
             # other horse editable in same sheet: restore a by closing & reopen, change c
             await p.keyboard.press('Escape'); await p.wait_for_timeout(300)
@@ -197,3 +198,4 @@ async def main():
     print(f"\nRESULT {sum(ok for _, ok in RES)}/{len(RES)}")
 
 asyncio.run(main())
+raise SystemExit(0 if RES and all(ok for _, ok in RES) else 1)  # any failed check fails the suite

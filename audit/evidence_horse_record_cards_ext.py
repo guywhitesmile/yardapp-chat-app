@@ -1,5 +1,5 @@
 """Extended checks (testing agent, iteration 63): horse profile record cards — portal outcomes, reschedule lifecycle lines,
-treatments-form courses, counts vs card totals, lone/several open state, vet portal grouping unchanged. Fictional yardapp_audit data."""
+treatments-form courses, counts vs card totals, lone/several open state (all closed), vet portal grouping unchanged. Fictional yardapp_audit data. Exits 1 if any check fails."""
 import asyncio
 from pathlib import Path
 from playwright.async_api import async_playwright
@@ -127,16 +127,20 @@ async def main():
             check(f"{w} meds Antepsin card holds course + other_medication", "2 records" in v.get("Antepsin", {}).get("text", ""), v.get("Antepsin", {}).get("text"))
             check(f"{w} meds MedRow Start/Last day + pill", "Start" in ab and "Last day" in ab, ab[:300])
             pbody = await body(p, "rec-card-peptizole")
-            check(f"{w} meds past course log collapsed text", "doses confirmed · show each day" in pbody, pbody[:300])
+            # current design (user request): each course folds its day list under "Dose <start> to <last>" with "n/total confirmed"
+            check(f"{w} meds past course log collapsed under its Dose line", f"Dose {dmy(D(-12))} to {dmy(D(-6))}" in pbody and "0/7 confirmed" in pbody
+                  and await p.locator("[data-testid^=course-day-]").count() == 0, pbody[:300])
             tm = await total(p, v); check(f"{w} med section count == card totals", tm == n["medication"], f"cards {tm} section {n['medication']}")
             await p.screenshot(path=str(OUT / f"ext-meds-{w}.png"))
             check(f"{w} no sideways scroll", await p.evaluate("() => document.documentElement.scrollWidth <= window.innerWidth"))
             # other sections untouched
             await go(p, f"/horses/{h['id']}?s=health"); await p.locator("#root").get_by_test_id("horse-view-health").wait_for(timeout=20000); await p.wait_for_timeout(800)
             check(f"{w} health has no rec-cards", await p.locator("[data-testid^=rec-card-]").count() == 0)
-            # lone card starts open
+            # every vet card starts closed, a lone card too (user request); the record is there once opened
             await go(p, f"/horses/{lone['id']}?s=veterinary"); v = await toggles(p, "veterinary")
-            check(f"{w} lone card starts open", len(v) == 1 and list(v.values())[0]["exp"] == "true", str(v))
+            check(f"{w} lone card starts closed", len(v) == 1 and list(v.values())[0]["exp"] == "false", str(v))
+            lb = await body(p, list(v.values())[0]["tid"]) if v else ""
+            check(f"{w} lone card opens to its record", "Scope" in lb and "Instruction" in lb, lb[:200])
         await c.close()
         # vet portal grouping unchanged
         c, p = await context(b, VET)
@@ -147,5 +151,11 @@ async def main():
         await p.screenshot(path=str(OUT / "ext-vet-portal.png"))
         await c.close(); await b.close()
     print(f"EXT HORSE RECORD CARD CHECKS {sum(R)} / {len(R)}")
+    return 0 if R and all(R) else 1
 
-asyncio.run(main())
+
+def dmy(iso):
+    y, m, d = iso[:10].split("-")
+    return f"{int(d)}/{int(m)}/{y}"
+
+raise SystemExit(asyncio.run(main()))

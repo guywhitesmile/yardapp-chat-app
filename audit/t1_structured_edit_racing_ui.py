@@ -53,8 +53,8 @@ async def main():
             t = trip(a['id'])
             rec('racing: driver portal staff updated, tick kept', t and {s['id'] for s in t['staff']} >= {s['user_id'] for s in staff} and next(h for h in t['horses'] if h['id'] == a['id']).get('went') is True,
                 t and [s.get('name') for s in t['staff']])
-            dl = json_ok(call(TR, 'GET', f'/api/dailies2?date={today()}'))['groups']
-            hits = {k: [r.get('title') for r in v if a['id'] in (r.get('horse_ids') or [])] for k, v in dl.items()}
+            dd = json_ok(call(TR, 'GET', f'/api/dailies2?date={today()}'))
+            hits = {t.get('racecourse'): [h.get('name') for h in t.get('horses') or [] if h.get('id') == a['id']] for t in dd.get('trips') or []}  # racing shows as trip cards
             hits = {k: v for k, v in hits.items() if v}
             rec('racing: dailies have horse a (racing/transport)', bool(hits), hits)
             # lock: remove ticked horse a
@@ -70,3 +70,4 @@ async def main():
     print(f'RESULT {sum(RES)}/{len(RES)}')
 
 asyncio.run(main())
+raise SystemExit(0 if RES and all(RES) else 1)  # any failed check fails the suite

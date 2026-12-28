@@ -65,6 +65,8 @@ async def main():
         for f, s in (('vet_board', 'veterinary'), ('farrier', 'care')):
             h, op, m, nm = seeded[f]
             await go(p, f"/horses/{h['id']}?s={s}"); await p.wait_for_timeout(3500)
+            for tg in await p.locator('#root button[data-testid^=rec-card-][aria-expanded=false]').all():  # profile cards are closed by default
+                await tg.click(); await p.wait_for_timeout(150)
             t = await p.locator('body').inner_text()
             check(f'profile {f}: original entry + cancellation reason shown', f'AUDIT T1 {f} reason' in t, t[:0])
             check(f'profile {f}: cancelled word shown', 'ancel' in t)
@@ -116,3 +118,4 @@ async def main():
     print(f'T1 I65 UI {sum(R)} / {len(R)}')
 
 asyncio.run(main())
+raise SystemExit(0 if R and all(R) else 1)  # any failed check fails the suite

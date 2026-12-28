@@ -42,6 +42,8 @@ async def history(p,h,k,opt):
     await card.click()
     v=p.get_by_test_id('horse-view-'+sec)
     await v.wait_for(timeout=15000)
+    for t in await v.locator('button[data-testid^=rec-card-][aria-expanded=false]').all(): await t.click()
+    await v.wait_for(timeout=15000)
     # Assert a real rendered record, not a summary count or DB document.
     row=v.locator('[data-testid^="rec-"]').filter(has_text=re.compile(r'.+'))
     await row.first.wait_for(timeout=10000)

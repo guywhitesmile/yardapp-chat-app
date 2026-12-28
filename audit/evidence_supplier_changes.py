@@ -25,13 +25,14 @@ async def main():
     async with async_playwright() as pw:
         b = await pw.chromium.launch()
         c, p = await context(b, TRAINER); await p.set_viewport_size({"width": 390, "height": 860})
-        for sec, h, want, d in (("veterinary", hv, "rescheduled by vet", D(0)), ("veterinary", hv, "Moved from", D(2)), ("services", hf, "cancelled by farrier", D(0))):
+        # Changes to arrangements banner wording: "Rescheduled to <date> by vet · <name>" / "Cancelled by farrier · <name>"
+        for sec, h, want, d in (("veterinary", hv, "rescheduled to|by vet", D(0)), ("veterinary", hv, "Moved from", D(2)), ("services", hf, "cancelled by farrier", D(0))):
             await go(p, f"/dailies/c/{sec}?date={d}"); await p.wait_for_timeout(3500)
             await p.evaluate("() => document.querySelectorAll('button[aria-expanded=false]').forEach((b) => b.click())"); await p.wait_for_timeout(800)
             for t in await p.get_by_text(h["name"]).all():
                 pass
             txt = await p.locator("main, body").first.inner_text()
-            check(f"{sec} {d}: {h['name']} shows '{want}'", h["name"] in txt and want.lower() in txt.lower(), "")
+            check(f"{sec} {d}: {h['name']} shows '{want}'", h["name"] in txt and all(x.lower() in txt.lower() for x in want.split("|")), "")
             el = p.get_by_text(h["name"]).first
             if await el.count():
                 await el.scroll_into_view_if_needed()
@@ -47,3 +48,4 @@ async def main():
     print(f"SUPPLIER CHANGE CHECKS {sum(R)} / {len(R)}")
 
 asyncio.run(main())
+raise SystemExit(0 if R and all(R) else 1)  # any failed check fails the suite

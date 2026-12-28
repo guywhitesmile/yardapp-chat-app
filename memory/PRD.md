@@ -31,5 +31,7 @@ admin, trainer, accounts, barn_manager, racing_office, vet, hs_manager, yard_sta
 
 ## Runbook
 - Isolated tests: `python audit/audit_env.py setup && python audit/audit_env.py start && python audit/audit_env.py test` (local `yardapp_audit` DB only).
+- One rendered suite in a fresh isolated DB: `audit/run_fresh.sh <script.py>`; several: `audit/run_batch.sh a.py b.py ...` (one line per suite with its exit status; every audit suite exits 1 if any check fails).
+
 - Real-model AI check on fictional data: `audit/intel_eval.py` (isolated DB; costs about $0.06).
 - Preview and production are separate; production checks go through the deployer.

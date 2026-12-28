@@ -1,14 +1,24 @@
 """Vet Treatments & Medication three-level hierarchy: closed medication → three closed groups → horses in place; states survive background refresh; read-only."""
 import asyncio
 from playwright.async_api import async_playwright
-from independent_browser import context, go
+from independent_browser import context, go, horse, day, TR
+from datetime import date, timedelta
+from test_journeys import structured
 
 R = []
 def chk(name, ok, note=""):
     R.append(ok); print("PASS" if ok else "FAIL", name, note)
 
 
+def seed():
+    """One Peptizole starter, continuer and finisher today, so every group has horses whatever the date."""
+    D = lambda n: (date.fromisoformat(day()) + timedelta(days=n)).isoformat()
+    for a, b in ((0, 4), (-2, 2), (-4, 0)):
+        assert structured(TR, "peptizole", [{"horse_id": horse()["id"], "start_date": D(a), "last_date": D(b)}]).status_code == 200
+
+
 async def main():
+    seed()
     async with async_playwright() as pw:
         b = await pw.chromium.launch()
         c, p = await context(b, "audit_visiting_vet")
@@ -31,7 +41,7 @@ async def main():
             chk(f"L3 {t}: no horses visible until a group is tapped", await p.locator(f"[data-testid^=vet-phase-list-{t}_]").count() == 0)
         t = "peptizole"
         await p.get_by_test_id(f"med-phase-{t}_starters").click(); await p.get_by_test_id(f"med-phase-{t}_finishers").click()
-        st = p.get_by_test_id(f"vet-phase-list-{t}_starters"); fi = p.get_by_test_id(f"vet-phase-list-{t}_finishers")
+        st = p.get_by_test_id(f"vet-phase-list-{t}_starters"); fi = p.get_by_test_id(f"vet-phase-list-{t}_finishers").or_(p.get_by_test_id(f"vet-phase-empty-{t}_finishers"))  # no finishers that day: "No horses"
         cnt = int(await p.get_by_test_id(f"med-phase-count-{t}_starters").inner_text())
         rows = st.locator("[data-testid^=med-row-]")
         chk("L3 Starters opens in place with every horse", await rows.count() == cnt and p.url.rstrip("/").endswith(""), f"{await rows.count()} / {cnt}")
@@ -51,3 +61,4 @@ async def main():
     print(f"HIERARCHY CHECKS {sum(R)} / {len(R)}")
 
 asyncio.run(main())
+raise SystemExit(0 if R and all(R) else 1)  # any failed check fails the suite

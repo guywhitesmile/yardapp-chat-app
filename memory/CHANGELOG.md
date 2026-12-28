@@ -1002,3 +1002,11 @@
 - Docs: memory/DATABASE_OUTAGE_DETECTION.md (gap: no external alert on total DB outage).
 - Tests (isolated yardapp_audit + scratch DB): test_email_gate.py 32, test_restore_check_cleanup.py 7, + reliability/phase5/phase8 = 70 passed.
 
+
+## 2026-12-28 — Final targeted corrections + acceptance (audit branch audit/deep-acceptance-2026-12-28, commit 7e098f74)
+- App defect fixed: the three-dot menu offered Reschedule/Cancel/Not done/Reopen on work with no plan behind it (supplier "service requests" from free-text messages, e.g. "Clipping — full clip"), and saving always failed ("This work can't be changed here"). `ledger.dailies2` rows now carry `plan_backed`; `outcomes.options_for` offers nothing when it's False (Dailies + all portals). Ticking such work in the portals is unchanged.
+- Outdated tests fixed (app unchanged): independent_rendered_lifecycle (vet menu now `vet-daily-<procedure>-<row>-menu`; wait for the closed vet cards before opening; second expand pass for a late banner); evidence_horse_record_cards_ext (lone vet card closed; course log under "Dose d/m/yyyy to d/m/yyyy" + "n/total confirmed"; exits 1 on failure); independent_race_times_fixture ("Reserve n · TBC" intentional); independent_screen_to_screen (audit-branch version opens profile cards); t1_i65_overdue_cancel_ui (opens closed profile cards); vet_meds_hierarchy_browser (seeds its own starter/continuer/finisher).
+- Exit status: 19 audit scripts that printed failures but exited 0 now exit 1 on any failed check.
+- New suites: independent_busy_portals.py (6 portals × 360/390/430/820, 232 checks), independent_vet_reschedule_ui.py (24), independent_meds_history_ui.py (40). Helpers run_fresh.sh / run_batch.sh (each suite in a fresh yardapp_audit DB).
+- Known/unchanged: in the 5 job portals a lone card still opens on entry (existing portal behaviour, Driver Portal same); Henry's Dailies and horse profile cards always start closed. Cancelled supplier work leaves the supplier's portal list (existing); rescheduled work stays greyed with its reason.
+

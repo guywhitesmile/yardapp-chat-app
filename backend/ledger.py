@@ -636,6 +636,7 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
             groups.setdefault(GROUPS.get(o.get("category")) or o.get("group") or "other", []).append({
                 **row_mv, "version": o.get("version"),
                 "op_id": o["id"], "row_id": f"{o['id']}:{','.join(hids)}" if len(hids) < len(o.get("horse_ids") or []) else o["id"], "category": o.get("category"),
+                "plan_backed": any(lk.get("collection") == "plans" for lk in o.get("links") or []),
                 "horses": [hs.get(h, {}).get("name") for h in hids], "horse_ids": list(hids), "partial": o.get("partial", False),
                 "title": v.get("title") or o.get("title"), "state": st, "state_on_day": (day_state or "not_yet_reported") if past else st, "course_note": note_of(o),
                 "date": det.get("occurred_date"), "at": det.get("occurred_at"), "precision": det.get("occurred_precision"), "stage": o.get("stage"),

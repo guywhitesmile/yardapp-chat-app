@@ -37,3 +37,4 @@ async def main():
     print(f"SEDATION CHECKS {sum(R)} / {len(R)}")
 
 asyncio.run(main())
+raise SystemExit(0 if R and all(R) else 1)  # any failed check fails the suite

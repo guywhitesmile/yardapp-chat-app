@@ -180,3 +180,4 @@ async def main():
 
 if __name__ == "__main__":
     asyncio.run(main())
+    raise SystemExit(0 if RESULTS and all(r[2] == "PASS" for r in RESULTS) else 1)  # any failed step fails the suite

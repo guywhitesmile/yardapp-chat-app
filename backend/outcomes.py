@@ -168,8 +168,8 @@ def moved_info(op: dict, day: str) -> dict:
 
 def options_for(row: dict, member: dict, day: str) -> list:
     st = row.get("state")
-    if not can_manage(member, row.get("category")) or row.get("moved_to"):
-        return []
+    if not can_manage(member, row.get("category")) or row.get("moved_to") or row.get("plan_backed") is False:
+        return []  # only work with a plan behind it can be moved / cancelled here (the menu never offers what can't be saved)
     if st in ("planned", "rescheduled", "unconfirmed"):
         return ["reschedule", "cancel", "not_done"] + (["results_pending"] if row.get("category") == "vet" and not row.get("portal_pending") else [])
     if st in ("reported_completed", "verified_completed", "cancelled", "confirmed_not_done"):
