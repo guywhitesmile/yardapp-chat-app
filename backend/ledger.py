@@ -609,9 +609,12 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
     groups, changes = {}, {}
     for o in ops:
         touched = False
+        banner = set()  # horses whose work due this day was cancelled or moved away: told only in the banner ("*" = every horse)
         if o.get("category") in SUPPLIER_CATS:
             for c in oc.day_changes(o, date):
                 touched = touched or c["made_today"]
+                if c["from_date"] == date:
+                    banner |= set(c["horse_ids"] or ["*"])
                 changes.setdefault(GROUPS.get(o.get("category")) or o.get("group") or "other", []).append(
                     {**c, "horses": [hs.get(h, {}).get("name") for h in c["horse_ids"] or o.get("horse_ids") or []], "title": o.get("title"), "category": o.get("category"), "op_id": o["id"]})
         on_day = view_as_of(o, date) if past else None
@@ -624,6 +627,8 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
             if st in ("planned", "rescheduled") and (det.get("occurred_date") or "9999") < today_local():
                 st = "unconfirmed"
             row_mv = {k: x for k, x in mv.items() if k != "moved_to" or (det.get("occurred_date") or date) != date}
+            if o.get("category") in SUPPLIER_CATS and not member.get("_portal") and banner and ("*" in banner or banner & set(hids)):
+                continue  # Henry, any day incl. past ones: cancelled / moved-away work is in "Changes to arrangements", never also a work card
             if o.get("category") in SUPPLIER_CATS and not past and (
                     (det.get("occurred_date") or date) != date and not row_mv.get("moved_from") and not row_mv.get("moved_to") and touched  # only touched today: it belongs to its own day
                     or not member.get("_portal") and (row_mv.get("moved_to") or st == "cancelled")):  # Henry: told in the banner (portals keep them greyed)
