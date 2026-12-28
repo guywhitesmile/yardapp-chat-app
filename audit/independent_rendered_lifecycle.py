@@ -37,7 +37,7 @@ async def verify_history(p,h,k,reason,word):
     await p.get_by_test_id('horse-section-'+MAP[k][0]).click(timeout=15000)
     v=p.get_by_test_id('horse-view-'+MAP[k][0])
     await v.wait_for(timeout=15000)
-        for t in await v.locator('button[data-testid^=rec-card-][aria-expanded=false]').all(): await t.click()
+    for t in await v.locator('button[data-testid^=rec-card-][aria-expanded=false]').all(): await t.click()
     await v.get_by_text(word,exact=False).first.wait_for(timeout=10000)
     if not await v.get_by_text(reason,exact=False).count():
         # expand any operation or work card; reason must be reachable in the history

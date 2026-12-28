@@ -44,7 +44,7 @@ async def history(b):
         await p.get_by_test_id('horse-section-health').click()
         v=p.get_by_test_id('horse-view-health')
         await v.wait_for(timeout=15000)
-                for t in await v.locator('button[data-testid^=rec-card-][aria-expanded=false]').all(): await t.click()
+        for t in await v.locator('button[data-testid^=rec-card-][aria-expanded=false]').all(): await t.click()
         await v.get_by_text('Historical poultice 1095',exact=False).wait_for(timeout=20000)
         n=await v.locator('[data-testid^="rec-struct-"]').count();assert n>=1096,n
         record('Three-year horse history: 1096 individual bandage records accessible including oldest',True)
