@@ -56,7 +56,7 @@ def _dump(dbname: str) -> bytes:
     counts = {}
     with gzip.GzipFile(fileobj=buf, mode="wb") as gz:
         for c in sorted(src.list_collection_names()):
-            if c == RESTORE_HOLD:
+            if c in (RESTORE_HOLD, RESTORE_LOCK):
                 continue  # the throwaway restore-check copy is never part of a backup
             gz.write(bson.encode({"__c": c, "__new": True}))
             counts[c] = 0
@@ -78,6 +78,34 @@ async def backup(env: str, by: str) -> dict:
 
 
 RESTORE_HOLD = "zz_restorecheck_holding"  # never read by the app; emptied before and after every check
+RESTORE_LOCK = "zz_restorecheck_lock"  # one restore check at a time per database
+LOCK_S = 1800  # lease; renewed while a check is writing, so only a dead check's lock ever expires
+
+
+class RestoreBusy(RuntimeError):
+    pass
+
+
+def _lock(dbh, run: str) -> bool:
+    import time
+    from pymongo.errors import DuplicateKeyError
+    now = time.time()
+    try:
+        dbh[RESTORE_LOCK].insert_one({"_id": "lock", "run": run, "until": now + LOCK_S})
+        return True
+    except DuplicateKeyError:  # taken: only an expired (interrupted) lease may be taken over
+        return dbh[RESTORE_LOCK].update_one({"_id": "lock", "until": {"$lt": now}}, {"$set": {"run": run, "until": now + LOCK_S}}).modified_count == 1
+
+
+def sweep_restore_leftovers(dbname: str) -> int:
+    """After an interrupted check (server restart, crash): if no live check holds the lock, empty the holding collection."""
+    dbh, run = _sync[dbname], f"sweep-{uid()}"
+    if not dbh[RESTORE_HOLD].estimated_document_count() or not _lock(dbh, run):
+        return 0
+    try:
+        return dbh[RESTORE_HOLD].delete_many({}).deleted_count
+    finally:
+        dbh[RESTORE_LOCK].delete_one({"_id": "lock", "run": run})
 
 
 def _restore_check(raw: bytes, src: str) -> dict:
@@ -88,24 +116,34 @@ def _restore_check(raw: bytes, src: str) -> dict:
     import gzip
     import io
     import bson
-    hold = _sync[src][RESTORE_HOLD]
+    import time
+    dbh, run = _sync[src], uid()
+    hold = dbh[RESTORE_HOLD]
     if hold.name != RESTORE_HOLD:
         raise RuntimeError("refused: restore target must be the separate holding collection")
-    hold.delete_many({})  # the throwaway restore-check copy only
-    seen, batch = set(), []
-    for rec in bson.decode_file_iter(gzip.GzipFile(fileobj=io.BytesIO(raw))):
-        seen.add(rec["__c"])
-        if rec.get("__new"):
-            continue
-        batch.append({"c": rec["__c"], "d": rec["d"]})
-        if len(batch) >= 500:
+    if not _lock(dbh, run):
+        raise RestoreBusy("another restore check is already running on this database")
+    try:
+        hold.delete_many({})  # leftovers of an interrupted check; we hold the lock so no other check is using them
+        seen, batch = set(), []
+
+        def flush():
             hold.insert_many(batch, ordered=False, bypass_document_validation=True)
-            batch = []
-    if batch:
-        hold.insert_many(batch, ordered=False, bypass_document_validation=True)
-    got = {c: 0 for c in seen} | {r["_id"]: r["n"] for r in hold.aggregate([{"$group": {"_id": "$c", "n": {"$sum": 1}}}])}
-    hold.delete_many({})
-    return got
+            dbh[RESTORE_LOCK].update_one({"_id": "lock", "run": run}, {"$set": {"until": time.time() + LOCK_S}})
+        for rec in bson.decode_file_iter(gzip.GzipFile(fileobj=io.BytesIO(raw))):
+            seen.add(rec["__c"])
+            if rec.get("__new"):
+                continue
+            batch.append({"c": rec["__c"], "d": rec["d"], "run": run})
+            if len(batch) >= 500:
+                flush()
+                batch = []
+        if batch:
+            flush()
+        return {c: 0 for c in seen} | {r["_id"]: r["n"] for r in hold.aggregate([{"$match": {"run": run}}, {"$group": {"_id": "$c", "n": {"$sum": 1}}}])}
+    finally:  # always, even when the check fails part-way
+        hold.delete_many({"run": run})
+        dbh[RESTORE_LOCK].delete_one({"_id": "lock", "run": run})
 
 
 async def restore_test(backup_id: str, by: str) -> dict:
@@ -257,7 +295,10 @@ async def backup_now(body: dict | None = None, member: dict = Depends(admin)):
 
 @router.post("/admin/security/restore-test")
 async def api_restore_test(body: dict, member: dict = Depends(admin)):
-    return await restore_test(body["backup_id"], member["user_id"])
+    try:
+        return await restore_test(body["backup_id"], member["user_id"])
+    except RestoreBusy:
+        raise HTTPException(409, "A restore check is already running. Try again in a few minutes.")
 
 
 async def _scheduled(run_id: str, by: str = "schedule"):
@@ -270,6 +311,9 @@ async def _scheduled(run_id: str, by: str = "schedule"):
         try:
             b = await backup(env, by)
             try:
+                t = await restore_test(b["id"], by)
+            except RestoreBusy:  # a manual check is running right now: wait for it rather than collide
+                await asyncio.sleep(120)
                 t = await restore_test(b["id"], by)
             except Exception as e:  # one retry; a second failure is recorded
                 log.warning("restore test retry after: %s", e)

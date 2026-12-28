@@ -995,3 +995,10 @@
 ## 2026-12-28 — Going Racing name search: start-of-name matching
 - StructuredInput `nameHits`: Driver and Staff boxes match only where a first name or surname (or O'/hyphen part) starts with the typed text; full-name starts ranked first; accents ignored (sean → Seán). Max 8 unchanged.
 
+
+## 2026-12-28 — Email gate fails closed; restore-check cleanup
+- `emailer.production_identity()`: send only if ALL hold: DB_NAME exactly `yardapp-stage-test_database` (confirmed from live deployment) and matches the connected db; REACT_APP_BACKEND_URL == https://yardapp-stage.emergent.host; pk_live_ + sk_live_ Clerk keys; remote Mongo host; no preview/test markers (preview_endpoint, code_server_password, job_id, heartbeat_token, PYTEST_CURRENT_TEST). Any exception → blocked. Block reason logged in `email.blocked`.
+- `security._restore_check`: per-run tag + lease lock (`zz_restorecheck_lock`, 30 min, renewed per batch); cleanup in `finally`; concurrent check → `RestoreBusy` (HTTP 409 manual; scheduled waits 2 min, retries); expired lock taken over and leftovers cleared; startup `sweep_restore_leftovers`. Lock/holding never in backups.
+- Docs: memory/DATABASE_OUTAGE_DETECTION.md (gap: no external alert on total DB outage).
+- Tests (isolated yardapp_audit + scratch DB): test_email_gate.py 32, test_restore_check_cleanup.py 7, + reliability/phase5/phase8 = 70 passed.
+

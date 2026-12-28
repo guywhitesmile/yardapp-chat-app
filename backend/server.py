@@ -192,6 +192,9 @@ async def startup():
         app.state.bg.append(asyncio.create_task(per_env(env)))
     app.state.index_task = app.state.bg[0]
     CURRENT_ENV.set("main")
+    for name in {ENVS["main"], ENVS["replay"]}:  # throwaway records left by a restore check this restart interrupted
+        with suppress(Exception):
+            await asyncio.to_thread(security.sweep_restore_leftovers, name)
     with suppress(Exception):
         await reliability.record_boot()
     app.state.bg.append(asyncio.create_task(reliability.monitor_loop(app.state.stop)))
