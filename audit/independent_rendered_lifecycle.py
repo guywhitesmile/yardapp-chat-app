@@ -12,7 +12,9 @@ async def open_daily(p,h,k,d):
         t=p.get_by_test_id(card+'-toggle').filter(visible=True).first
         await t.wait_for(timeout=15000)
         if await t.get_attribute('aria-expanded')=='false': await t.click()
-    await p.get_by_text(h['name'],exact=False).first.wait_for(timeout=15000)
+    await p.wait_for_timeout(500)
+    await p.evaluate("() => document.querySelectorAll('button[data-testid$=-toggle][aria-expanded=false], [data-testid=arrangement-changes-row][aria-expanded=false]').forEach(b=>b.click())")
+    await p.get_by_text(h['name'],exact=False).locator('visible=true').first.wait_for(timeout=15000)
 async def change(p,h,k,d,action,reason,new=None):
     await open_daily(p,h,k,d)
     groups=req(TR,'/api/dailies2?date='+d)['groups']
@@ -34,6 +36,8 @@ async def verify_history(p,h,k,reason,word):
     await go(p,'/horses/'+h['id'])
     await p.get_by_test_id('horse-section-'+MAP[k][0]).click(timeout=15000)
     v=p.get_by_test_id('horse-view-'+MAP[k][0])
+    await v.wait_for(timeout=15000)
+        for t in await v.locator('button[data-testid^=rec-card-][aria-expanded=false]').all(): await t.click()
     await v.get_by_text(word,exact=False).first.wait_for(timeout=10000)
     if not await v.get_by_text(reason,exact=False).count():
         # expand any operation or work card; reason must be reachable in the history

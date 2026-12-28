@@ -70,7 +70,7 @@ async def main():
             n = await p.locator('[data-testid^=structured-entry-]').filter(has_not=p.locator('button[data-testid]')).count()
             ents = await p.locator('[data-testid=structured-entry-list] [data-testid^=structured-entry-edit-]').count()
             rec('vet: sheet editing note + Save changes + 2 horses', note == 'Editing your message' and post == 'Save changes' and ents == 2, f'{note!r} {post!r} entries={ents}')
-            await p.screenshot(path='/app/audit/t1_shots/vet_sheet.png'); 
+            await p.screenshot(path='/tmp/yardapp-t1-shots/vet_sheet.png'); 
             await p.get_by_test_id('structured-entry-edit-1').click(); await p.wait_for_timeout(300)
             await chip(p, 'procedure', 'X-ray'); await p.get_by_test_id('structured-field-xray_of').fill('TEST left fore')
             await p.get_by_test_id('structured-add-another').click(); await p.wait_for_timeout(300)
@@ -90,7 +90,7 @@ async def main():
             # title row inline
             tb = await card.locator('[data-testid=msg-structured] p').first.bounding_box(); eb = await ed.bounding_box()
             rec('vet: Edited inline at right of title', abs((tb['y'] + tb['height'] / 2) - (eb['y'] + eb['height'] / 2)) < 4 and eb['x'] > tb['x'] + tb['width'] / 2, f'title={tb} ed={eb}')
-            await card.screenshot(path='/app/audit/t1_shots/vet_card_edited.png')
+            await card.screenshot(path='/tmp/yardapp-t1-shots/vet_card_edited.png')
             # flow-through
             rb = rows('vet', 'audit_visiting_vet', b['id']); rcc = rows('vet', 'audit_visiting_vet', c['id'])
             rec('vet: portal b=X-ray only, c added', len(rb) == 1 and 'X-ray' in rb[0]['title'] and len(rcc) == 1, [x['title'] for x in rb])
@@ -107,7 +107,7 @@ async def main():
             sheet_open = await p.get_by_test_id('structured-sheet').is_visible()
             rec('lock: 409 + toast names horse + sheet back', r.status == 409 and any(a['name'] in t for t in toast) and sheet_open, f'status={r.status} toast={toast} entries={ents}')
             rec('lock: sheet restored with 3 horses (unchanged)', ents == 3, ents)
-            await p.screenshot(path='/app/audit/t1_shots/lock_toast.png')
+            await p.screenshot(path='/tmp/yardapp-t1-shots/lock_toast.png')
             # other horse editable in same sheet: restore a by closing & reopen, change c
             await p.keyboard.press('Escape'); await p.wait_for_timeout(300)
             if await p.get_by_test_id('structured-sheet').is_visible():
@@ -133,7 +133,7 @@ async def main():
             rec('temps: monitoring old withdrawn, new live; removed horse withdrawn', ('39.1', False) in ms and ('38.0', True) in ms and all(m2), f'{ms} {m2}')
             # --- Antepsin dates table: edit last date via UI ---
             await open_menu(p, mm['id']); await p.get_by_test_id('msg-edit').click(); await p.get_by_test_id('structured-sheet').wait_for()
-            await p.screenshot(path='/app/audit/t1_shots/antepsin_sheet.png')
+            await p.screenshot(path='/tmp/yardapp-t1-shots/antepsin_sheet.png')
             await p.get_by_test_id('structured-entry-edit-0').click(); await p.wait_for_timeout(300)
             r = None
             try:
@@ -157,7 +157,7 @@ async def main():
                     f"{r.status} {[x.get('end_date') for x in live]}")
                 v = json_ok(call(TR, 'GET', f'/api/meds/day?date={D(2)}'))
                 rec('antepsin: meds dailies has day 4', any(rw['horse']['id'] == md['id'] for s in v['sections'] for rw in s['rows']))
-                await card.screenshot(path='/app/audit/t1_shots/antepsin_card.png')
+                await card.screenshot(path='/tmp/yardapp-t1-shots/antepsin_card.png')
             # --- Normal text edit ---
             if await p.get_by_test_id('structured-sheet').is_visible():
                 await go(p, '/chat/' + WORK); await p.get_by_test_id('structured-bar').wait_for(timeout=25000); await p.wait_for_timeout(1500)
@@ -174,13 +174,13 @@ async def main():
                     cut = await fits(p, f'{lbl} 390x{vh}')
                     rec(f'preview faded {lbl} 390x{vh}', bool(cut))
                     rec(f'Edit visible {lbl} 390x{vh}', await p.get_by_test_id('msg-edit').count() == 1 if 'structured' in lbl else True)
-                    await p.screenshot(path=f'/app/audit/t1_shots/menu_{lbl.replace(" ", "_")}_{vh}.png')
+                    await p.screenshot(path=f'/tmp/yardapp-t1-shots/menu_{lbl.replace(" ", "_")}_{vh}.png')
                     await p.mouse.click(5, 5); await p.wait_for_timeout(600)
                     if await p.get_by_test_id('message-menu').count():
                         await p.keyboard.press('Escape'); await p.wait_for_timeout(300)
         except Exception:
             traceback.print_exc(); rec('trainer flow crashed', False)
-            await p.screenshot(path='/app/audit/t1_shots/crash.png')
+            await p.screenshot(path='/tmp/yardapp-t1-shots/crash.png')
         await ctx.close()
         # --- staff permission ---
         ctx, p = await context(br, STAFF)

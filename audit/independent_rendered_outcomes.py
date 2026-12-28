@@ -12,6 +12,8 @@ async def actual_history(p,h,k,notes,result):
     await go(p,'/horses/'+h['id'])
     await p.get_by_test_id('horse-section-'+MAP[k][0]).click(timeout=15000)
     v=p.get_by_test_id('horse-view-'+MAP[k][0])
+    await v.wait_for(timeout=15000)
+        for t in await v.locator('button[data-testid^=rec-card-][aria-expanded=false]').all(): await t.click()
     row=v.locator('[data-testid^="rec-work-"]').filter(has_text=notes).first
     await row.wait_for(timeout=15000)
     assert 'Done' in await row.inner_text()

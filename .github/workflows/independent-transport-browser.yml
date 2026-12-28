@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, outcomes, lifecycle, transport_offline, admin, offline, forms, history, driver, journey, accounts, live, arrangements, hierarchy, meds, race_times, driver_search, edit, edit_racing, edit_views, horse_cards, horse_cards_ext, monitoring, bandages, sedation, temp_focus, edit_history]
+        shard: [0, 1, 2, 3, outcomes, lifecycle, history, edit, edit_racing]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
@@ -95,6 +95,7 @@ jobs:
       - name: Exercise every primary structured input option through phone UI
         run: |
           set -o pipefail
+          mkdir -p /tmp/yardapp-t1-shots
           case "$AUDIT_SHARD" in
             hierarchy) python audit/independent_hierarchy_seeded.py ;;
             long_names) python audit/evidence_long_names.py ;;

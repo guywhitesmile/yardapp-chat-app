@@ -41,7 +41,7 @@ async def main():
             pa = await p.get_by_test_id(f'racing-horse-{a["id"]}').get_attribute('class'); pb = await p.get_by_test_id(f'racing-horse-{b["id"]}').get_attribute('class')
             rec('racing: sheet shows both horses selected', 'bg-[#1f3a2e]' in pa and 'bg-[#1f3a2e]' in pb)
             rec('racing: current staff shown', await p.get_by_test_id(f'racing-staff-{staff[0]["user_id"]}').count() == 1)
-            await p.screenshot(path='/app/audit/t1_shots/racing_sheet.png')
+            await p.screenshot(path='/tmp/yardapp-t1-shots/racing_sheet.png')
             await p.get_by_test_id('racing-staff-search').fill(staff[1]['name'][:4] if staff[1].get('name') else '')
             await p.get_by_test_id(f'racing-staff-option-{staff[1]["user_id"]}').click(); await p.wait_for_timeout(300)
             r = await save(p); rec('racing: staff edit PUT 200', r.status == 200, r.status)
@@ -49,7 +49,7 @@ async def main():
             card = p.locator(f'#msg-{m["id"]}')
             st = await card.get_by_test_id('msg-racing-staff').inner_text()
             rec('racing: card shows both staff + Edited', await card.get_by_test_id('msg-structured-edited').count() == 1 and all((s.get('name') or '').split(' ')[0] in st for s in staff), st)
-            await card.screenshot(path='/app/audit/t1_shots/racing_card.png')
+            await card.screenshot(path='/tmp/yardapp-t1-shots/racing_card.png')
             t = trip(a['id'])
             rec('racing: driver portal staff updated, tick kept', t and {s['id'] for s in t['staff']} >= {s['user_id'] for s in staff} and next(h for h in t['horses'] if h['id'] == a['id']).get('went') is True,
                 t and [s.get('name') for s in t['staff']])
@@ -64,7 +64,7 @@ async def main():
             toast = await p.locator('[data-sonner-toast]').all_inner_texts()
             rec('racing lock: 409 + toast names horse', r.status == 409 and any(a['name'] in x for x in toast), toast)
         except Exception:
-            traceback.print_exc(); rec('crash', False); await p.screenshot(path='/app/audit/t1_shots/racing_crash.png')
+            traceback.print_exc(); rec('crash', False); await p.screenshot(path='/tmp/yardapp-t1-shots/racing_crash.png')
         # vet portal UI + horse profile quick look
         await ctx.close(); await br.close()
     print(f'RESULT {sum(RES)}/{len(RES)}')
