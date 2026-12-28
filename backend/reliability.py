@@ -9,16 +9,23 @@ from html import escape
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from core import db, uid, now_iso, now_dt, log, find_all, require_perm, active_member
+from core import db, uid, now_iso, now_dt, log, find_all, require_perm, active_member, ENV
 
 router = APIRouter(prefix="/api")
 TICK_S = int(os.environ.get("RELIABILITY_TICK_S", "60"))
 STUCK_S = int(os.environ.get("RELIABILITY_STUCK_S", "1800"))
-REALERT_S = 6 * 3600
+OPEN_AFTER, RESOLVE_AFTER = 2, 3  # consecutive failing checks before a problem is real; consecutive good checks before it is really fixed
+DIGEST_HOUR = 8  # one daily reminder of anything still unresolved, Dublin time
 HOST = socket.gethostname()
+HOLDER = f"{HOST}/{os.getpid()}"
+ENV_LABEL = "Production" if ENV == "live" else "Preview (test copy)"
+# reliability emails come from production only; a preview / test copy only shows its problems on its own health screen
+EMAILS_ON = ENV == "live" or os.environ.get("RELIABILITY_EMAIL_NON_PRODUCTION") == "1"
 LABELS = {"database": "Database", "restarts": "Server restarts", "structured_records": "Horse records from structured messages",
           "notifications": "Message notifications", "message_processing": "Message processing", "phones": "Unsent items on phones",
-          "monitor": "Monitoring itself", "ai_review": "AI review of the chats", "yard_clock": "Scheduled jobs (backup, reminders, AI, summary)"}
+          "monitor": "Monitoring itself", "ai_review": "AI review of the chats", "yard_clock": "Scheduled jobs (reminders, AI, summary, HRI declarations)",
+          "backup": "Backup and restore check", "hri_horse_sync": "HRI horse sync", "hri_declarations": "HRI declarations", "hri_results": "HRI race results",
+          "wheniwork": "When I Work staff sync"}
 
 
 def ago(seconds: int) -> str:
@@ -61,7 +68,33 @@ async def repair() -> dict:
         if (await db.messages.find_one({"id": m["id"]}, {"_id": 0, "push_pending": 1}) or {}).get("push_pending") is False:
             fixed["push"] += 1
             await event("repair.push", "Notifications sent for a message whose notification step was interrupted", message_id=m["id"])
-    return fixed
+    return fixed | {"superseded": await _superseded_jobs()}
+
+
+async def _per_message_reading_on() -> bool:
+    """Per-message AI reading only runs when it is switched on and the contextual intelligence review is not doing the job."""
+    from core import get_config
+    import intelligence
+    return bool((await get_config("ai_processing", {"enabled": False}) or {}).get("enabled")) and not (await intelligence.settings()).get("enabled")
+
+
+async def _superseded_jobs() -> int:
+    """While the contextual intelligence review is on, per-message reading never runs (by design). A per-message job left queued for a
+    message the review has already covered is closed as superseded: the review recorded that message, so nothing is lost or redone."""
+    import intelligence
+    if not (await intelligence.settings()).get("enabled"):
+        return 0
+    cp = (await db.intelligence_state.find_one({"_id": "checkpoint"}) or {}).get("through")
+    if not cp:
+        return 0
+    n = 0
+    for j in await find_all("processing_jobs", {"status": "queued", "run_at": {"$lt": ago(1800)}, "msg_at": {"$lte": cp}}, limit=200, proj={"_id": 0, "id": 1, "msg_at": 1, "message_id": 1}):
+        run = await db.intelligence_runs.find_one({"status": "done", "end": {"$gte": j["msg_at"]}}, {"_id": 0, "id": 1}, sort=[("end", 1)]) or {"id": f"checkpoint {cp}"}
+        if run and (await db.processing_jobs.update_one({"id": j["id"], "status": "queued"}, {"$set": {"status": "done", "finished_at": now_iso(), "superseded_by": run["id"],
+                                                       "error": "superseded: covered by the contextual intelligence review", "token": None}})).modified_count:
+            n += 1
+            await event("repair.superseded", "A queued per-message reading was closed: the contextual review had already covered that message", message_id=j["message_id"], run_id=run["id"])
+    return n
 
 
 async def checks() -> dict:
@@ -82,7 +115,7 @@ async def checks() -> dict:
     dead = await db.jobs.count_documents({"type": "push_send", "status": "dead", "created_at": {"$gt": ago(3600)}})
     bad = late_push + overdue + dead
     out["notifications"] = (bad == 0, f"{late_push} message(s) not notified after 10 min, {overdue} overdue push(es), {dead} push(es) given up in the last hour" if bad else "Up to date")
-    backlog = await db.processing_jobs.count_documents({"status": "queued", "run_at": {"$lt": ago(1800)}})
+    backlog = await db.processing_jobs.count_documents({"status": "queued", "run_at": {"$lt": ago(1800)}}) if await _per_message_reading_on() else 0
     out["message_processing"] = (backlog == 0, f"{backlog} message(s) waiting over 30 min to be read for horse data" if backlog else "Up to date")
     stuck = await find_all("client_reports", {"oldest_unsent_at": {"$lt": ago(STUCK_S)}, "reported_at": {"$gt": ago(600)}}, limit=20)
     out["phones"] = (not stuck, "; ".join(f"{s.get('user_name') or 'A phone'}: {s.get('unsent', 0)} item(s) unsent since {s['oldest_unsent_at'][:16].replace('T', ' ')} UTC" for s in stuck)
@@ -129,7 +162,9 @@ async def scheduled_checks() -> dict:
                             + ("" if ok or not lr else f"; last run {lr.get('status')}: {str(lr.get('detail') or '')[:160]}"))
     tick = await db.clock_state.find_one({"_id": "tick"})
     if tick:  # once the yard clock has started, a silent clock or a failed job is an alert
-        bad = [r["run_id"] for r in await db.cron_runs.find({"run_id": {"$regex": "^clock:"}, "status": "failed", "at": {"$gte": ago(86400)}}, {"_id": 0, "run_id": 1}).to_list(20)]
+        # a failed backup is reported once, under Backup — not again here as a failed scheduled job
+        bad = [r["run_id"] for r in await db.cron_runs.find({"run_id": {"$regex": "^clock:"}, "kind": {"$ne": "backup"}, "status": "failed", "at": {"$gte": ago(86400)}},
+                                                           {"_id": 0, "run_id": 1}).to_list(20) if not r["run_id"].startswith("clock:backup:")]
         ok = not _stale(tick["at"], 0.75) and not bad
         out["yard_clock"] = (ok, "Scheduled jobs running" if ok else ("Scheduler has not ticked for over 45 minutes" if _stale(tick["at"], 0.75) else f"Failed: {', '.join(bad)}"))
     last = await db.cron_runs.find_one({"kind": "backup", "status": {"$in": ["done", "failed"]}}, {"_id": 0}, sort=[("at", -1)])
@@ -140,46 +175,100 @@ async def scheduled_checks() -> dict:
     return out
 
 
-async def _email(opened: list, recovered: list):
+async def _email(kind: str, items: list):
+    """kind: new (problems found just now), daily (everything still unresolved) or recovered. Every email names the environment."""
     to = (os.environ.get("RELIABILITY_ALERT_EMAIL") or "").strip()
-    if not to or not (opened or recovered):
-        return
+    if not to or not items:
+        return False
+    if not EMAILS_ON:
+        await event("alert.email_suppressed", f"{ENV_LABEL}: {kind} email not sent (reliability emails come from production only)")
+        return False
     from emailer import send_email, EMAIL_FROM_NAME
-    rows = "".join(f'<tr><td style="padding:6px 0;color:#991b1b"><strong>Problem:</strong> {escape(LABELS.get(a["key"], a["key"]))} — {escape(a["detail"])}</td></tr>' for a in opened)
-    rows += "".join(f'<tr><td style="padding:6px 0;color:#166534"><strong>Recovered:</strong> {escape(LABELS.get(a["key"], a["key"]))}</td></tr>' for a in recovered)
-    subject = f"{EMAIL_FROM_NAME} alert: {len(opened)} problem(s) need attention" if opened else f"{EMAIL_FROM_NAME}: recovered"
+    colour = "#166534" if kind == "recovered" else "#991b1b"
+    rows = "".join(f'<tr><td style="padding:6px 0;color:{colour}"><strong>{escape(LABELS.get(a["key"], a["key"]))}</strong> — {escape(a.get("detail") or "")}'
+                   + (f'<br><span style="color:#6b7280;font-size:12px">since {escape(a["opened_at"][:16].replace("T", " "))} UTC</span>' if kind == "daily" and a.get("opened_at") else "")
+                   + "</td></tr>" for a in items)
+    head = {"new": f"New problem{'s' if len(items) > 1 else ''} found", "daily": f"Daily reminder: {len(items)} problem(s) still unresolved",
+            "recovered": f"Recovered: {len(items)} problem(s) fixed"}[kind]
+    subject = f"[{ENV_LABEL}] {EMAIL_FROM_NAME} — {head}" + (f": {LABELS.get(items[0]['key'], items[0]['key'])}" if len(items) == 1 and kind != "daily" else "")
     html = (f'<table role="presentation" width="100%"><tr><td style="padding:24px;font-family:Arial,sans-serif;font-size:14px;color:#1f3a2e">'
-            f'<p>YardApp reliability monitor ({escape(now_iso()[:16].replace("T", " "))} UTC):</p><table role="presentation">{rows}</table>'
-            f'<p>Open YardApp → You → Admin → health for details.</p>'
+            f'<p style="font-size:13px;color:#374151"><strong>Environment: {escape(ENV_LABEL)}</strong> · server {escape(HOST)} · database {escape(os.environ.get("DB_NAME", ""))}</p>'
+            f'<p><strong>{escape(head)}</strong> ({escape(now_iso()[:16].replace("T", " "))} UTC)</p><table role="presentation">{rows}</table>'
+            + ('<p>You will get one reminder a day while anything stays unresolved, and one email when each problem is fixed.</p>' if kind != "recovered" else "")
+            + f'<p>Open YardApp → You → Admin → health for details.</p>'
             f'<p style="font-size:12px;color:#888">Sent automatically by {escape(EMAIL_FROM_NAME)}. We never ask for your password by email.</p></td></tr></table>')
     try:
-        await send_email(to=[to], subject=subject, html=html, idempotency_key=f"rel-{uid()}")
-        await event("alert.emailed", f"{len(opened)} problem(s), {len(recovered)} recovery(ies) emailed")
+        await send_email(to=[to], subject=subject, html=html, idempotency_key=f"rel-{kind}-{uid()}")
+        await event("alert.emailed", f"{ENV_LABEL}: {kind} email, {len(items)} item(s)", kind=kind, keys=[a["key"] for a in items])
+        return True
     except Exception as e:
         await event("alert.email_failed", str(getattr(e, "detail", e)))
+        return False
 
 
-async def tick() -> dict:
+async def _lead() -> bool:
+    """Only one monitor sends alerts, however many server processes run: the one holding a short lease."""
+    from pymongo.errors import DuplicateKeyError
+    try:
+        await db.monitor_lease.find_one_and_update({"_id": "reliability", "$or": [{"holder": HOLDER}, {"until": {"$lt": now_iso()}}]},
+                                                   {"$set": {"holder": HOLDER, "until": (now_dt() + timedelta(seconds=TICK_S * 3)).isoformat()}}, upsert=True)
+        return True
+    except DuplicateKeyError:
+        return False  # another process holds the lease
+
+
+async def tick(force: bool = False) -> dict:
+    if not force and not await _lead():
+        return {"skipped": "another process is the active monitor"}
     fixed = await repair()
     res = await checks()
-    opened, recovered = [], []
+    new, recovered = [], []
     for key, (ok, detail) in res.items():
-        a = await db.reliability_alerts.find_one({"key": key}, {"_id": 0})
+        a = await db.reliability_alerts.find_one({"key": key}, {"_id": 0}) or {}
         if not ok:
-            due = not a or a["status"] != "open" or (a.get("emailed_at") or "") < ago(REALERT_S)
-            await db.reliability_alerts.update_one({"key": key}, {"$set": {"key": key, "status": "open", "detail": detail, "last_at": now_iso(),
-                                                   **({"opened_at": now_iso()} if not a or a["status"] != "open" else {}), **({"emailed_at": now_iso()} if due else {})}}, upsert=True)
-            if not a or a["status"] != "open":
+            fails = (a.get("fails") or 0) + 1
+            st = a.get("status") if a.get("status") in ("open", "pending") else "pending"
+            up = {"key": key, "detail": detail, "last_at": now_iso(), "fails": fails, "oks": 0, "status": st}
+            if st == "pending" and fails >= OPEN_AFTER:  # a real problem now, not a one-off blip
+                up.update(status="open", opened_at=now_iso(), notified=False)
                 await event("alert.opened", f"{LABELS.get(key, key)}: {detail}", key=key)
-            if due:
-                opened.append({"key": key, "detail": detail})
-        elif a and a["status"] == "open":
-            await db.reliability_alerts.update_one({"key": key}, {"$set": {"status": "resolved", "resolved_at": now_iso(), "detail": detail}})
-            await event("alert.resolved", f"{LABELS.get(key, key)} recovered", key=key)
-            recovered.append({"key": key})
-    await _email(opened, recovered)
-    await db.system_events.update_one({"type": "monitor.last_tick"}, {"$set": {"type": "monitor.last_tick", "at": now_iso(), "host": HOST}}, upsert=True)
+                new.append(up)
+            await db.reliability_alerts.update_one({"key": key}, {"$set": up}, upsert=True)
+        elif a.get("status") in ("open", "pending"):
+            oks = (a.get("oks") or 0) + 1
+            if a["status"] == "pending" or oks >= RESOLVE_AFTER:  # genuinely fixed: good for several checks in a row
+                await db.reliability_alerts.update_one({"key": key}, {"$set": {"status": "resolved", "resolved_at": now_iso(), "detail": detail, "fails": 0, "oks": oks}})
+                if a["status"] == "open":
+                    await event("alert.resolved", f"{LABELS.get(key, key)} recovered", key=key)
+                    if a.get("notified", bool(a.get("emailed_at"))):
+                        recovered.append({"key": key, "detail": detail})
+            else:
+                await db.reliability_alerts.update_one({"key": key}, {"$set": {"oks": oks}})
+    if new and await _email("new", new):
+        await db.reliability_alerts.update_many({"key": {"$in": [a["key"] for a in new]}}, {"$set": {"notified": True, "emailed_at": now_iso()}})
+    if recovered:
+        await _email("recovered", recovered)
+    await _daily_reminder()
+    await db.system_events.update_one({"type": "monitor.last_tick"}, {"$set": {"type": "monitor.last_tick", "at": now_iso(), "host": HOST, "holder": HOLDER}}, upsert=True)
     return {"fixed": fixed, "checks": {k: {"ok": v[0], "detail": v[1]} for k, v in res.items()}}
+
+
+async def _daily_reminder():
+    """At most one email a day listing everything still unresolved (problems first found today were already emailed)."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from pymongo.errors import DuplicateKeyError
+    loc = datetime.now(ZoneInfo("Europe/Dublin"))
+    if loc.hour < DIGEST_HOUR:
+        return
+    day = loc.strftime("%Y-%m-%d")
+    try:  # claimed once per Dublin day, atomically, whichever process gets there first
+        await db.monitor_lease.update_one({"_id": "daily_reminder", "day": {"$ne": day}}, {"$set": {"day": day, "at": now_iso()}}, upsert=True)
+    except DuplicateKeyError:
+        return
+    still = await find_all("reliability_alerts", {"status": "open", "opened_at": {"$lt": ago(12 * 3600)}}, sort=[("opened_at", 1)], limit=30)
+    if still and await _email("daily", still):
+        await db.reliability_alerts.update_many({"key": {"$in": [a["key"] for a in still]}}, {"$set": {"notified": True, "reminded_at": now_iso()}})
 
 
 async def monitor_loop(stop: asyncio.Event):
@@ -228,4 +317,4 @@ async def status(admin: dict = Depends(require_perm("system.admin"))):
 
 @router.post("/admin/reliability/check")
 async def check_now(admin: dict = Depends(require_perm("system.admin"))):
-    return await tick()
+    return await tick(force=True)

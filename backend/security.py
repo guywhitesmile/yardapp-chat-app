@@ -56,6 +56,8 @@ def _dump(dbname: str) -> bytes:
     counts = {}
     with gzip.GzipFile(fileobj=buf, mode="wb") as gz:
         for c in sorted(src.list_collection_names()):
+            if c == RESTORE_HOLD:
+                continue  # the throwaway restore-check copy is never part of a backup
             gz.write(bson.encode({"__c": c, "__new": True}))
             counts[c] = 0
             for d in src[c].find({}):
@@ -75,17 +77,20 @@ async def backup(env: str, by: str) -> dict:
     return {k: v for k, v in rec.items() if k != "path"}
 
 
+RESTORE_HOLD = "zz_restorecheck_holding"  # never read by the app; emptied before and after every check
+
+
 def _restore_check(raw: bytes, src: str) -> dict:
-    """Writes every record of the backup back into the separate <db>_restorecheck database and reads it back, counting per
-    collection. All records go into one holding collection (tagged with their collection) so the check never opens dozens of
-    new database files on the live server. The live database is never written."""
+    """Writes every record of the backup into one separate throwaway holding collection and reads it back, counting per
+    collection. It lives inside the app's own database because the production database account may only use that one
+    database (a separate <db>_restorecheck database was refused with MongoDB code 13 Unauthorized). No live collection is
+    ever written: the records only go into the holding collection, tagged with where they came from."""
     import gzip
     import io
     import bson
-    tgt = f"{src}_restorecheck"
-    if tgt == src or not tgt.endswith("_restorecheck"):
-        raise RuntimeError("refused: restore target must be the separate _restorecheck database")
-    hold = _sync[tgt]["restored"]
+    hold = _sync[src][RESTORE_HOLD]
+    if hold.name != RESTORE_HOLD:
+        raise RuntimeError("refused: restore target must be the separate holding collection")
     hold.delete_many({})  # the throwaway restore-check copy only
     seen, batch = set(), []
     for rec in bson.decode_file_iter(gzip.GzipFile(fileobj=io.BytesIO(raw))):

@@ -38,7 +38,7 @@ function ArrangementChanges({ items, date }) {
           <b className="block text-[15px] font-semibold text-[#18261e] break-words">{c.horses.filter(Boolean).join(", ")}</b>
           <span className="block text-[13px] text-[#4b5563]">{WORK[c.category] || "Work"} · {c.title}{c.from_date && c.from_date !== date ? ` · due ${shortDate(c.from_date)}` : ""}</span>
           <span className="block mt-0.5 text-[13px] font-semibold text-[#B54708]">{c.action === "reschedule" ? `Rescheduled to ${shortDate(c.to_date)}` : "Cancelled"}
-            {` by ${c.by_as || ""}${c.by_as && c.by_name ? " · " : ""}${c.by_name || (c.by_as ? "" : "the office")}`}{c.reason ? ` · ${c.reason}` : ""}</span>
+            {` by ${c.by_as || ""}${c.by_as && c.by_name ? " · " : ""}${c.by_name || (c.by_as ? "" : "the office")}`}{c.reason ? ` · ${c.reason}` : ""}{c.at ? ` · ${shortDate(c.at)}` : ""}</span>
         </div>))}
     </div>
   );

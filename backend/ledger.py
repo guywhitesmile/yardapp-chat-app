@@ -613,7 +613,7 @@ async def dailies2(date: str, member: dict = Depends(active_member)):
         if o.get("category") in SUPPLIER_CATS:
             for c in oc.day_changes(o, date):
                 touched = touched or c["made_today"]
-                if c["from_date"] == date:
+                if c["from_date"] == date and not (c["action"] == "reschedule" and o.get("occurred_date") == date):  # moved back to this day: it is this day's work again
                     banner |= set(c["horse_ids"] or ["*"])
                 changes.setdefault(GROUPS.get(o.get("category")) or o.get("group") or "other", []).append(
                     {**c, "horses": [hs.get(h, {}).get("name") for h in c["horse_ids"] or o.get("horse_ids") or []], "title": o.get("title"), "category": o.get("category"), "op_id": o["id"]})

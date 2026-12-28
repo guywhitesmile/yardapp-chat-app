@@ -32,6 +32,8 @@ async def main():
             for sec, h, want in (("veterinary", hv, "Rescheduled to"), ("services", hf, "Cancelled by farrier")):
                 await go(p, f"/dailies/c/{sec}"); await p.wait_for_timeout(4000)
                 ban = p.get_by_test_id("arrangement-changes")
+                if await ban.count() and await p.get_by_test_id("arrangement-changes-row").get_attribute("aria-expanded") == "false":
+                    await p.get_by_test_id("arrangement-changes-row").click(); await p.wait_for_timeout(300)  # banner opens via its toggle
                 bt = await ban.inner_text() if await ban.count() else ""
                 check(f"{w}px {sec}: banner tells {want}", h["name"] in bt and want in bt and ("by vet" in bt if sec == "veterinary" else True), bt.replace("\n", " | ")[:220])
                 await p.evaluate("() => document.querySelectorAll('[data-testid$=-card] > button[aria-expanded=false], [data-testid^=vet-daily-] > button[aria-expanded=false]').forEach((b) => b.click())")

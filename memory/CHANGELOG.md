@@ -968,5 +968,14 @@
 - Horse profile Weights card: graph removed too (no graphs in Horse Monitoring). evidence_horse_monitoring_cards.py 22/22.
 
 
+## 2026-12-28 — Cancelled overdue supplier work: banner only (all 5 suppliers)
+- `ledger.dailies2`: for Henry (not portals), supplier work due on a date and cancelled / moved away is told only in "Changes to arrangements" on that date, past dates included; work moved back to its day stays a card. Banner rows also show the change date. Tests: t69 +6 (overdue cancel ×5, Henry reschedule/cancel), t1_overdue_cancel_edges 6/6, post_corrections, live views 15/15, arrangement evidence 14/14 (testing agent iteration 65).
+
+## 2026-12-28 — Reliability monitoring and alert emails
+- RCA (production via deployer + preview DB): (1) backup restore check wrote to a separate `<db>_restorecheck` database; the production DB account may only use its own DB → MongoDB code 13 every night since the 12 Dec cutover ("last good backup 4 Dec" was the preview era). (2) 3 production per-message reading jobs (2 from 23 Dec, 1 from 27 Dec) sat queued forever: per-message reading is intentionally paused while the contextual intelligence review is on, but the monitor still counted them. (3) "Scheduled jobs failed" was the same backup failure counted twice. (4) The preview copy (host agent-env-…) also ran the monitor and emailed the same address with preview-only "problems" (HRI/When I Work/AI never run in preview). (5) Re-alerts every 6 h per open problem.
+- Fixes: restore check now uses a throwaway holding collection `zz_restorecheck_holding` inside the app's own DB (excluded from backups, emptied before/after); superseded queued readings already covered by the intelligence checkpoint are closed (`superseded_by`), and the backlog check only counts when per-message reading is the active reader; failed backup no longer also raises yard_clock; emails production-only (preview logs `alert.email_suppressed`), subject/body name the environment, server and database; new problem email after 2 consecutive failing checks; one daily reminder (08:00 Dublin) of anything unresolved >12 h; one recovery email after 3 consecutive good checks; single sender via `monitor_lease` lease.
+- Evidence: preview backup + restore check of main and replay passed (manual:verify:2026-12-28); audit tests test_reliability_alerts.py 7/7 + phase5/phase8 (26 passed). Production verification needs the next publish.
+
+
 
 
