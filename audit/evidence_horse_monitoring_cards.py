@@ -45,7 +45,9 @@ async def main():
             check(f"{w}px weights card: reading + request", "2 records" in cnt.get("Weights", ""), cnt.get("Weights"))
             await p.get_by_test_id("rec-card-temperatures-toggle").click(); await p.wait_for_timeout(400)
             body = await p.get_by_test_id("rec-card-temperatures-body").inner_text()
-            check(f"{w}px temps newest first + graph", body.find("38.6") < body.find("38.1") and await p.get_by_test_id("rec-temp-graph").count() == 1)
+            check(f"{w}px temps newest first, no graphs", body.find("38.6") < body.find("38.1") and await p.locator("[data-testid=rec-temp-graph], [data-testid=rec-weight-graph]").count() == 0)
+            await p.get_by_test_id("rec-card-weights-toggle").click(); await p.wait_for_timeout(300)
+            check(f"{w}px weights card has no graph", await p.get_by_test_id("rec-weight-graph").count() == 0 and "505" in await p.get_by_test_id("rec-card-weights-body").inner_text())
             for k, txt in (("leavers", "scoop"), ("bandages-poultices", "Poultice"), ("trot-ups", "Sound")):
                 await p.get_by_test_id(f"rec-card-{k}-toggle").click(); await p.wait_for_timeout(250)
                 bt = await p.get_by_test_id(f"rec-card-{k}-body").inner_text()

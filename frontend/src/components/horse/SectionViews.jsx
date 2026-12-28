@@ -205,8 +205,7 @@ export function Health({ h, ops, hid, onOpen }) {
       .map((e) => ({ group: MON_STRUCT[e.type] || "Other monitoring", at: e.values?.date || e.values?.start || e.reported_at, el: <StructMonRow key={e.id} e={e} /> })),
     ...rest.map((o) => ({ group: "Other monitoring", at: opAt(o), el: <OpRow key={o.id} op={o} hid={hid} onOpen={onOpen} /> })),
   ];
-  const graphs = { Weights: weights.length > 0 && <Graph data={weights} unit=" kg" testid="rec-weight-graph" /> };
-  const fixed = Object.fromEntries(MON.map(([n, color], rank) => [n, { rank, color, top: graphs[n] || null }]));
+  const fixed = Object.fromEntries(MON.map(([n, color], rank) => [n, { rank, color }]));
   return <Grouped items={items} fixed={fixed} empty="Nothing recorded from the chats yet." />;
 }
 
