@@ -320,13 +320,22 @@ const labeller = (staff) => {
   return (u) => `${u.name}${u.is_driver ? " (driver)" : dup.has(u.name) ? ` (${u.role === "wheniwork" ? (u.positions || [])[0] || "When I Work" : u.role.replace("_", " ")})` : ""}`;
 };
 
+// names whose first name or surname starts with what's typed; first-name matches first
+const fold = (x) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const nameHits = (list, q) => {
+  const n = fold(q.trim());
+  if (!n) return [];
+  const rank = (u) => { const nm = fold(u.name); return nm.startsWith(n) ? 0 : nm.split(/[\s\-'’]+/).some((w) => w.startsWith(n)) || nm.includes(` ${n}`) ? 1 : -1; };
+  return list.map((u) => [rank(u), u]).filter(([r]) => r >= 0).sort((a, b) => a[0] - b[0]).map(([, u]) => u);
+};
+
 // one person, searched from the same staff list as the Staff field (YardApp users and When I Work staff); change or remove it any time
 export function PersonPick({ staff, picked, onPick, label = "Driver (optional)", tid = "racing-driver", exclude }) {
   const [q, setQ] = useState("");
   const people = (staff || []).filter((u) => u.user_id !== exclude);
   const who = labeller(staff);
   const n = q.trim().toLowerCase();
-  const hits = n ? people.filter((u) => u.name.toLowerCase().includes(n)).slice(0, 8) : [];
+  const hits = nameHits(people, q).slice(0, 8);
   const optRef = useShowOptions(n, hits.length);
   const pick = (u) => { onPick(u); setQ(""); };
   return (
@@ -388,7 +397,7 @@ function RacingTrip({ s, set, dateRef }) {
   };
   const toggleStaff = (u) => { const ids = sel.includes(u.user_id) ? sel.filter((x) => x !== u.user_id) : [...sel, u.user_id]; setTrip({ staff: ids, staffNames: names(ids) }, true); setQ(""); };
   const pull = () => api.post("/portal/declarations/refresh").then(() => { toast.success("Checking HRI — this takes about a minute"); setTimeout(reload, 60000); }).catch((e) => toast.error(errMsg(e)));
-  const matches = q.trim() ? (staff || []).filter((u) => !sel.includes(u.user_id) && u.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8) : [];
+  const matches = nameHits((staff || []).filter((u) => !sel.includes(u.user_id)), q).slice(0, 8);
   const who = labeller(staff);
   const staffRef = useRef(null);
   const optRef = useShowOptions(q.trim(), matches.length);

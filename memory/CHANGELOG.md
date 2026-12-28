@@ -991,3 +991,7 @@
 ## 2026-12-28 — Oats/Leavers: amount → temperature
 - StructuredInput `pickLeft`: tapping an amount (not Other, not deselect) focuses the temperature box inside the same tap (flushSync) so the number keyboard opens, and scrolls the "Temperature" label + box into view above the keyboard (re-checked at 0/120/350/650 ms). Verified at 390×420.
 
+
+## 2026-12-28 — Going Racing name search: start-of-name matching
+- StructuredInput `nameHits`: Driver and Staff boxes match only where a first name or surname (or O'/hyphen part) starts with the typed text; full-name starts ranked first; accents ignored (sean → Seán). Max 8 unchanged.
+
