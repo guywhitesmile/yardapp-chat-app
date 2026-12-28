@@ -13,9 +13,25 @@ EMAIL_REPLY_TO = None
 BILLING_CODES = ("insufficient_credits", "integration_disabled", "daily_limit_reached")
 
 
+def sending_allowed() -> bool:
+    """The one gate every email passes: only the published production app (live sign-in keys, its own database, not a test run)
+    may send. Preview, staging, development, replay and automated test runs never send — whatever feature asks."""
+    db_name = os.environ.get("DB_NAME", "")
+    return (os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") and not os.environ.get("PYTEST_CURRENT_TEST")
+            and not db_name.endswith(("_audit", "_autotest", "_replay", "_restorecheck")))
+
+
 async def send_email(*, to: list[str], subject: str, html: str, idempotency_key: str | None = None) -> str:
     """Send one email; `html` comes from a server-side template. Returns the provider id."""
     _assert_safe_email(subject, html)
+    if not sending_allowed():
+        logger.info("Email blocked outside production: %s", subject[:120])
+        try:
+            from core import db, now_iso
+            await db.system_events.insert_one({"type": "email.blocked", "at": now_iso(), "detail": f"Not sent (not the production app): {subject[:160]}", "recipients": len(to)})
+        except Exception:
+            pass
+        return ""
     key = os.environ.get("EMERGENT_EMAIL_KEY")
     if not key:
         raise HTTPException(503, "Email is not configured yet")

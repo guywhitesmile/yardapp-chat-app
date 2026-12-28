@@ -19,8 +19,8 @@ DIGEST_HOUR = 8  # one daily reminder of anything still unresolved, Dublin time
 HOST = socket.gethostname()
 HOLDER = f"{HOST}/{os.getpid()}"
 ENV_LABEL = "Production" if ENV == "live" else "Preview (test copy)"
-# reliability emails come from production only; a preview / test copy only shows its problems on its own health screen
-EMAILS_ON = ENV == "live" or os.environ.get("RELIABILITY_EMAIL_NON_PRODUCTION") == "1"
+# reliability emails come from production only (and emailer.send_email itself refuses outside production)
+EMAILS_ON = ENV == "live"
 LABELS = {"database": "Database", "restarts": "Server restarts", "structured_records": "Horse records from structured messages",
           "notifications": "Message notifications", "message_processing": "Message processing", "phones": "Unsent items on phones",
           "monitor": "Monitoring itself", "ai_review": "AI review of the chats", "yard_clock": "Scheduled jobs (reminders, AI, summary, HRI declarations)",
@@ -158,6 +158,7 @@ async def scheduled_checks() -> dict:
         missed = [x for x in slots if x not in ok_slots]
         lr = await db.intelligence_runs.find_one({}, {"_id": 0, "status": 1, "detail": 1}, sort=[("at", -1)])
         ok = not missed
+        SEVERE["ai_review"] = len(missed) >= 2  # only both daily reviews failing is worth an email
         out["ai_review"] = (ok, ("Every review slot in the last 24 h completed" if ok else f"Review not completed for {', '.join(missed)} (Dublin)")
                             + ("" if ok or not lr else f"; last run {lr.get('status')}: {str(lr.get('detail') or '')[:160]}"))
     tick = await db.clock_state.find_one({"_id": "tick"})
@@ -175,8 +176,30 @@ async def scheduled_checks() -> dict:
     return out
 
 
+# Only these production failures ever email the administrator, grouped so related failures share one email; each waits its
+# grace period (minutes, letting automatic retries and repairs recover first) unless data is at immediate risk.
+# Everything else (notifications, scheduler, phones' unsent counts ...) is still checked and shown in Admin Health, never emailed.
+EMAIL_RULES = {
+    "backup": ("Database backups / restore check", 120),
+    "hri_horse_sync": ("HRI synchronisation", 60), "hri_declarations": ("HRI synchronisation", 60), "hri_results": ("HRI synchronisation", 60),
+    "wheniwork": ("When I Work synchronisation", 60),
+    "structured_records": ("Horse data not saving", 10), "message_processing": ("Horse data not saving", 60), "phones": ("Horse data not saving", 120),
+    "database": ("Database or server failure", 10), "restarts": ("Database or server failure", 30),
+    "ai_review": ("Intelligence layer", 0),
+}
+SEVERE = {}  # extra conditions a check must meet before it may email (ai_review: both daily reviews missed)
+
+
+def _mins_since(at: str | None) -> float:
+    from datetime import datetime, timezone
+    try:
+        return (datetime.now(timezone.utc) - datetime.fromisoformat(at)).total_seconds() / 60
+    except (TypeError, ValueError):
+        return 0
+
+
 async def _email(kind: str, items: list):
-    """kind: new (problems found just now), daily (everything still unresolved) or recovered. Every email names the environment."""
+    """kind: new (a critical problem just confirmed) or daily (critical problems still unresolved). Production only."""
     to = (os.environ.get("RELIABILITY_ALERT_EMAIL") or "").strip()
     if not to or not items:
         return False
@@ -184,22 +207,24 @@ async def _email(kind: str, items: list):
         await event("alert.email_suppressed", f"{ENV_LABEL}: {kind} email not sent (reliability emails come from production only)")
         return False
     from emailer import send_email, EMAIL_FROM_NAME
-    colour = "#166534" if kind == "recovered" else "#991b1b"
-    rows = "".join(f'<tr><td style="padding:6px 0;color:{colour}"><strong>{escape(LABELS.get(a["key"], a["key"]))}</strong> — {escape(a.get("detail") or "")}'
-                   + (f'<br><span style="color:#6b7280;font-size:12px">since {escape(a["opened_at"][:16].replace("T", " "))} UTC</span>' if kind == "daily" and a.get("opened_at") else "")
-                   + "</td></tr>" for a in items)
-    head = {"new": f"New problem{'s' if len(items) > 1 else ''} found", "daily": f"Daily reminder: {len(items)} problem(s) still unresolved",
-            "recovered": f"Recovered: {len(items)} problem(s) fixed"}[kind]
-    subject = f"[{ENV_LABEL}] {EMAIL_FROM_NAME} — {head}" + (f": {LABELS.get(items[0]['key'], items[0]['key'])}" if len(items) == 1 and kind != "daily" else "")
+    groups = {}
+    for a in items:
+        groups.setdefault(EMAIL_RULES[a["key"]][0], []).append(a)
+    rows = "".join(f'<tr><td style="padding:8px 0;color:#991b1b"><strong>{escape(g)}</strong>'
+                   + "".join(f'<br><span style="color:#1f3a2e">{escape(a.get("detail") or "")}</span>' for a in xs)
+                   + f'<br><span style="color:#6b7280;font-size:12px">failing since {escape(min(str(a.get("failing_since") or a.get("opened_at") or "") for a in xs)[:16].replace("T", " "))} UTC</span></td></tr>'
+                   for g, xs in groups.items())
+    head = "Critical problem needs attention" if kind == "new" else f"Daily reminder: {len(groups)} critical problem(s) still unresolved"
+    subject = f"[{ENV_LABEL}] {EMAIL_FROM_NAME} — {head}: {', '.join(groups)}"
     html = (f'<table role="presentation" width="100%"><tr><td style="padding:24px;font-family:Arial,sans-serif;font-size:14px;color:#1f3a2e">'
             f'<p style="font-size:13px;color:#374151"><strong>Environment: {escape(ENV_LABEL)}</strong> · server {escape(HOST)} · database {escape(os.environ.get("DB_NAME", ""))}</p>'
             f'<p><strong>{escape(head)}</strong> ({escape(now_iso()[:16].replace("T", " "))} UTC)</p><table role="presentation">{rows}</table>'
-            + ('<p>You will get one reminder a day while anything stays unresolved, and one email when each problem is fixed.</p>' if kind != "recovered" else "")
-            + f'<p>Open YardApp → You → Admin → health for details.</p>'
+            '<p>Automatic retries have not fixed this. While it stays unresolved it will be included in one reminder each morning at 08:00.</p>'
+            '<p>Open YardApp → You → Admin → health for details.</p>'
             f'<p style="font-size:12px;color:#888">Sent automatically by {escape(EMAIL_FROM_NAME)}. We never ask for your password by email.</p></td></tr></table>')
     try:
         await send_email(to=[to], subject=subject, html=html, idempotency_key=f"rel-{kind}-{uid()}")
-        await event("alert.emailed", f"{ENV_LABEL}: {kind} email, {len(items)} item(s)", kind=kind, keys=[a["key"] for a in items])
+        await event("alert.emailed", f"{ENV_LABEL}: {kind} email — {', '.join(groups)}", kind=kind, keys=[a["key"] for a in items])
         return True
     except Exception as e:
         await event("alert.email_failed", str(getattr(e, "detail", e)))
@@ -221,36 +246,47 @@ async def tick(force: bool = False) -> dict:
     if not force and not await _lead():
         return {"skipped": "another process is the active monitor"}
     fixed = await repair()
+    SEVERE.clear()
     res = await checks()
-    new, recovered = [], []
     for key, (ok, detail) in res.items():
         a = await db.reliability_alerts.find_one({"key": key}, {"_id": 0}) or {}
         if not ok:
             fails = (a.get("fails") or 0) + 1
             st = a.get("status") if a.get("status") in ("open", "pending") else "pending"
-            up = {"key": key, "detail": detail, "last_at": now_iso(), "fails": fails, "oks": 0, "status": st}
-            if st == "pending" and fails >= OPEN_AFTER:  # a real problem now, not a one-off blip
-                up.update(status="open", opened_at=now_iso(), notified=False)
+            up = {"key": key, "detail": detail, "last_at": now_iso(), "fails": fails, "oks": 0, "status": st,
+                  "failing_since": a.get("failing_since") if st == a.get("status") and a.get("failing_since") else now_iso()}
+            if st == "pending" and fails >= OPEN_AFTER:  # a real problem now, not a one-off blip (shown in Admin Health)
+                up.update(status="open", opened_at=now_iso(), notified=False, emailed_at=None, critical=False)
                 await event("alert.opened", f"{LABELS.get(key, key)}: {detail}", key=key)
-                new.append(up)
             await db.reliability_alerts.update_one({"key": key}, {"$set": up}, upsert=True)
         elif a.get("status") in ("open", "pending"):
             oks = (a.get("oks") or 0) + 1
-            if a["status"] == "pending" or oks >= RESOLVE_AFTER:  # genuinely fixed: good for several checks in a row
-                await db.reliability_alerts.update_one({"key": key}, {"$set": {"status": "resolved", "resolved_at": now_iso(), "detail": detail, "fails": 0, "oks": oks}})
+            if a["status"] == "pending" or oks >= RESOLVE_AFTER:  # genuinely fixed: good for several checks in a row (logged, never emailed)
+                await db.reliability_alerts.update_one({"key": key}, {"$set": {"status": "resolved", "resolved_at": now_iso(), "detail": detail, "fails": 0, "oks": oks},
+                                                                       "$unset": {"failing_since": "", "critical": ""}})
                 if a["status"] == "open":
                     await event("alert.resolved", f"{LABELS.get(key, key)} recovered", key=key)
-                    if a.get("notified", bool(a.get("emailed_at"))):
-                        recovered.append({"key": key, "detail": detail})
             else:
                 await db.reliability_alerts.update_one({"key": key}, {"$set": {"oks": oks}})
-    if new and await _email("new", new):
-        await db.reliability_alerts.update_many({"key": {"$in": [a["key"] for a in new]}}, {"$set": {"notified": True, "emailed_at": now_iso()}})
-    if recovered:
-        await _email("recovered", recovered)
+    await _critical_emails(res)
     await _daily_reminder()
     await db.system_events.update_one({"type": "monitor.last_tick"}, {"$set": {"type": "monitor.last_tick", "at": now_iso(), "host": HOST, "holder": HOLDER}}, upsert=True)
     return {"fixed": fixed, "checks": {k: {"ok": v[0], "detail": v[1]} for k, v in res.items()}}
+
+
+async def _critical_emails(res: dict):
+    """One email when a critical production problem outlasts its retries; a problem in a group already emailed joins the daily reminder instead."""
+    new = []
+    for a in await find_all("reliability_alerts", {"status": "open", "notified": {"$ne": True}, "key": {"$in": list(EMAIL_RULES)}}, limit=50):
+        group, grace = EMAIL_RULES[a["key"]]
+        if res.get(a["key"], (True,))[0] or (a["key"] in ("ai_review",) and not SEVERE.get(a["key"])) or _mins_since(a.get("failing_since") or a.get("opened_at")) < grace:
+            continue
+        told = a.get("emailed_at") or await db.reliability_alerts.find_one({"status": "open", "notified": True, "critical": True, "key": {"$in": [k for k, v in EMAIL_RULES.items() if v[0] == group]}})
+        await db.reliability_alerts.update_one({"key": a["key"]}, {"$set": {"critical": True, **({"notified": True} if told else {})}})
+        if not told:
+            new.append(a)
+    if new and await _email("new", new):
+        await db.reliability_alerts.update_many({"key": {"$in": [a["key"] for a in new]}}, {"$set": {"notified": True, "emailed_at": now_iso()}})
 
 
 async def _daily_reminder():
@@ -266,7 +302,8 @@ async def _daily_reminder():
         await db.monitor_lease.update_one({"_id": "daily_reminder", "day": {"$ne": day}}, {"$set": {"day": day, "at": now_iso()}}, upsert=True)
     except DuplicateKeyError:
         return
-    still = await find_all("reliability_alerts", {"status": "open", "opened_at": {"$lt": ago(12 * 3600)}}, sort=[("opened_at", 1)], limit=30)
+    still = await find_all("reliability_alerts", {"status": "open", "critical": True, "key": {"$in": list(EMAIL_RULES)},
+                                                   "$or": [{"emailed_at": {"$lt": ago(12 * 3600)}}, {"emailed_at": None}]}, sort=[("failing_since", 1)], limit=30)
     if still and await _email("daily", still):
         await db.reliability_alerts.update_many({"key": {"$in": [a["key"] for a in still]}}, {"$set": {"notified": True, "reminded_at": now_iso()}})
 
