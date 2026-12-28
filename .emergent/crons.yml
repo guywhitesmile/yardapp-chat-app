@@ -1,6 +1,6 @@
 crons:
   - name: yard-clock
-    description: "Every 15 min: runs due Dublin jobs once a day - backup 03:15, reminders 16:00, AI 16:30/21:30, summary 17:30"
+    description: "Every 15 min: runs due Dublin jobs once a day - backup 03:15, HRI declarations 10:15/11:00/13:00/16:00, reminders 16:00, AI 16:30/21:30, summary 17:30"
     cron: "*/15 * * * *"
     endpoint: "{{BASE_URL}}/api/cron/yard-clock"
     method: POST
@@ -11,22 +11,6 @@ crons:
     cron: "30 5 * * *"
     timezone: "Europe/Dublin"
     endpoint: "{{BASE_URL}}/api/cron/wheniwork-sync"
-    method: POST
-    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
-    enabled: true
-  - name: hri-declarations
-    description: "Fetches the trainer's declared runners (every race date HRI lists) at 10:15 Dublin time; declarations are published 10:00 two days before racing"
-    cron: "15 10 * * *"
-    timezone: "Europe/Dublin"
-    endpoint: "{{BASE_URL}}/api/cron/hri-declarations"
-    method: POST
-    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
-    enabled: true
-  - name: hri-declarations-later
-    description: "Checks HRI declarations again at 11:00, 13:00 and 16:00 Dublin time (each check retries quietly if HRI fails or is busy)"
-    cron: "0 11,13,16 * * *"
-    timezone: "Europe/Dublin"
-    endpoint: "{{BASE_URL}}/api/cron/hri-declarations"
     method: POST
     # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
     enabled: true

@@ -99,9 +99,11 @@ def test_yard_clock_runs_each_dublin_job_once_in_its_window():
     from core import TZ
     at = lambda hm: datetime.fromisoformat(f"2099-06-01T{hm}:00").replace(tzinfo=TZ)
     assert [k for k, _ in notify_ops.due_jobs(at("03:15"))] == ["backup"]
-    assert [k for k, _ in notify_ops.due_jobs(at("16:44"))] == ["reminders", "ai_review"]
-    assert [k for k, _ in notify_ops.due_jobs(at("17:31"))] == ["reminders", "ai_review", "henry_summary"]
+    assert [k for k, _ in notify_ops.due_jobs(at("16:44"))] == ["reminders", "hri_decs_16", "ai_review"]
+    assert [k for k, _ in notify_ops.due_jobs(at("17:31"))] == ["reminders", "hri_decs_16", "ai_review", "henry_summary"]
     assert [k for k, _ in notify_ops.due_jobs(at("21:45"))] == ["ai_review_final"]
-    assert notify_ops.due_jobs(at("12:00")) == []  # never hours late
+    assert [k for k, _ in notify_ops.due_jobs(at("10:15"))] == ["hri_decs_10"]  # HRI declarations, published 10:00 two days before racing
+    assert [k for k, _ in notify_ops.due_jobs(at("13:00"))] == ["hri_decs_13"]
+    assert notify_ops.due_jobs(at("09:30")) == [] and notify_ops.due_jobs(at("15:30")) == []  # never hours late
     assert HTTP.post(BASE + "/api/cron/yard-clock", headers={"Authorization": "Bearer wrong"}, timeout=30).status_code == 401
 

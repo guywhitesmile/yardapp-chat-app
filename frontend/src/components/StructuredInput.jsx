@@ -327,6 +327,7 @@ export function PersonPick({ staff, picked, onPick, label = "Driver (optional)",
   const who = labeller(staff);
   const n = q.trim().toLowerCase();
   const hits = n ? people.filter((u) => u.name.toLowerCase().includes(n)).slice(0, 8) : [];
+  const optRef = useShowOptions(n, hits.length);
   const pick = (u) => { onPick(u); setQ(""); };
   return (
     <div data-testid={tid}>{label && <span className="block text-[12px] text-[#667781] mb-1">{label}</span>}
@@ -337,7 +338,7 @@ export function PersonPick({ staff, picked, onPick, label = "Driver (optional)",
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Start typing a name" autoComplete="off" autoCapitalize="words"
           onKeyDown={(e) => { if (e.key === "Enter" && hits[0]) { e.preventDefault(); pick(hits[0]); } }}
           className="w-full h-9 rounded-lg border border-[#d1d7db] bg-white px-3 text-[15px] focus:outline-none focus:border-[#3d6b52]" data-testid={`${tid}-search`} />
-        {n && <div className="relative z-30 mt-1 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid={`${tid}-options`}>
+        {n && <div ref={optRef} className="relative z-30 mt-1 scroll-mb-4 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid={`${tid}-options`}>
           {hits.length ? hits.map((u) => (
             <button key={u.user_id} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(u)} className="block w-full text-left px-3.5 py-2.5 text-[16px] font-semibold text-[#18261e] border-b border-[#eef0ea] last:border-0 active:bg-[#e4eae0] hover:bg-[#f1f4ee]"
               data-testid={`${tid}-option-${u.user_id}`}>{who(u)}</button>)) : <p className="px-3 py-2 text-sm text-[#667781]" data-testid={`${tid}-none`}>No one matches “{q}”</p>}
@@ -346,8 +347,20 @@ export function PersonPick({ staff, picked, onPick, label = "Driver (optional)",
     </div>
   );
 }
-const DriverPick = ({ staff, d, setTrip }) => (
-  <PersonPick staff={staff} picked={d.driver ? { id: d.driver, name: d.driverName } : null} onPick={(u) => setTrip({ driver: u?.user_id || "", driverName: u?.name || "" }, true)} />
+// the name suggestions scroll up into view as you type, so they never sit hidden behind the Post button or the keyboard
+function useShowOptions(q, n) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!q) return undefined;
+    const show = () => keepInView(ref.current?.closest("[data-testid='structured-panel']"), ref.current);
+    show(); const t = setTimeout(show, 450);  // after the field's own keep-in-view, which only knows about the input
+    return () => clearTimeout(t);
+  }, [q, n]);
+  return ref;
+}
+const DriverPick = ({ staff, d, setTrip, staffRef }) => (
+  <PersonPick staff={staff} picked={d.driver ? { id: d.driver, name: d.driverName } : null}
+    onPick={(u) => { if (u) staffRef.current?.focus(); setTrip({ driver: u?.user_id || "", driverName: u?.name || "" }, true); }} />
 );
 // the scheduled off-time from the HRI declaration, e.g. "1:40PM", "13:40" or "2026-12-26T13:40:00" → "Race Time: 1.40pm"
 const offTime = (s) => {
@@ -377,6 +390,8 @@ function RacingTrip({ s, set, dateRef }) {
   const pull = () => api.post("/portal/declarations/refresh").then(() => { toast.success("Checking HRI — this takes about a minute"); setTimeout(reload, 60000); }).catch((e) => toast.error(errMsg(e)));
   const matches = q.trim() ? (staff || []).filter((u) => !sel.includes(u.user_id) && u.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 8) : [];
   const who = labeller(staff);
+  const staffRef = useRef(null);
+  const optRef = useShowOptions(q.trim(), matches.length);
   return (
     <div className="mt-1 space-y-2.5" data-testid="racing-trip">
       <div className="grid grid-cols-2 gap-2">
@@ -395,14 +410,14 @@ function RacingTrip({ s, set, dateRef }) {
               data-testid={`racing-horse-${h.horse_id || h.name}`}><span className="block text-[14px] font-semibold leading-[18px]">{h.name}</span>
               {(() => { const sub = [raceLine(h), !h.horse_id && "not in YardApp"].filter(Boolean).join(" · "); return sub && <span className="block text-[12px] leading-[15px] opacity-75" data-testid={`racing-horse-time-${h.horse_id || h.name}`}>{sub}</span>; })()}</button>); })}
         </div></div>}
-      {meeting && <DriverPick staff={staff} d={d} setTrip={setTrip} />}
+      {meeting && <DriverPick staff={staff} d={d} setTrip={setTrip} staffRef={staffRef} />}
       {meeting && <div><span className="block text-[12px] text-[#667781] mb-1">Staff going {sel.length > 0 && <b className="text-[#1f3a2e]">· {sel.length}</b>}</span>
         <div className="relative">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Start typing a name (staff or driver)" autoComplete="off" autoCapitalize="words"
+          <input ref={staffRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Start typing a name (staff or driver)" autoComplete="off" autoCapitalize="words"
             onKeyDown={(e) => { if (e.key === "Enter" && matches[0]) { e.preventDefault(); toggleStaff(matches[0]); } }}
             className="w-full h-9 rounded-lg border border-[#d1d7db] px-3 text-[15px] focus:outline-none focus:border-[#3d6b52]" data-testid="racing-staff-search" />
           {q.trim() && (
-            <div className="relative z-30 mt-1 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid="racing-staff-options">
+            <div ref={optRef} className="relative z-30 mt-1 scroll-mb-4 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid="racing-staff-options">
               {matches.length ? matches.map((u) => (
                 <button key={u.user_id} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => toggleStaff(u)} className="block w-full text-left px-3.5 py-2.5 text-[16px] font-semibold text-[#18261e] border-b border-[#eef0ea] last:border-0 active:bg-[#e4eae0] hover:bg-[#f1f4ee]"
                   data-testid={`racing-staff-option-${u.user_id}`}>{who(u)}</button>

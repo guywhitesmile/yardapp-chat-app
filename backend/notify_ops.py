@@ -403,7 +403,9 @@ async def cron_reminders(request: Request):
 
 
 # the platform runs at most five schedules per app, so one 15-minute "yard clock" runs every Dublin-time job that is due, once per day
-CLOCK = [("backup", "03:15"), ("reminders", "16:00"), ("ai_review", "16:30"), ("henry_summary", "17:30"), ("ai_review_final", "21:30")]
+# (HRI declarations are published 10:00 two days before racing: checked 10:15, then 11:00, 13:00 and 16:00 to catch late changes)
+CLOCK = [("backup", "03:15"), ("hri_decs_10", "10:15"), ("hri_decs_11", "11:00"), ("hri_decs_13", "13:00"), ("reminders", "16:00"), ("hri_decs_16", "16:00"),
+         ("ai_review", "16:30"), ("henry_summary", "17:30"), ("ai_review_final", "21:30")]
 CATCH_UP_MINUTES = 120  # a missed tick still runs the job, but never hours late (an old reminder would only confuse)
 
 
@@ -423,6 +425,14 @@ async def run_job(kind: str, day: str):
         return await send_reminders(day)
     if kind == "henry_summary":
         return await send_summary(day)
+    if kind.startswith("hri_decs_"):
+        import hri_declarations
+        from core import ENV
+        if ENV != "live":  # only the live app signs in to HRI on schedule (each HRI login ends any other session on the account)
+            return {"skipped": "preview"}
+        run = f"{day}|{kind[-2:]}"
+        await db.hri_decl_cron_runs.update_one({"run_id": run}, {"$setOnInsert": {"run_id": run, "received_at": now_iso(), "via": "yard-clock"}}, upsert=True)
+        return await hri_declarations._scheduled(run)
     s = await intelligence.settings()
     if s["enabled"]:
         return await intelligence.run_once("schedule", intelligence.current_slot(s))

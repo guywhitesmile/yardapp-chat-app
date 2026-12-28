@@ -961,4 +961,10 @@
 - Treatments & Medication: each course's day-by-day list folds under "Dose d/m/yyyy to d/m/yyyy ⌄" (closed by default, "x/y confirmed" on the right); one line per course.
 - Evidence: monitoring 20/20, record cards 20/20.
 
+## 2026-12-28 — HRI declarations schedule fix, temp graph removed, Going Racing name search
+- RCA (production, deployer): the platform runs at most five schedules per app; with six in crons.yml the 10:15/13:00/16:00 declaration checks never fired (only 11:00 did), so 29 Dec decs only arrived via the manual "Check HRI". Fix: declaration checks moved into the 15-minute yard clock (`notify_ops.CLOCK` hri_decs_10/11/13/16 → `hri_declarations._scheduled`, live only, same retries/run log), the two declaration crons removed (4 schedules now). test_phase10 yard-clock test updated and passing.
+- Horse profile Temperatures card: graph removed (weights keep theirs).
+- Going Racing: driver and staff name suggestions scroll up into view above the Post button/keyboard; choosing a driver puts the cursor in the Staff field. evidence_driver_search.py 7/7.
+
+
 
