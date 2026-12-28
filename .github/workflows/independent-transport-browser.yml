@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, admin, offline, forms, history, driver, journey, accounts, live, arrangements, hierarchy, meds, race_times, driver_search, edit, edit_racing, edit_views, horse_cards, horse_cards_ext, monitoring, bandages, sedation, temp_focus, edit_history]
+        shard: [0, 1, 2, 3, outcomes, lifecycle, transport_offline, admin, offline, forms, history, driver, journey, accounts, live, arrangements, hierarchy, meds, race_times, driver_search, edit, edit_racing, edit_views, horse_cards, horse_cards_ext, monitoring, bandages, sedation, temp_focus, edit_history]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     services:
