@@ -1,0 +1,138 @@
+"""iPhone-style keyboard check for the structured sheets (fictional yardapp_audit data only).
+The phone keyboard covers the bottom of the screen without resizing the page (as on iOS): simulated by a stand-in
+visualViewport that shrinks by the keyboard's height while a text field is focused, animated, and optionally pans the page
+like iOS does. Checks the field being typed in, and the name choices under it, are fully visible above the keyboard and the
+sheet's buttons: Going Racing (driver, staff, note) with several horses, and Temperatures adding 4 horses in a row.
+Exits 1 if any check fails. Run after `audit_env.py setup && audit_ui.py start`."""
+import asyncio
+import sys
+from playwright.async_api import async_playwright
+from independent_browser import DB, day, req, context, go, choose, pick_date
+
+COURSE = "Gowran Park"
+ADMIN = DB.users.find_one({"role": "admin", "active": True})["user_id"]
+R = []
+KB = """(() => {
+  const fake = new EventTarget(); const H = () => window.innerHeight;
+  Object.assign(fake, { offsetTop: 0, offsetLeft: 0, pageTop: 0, pageLeft: 0, width: window.innerWidth, height: H(), scale: 1 });
+  Object.defineProperty(window, 'visualViewport', { get: () => fake, configurable: true });
+  let target = H(), anim = 0, PAN = false;
+  const fire = (t) => fake.dispatchEvent(new Event(t));
+  const slide = (to) => { target = to; clearInterval(anim); let n = 0; const from = fake.height;
+    anim = setInterval(() => { n++; fake.height = Math.round(from + (to - from) * n / 6); fire('resize'); if (n >= 6) { clearInterval(anim); pan(); } }, 50); };
+  const pan = () => { if (!PAN || target === H()) { if (fake.offsetTop) { fake.offsetTop = 0; fire('scroll'); } return; }
+    const e = document.activeElement; if (!e) return; const r = e.getBoundingClientRect();
+    if (r.bottom > fake.offsetTop + fake.height) { fake.offsetTop = Math.min(H() - fake.height, Math.round(r.bottom - fake.height + 16)); fire('scroll'); } };
+  const typing = (e) => e && e.matches && e.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea');
+  document.addEventListener('focusin', (e) => { if (typing(e.target)) setTimeout(() => slide(H() - window.__kbh), 30); });
+  document.addEventListener('focusout', () => setTimeout(() => { if (!typing(document.activeElement)) slide(H()); }, 30));
+  window.__pan = (v) => { PAN = v; };
+})();"""
+VIS = """(sel) => { const vv = window.visualViewport, top = vv.offsetTop, bottom = vv.offsetTop + vv.height;
+  const panel = document.querySelector('[data-testid=structured-sheet] [data-testid=structured-panel]').getBoundingClientRect();
+  const lo = Math.max(top, panel.top), hi = Math.min(bottom, panel.bottom);
+  const els = [...document.querySelectorAll(sel)]; if (!els.length) return {n: 0, ok: false};
+  const bad = els.filter(e => { const r = e.getBoundingClientRect(); return r.top < lo - 1 || r.bottom > hi + 1; });
+  return {n: els.length, ok: bad.length === 0, hidden: bad.length, focused: els.includes(document.activeElement) || els.some(e => e.contains(document.activeElement)), kb: Math.round(vv.height), lo: Math.round(lo), hi: Math.round(hi)}; }"""
+
+
+def check(name, v):
+    ok = bool(v and v.get("ok"))
+    R.append(ok); print("PASS" if ok else "FAIL", name, v, flush=True)
+
+
+def seed():
+    t = day()
+    base = DB.users.find_one({"user_id": "demo_staff_a"}, {"_id": 0})
+    for i, nm in enumerate(("Aidan Walsh", "Aoife Brennan", "Ciara Lyons", "Dara Keane", "Fiona Nolan", "Grainne Shea", "Liam Casey", "Maeve Daly", "Rachel Hogan", "Sarah Quinn")):
+        uid = f"audit_kb_staff_{i}"  # a realistic number of staff, so a one-letter search fills the list
+        DB.users.update_one({"user_id": uid}, {"$set": {**base, "user_id": uid, "id": uid, "name": f"{nm} (fictional)", "email": f"{uid}@example.invalid"}}, upsert=True)
+    hs = [req(ADMIN, "/api/horses", method="post", json={"name": f"AUDIT Keyboard {n}", "barn_id": "A"}) for n in ("Alpha", "Bravo", "Charlie", "Delta", "Echo")]
+    for h in hs:
+        DB.hri_declarations.insert_one({"key": f"{t}|{COURSE}|{h['name'].casefold()}", "date": t, "racecourse": COURSE, "horse_id": h["id"],
+                                        "horse_name": h["name"], "active": True, "fixture": "audit", "off_time": "14:15"})
+    return hs
+
+
+async def both(p, tag, what, tid):
+    """The box and its whole list of choices on screen above the keyboard and buttons (a long list may scroll inside itself)."""
+    check(f"racing ({tag}): {what} box still visible with its choices open", await p.evaluate(VIS, f"[data-testid={tid}-search]"))
+    check(f"racing ({tag}): {what} choices list fully above the keyboard and buttons", await p.evaluate(VIS, f"[data-testid={tid}-options]"))
+    check(f"racing ({tag}): {what} first choice visible", await p.evaluate(VIS, f"[data-testid^={tid}-option-] >> nth=0") if False else await p.evaluate("(t) => { const e = document.querySelector(`[data-testid^=${t}-option-]`); const l = e.parentElement.getBoundingClientRect(), r = e.getBoundingClientRect(); return {ok: r.top >= l.top - 1 && r.bottom <= l.bottom + 1}; }", tid))
+    n, sh, ch = await p.evaluate("(t) => { const l = document.querySelector(`[data-testid=${t}-options]`); return [l.children.length, l.scrollHeight, l.clientHeight]; }", tid)
+    print("   ", what, "choices:", n, "list scrolls inside:" , sh > ch + 1)
+
+
+async def settle(p, ms=1300):
+    await p.wait_for_timeout(ms)
+
+
+async def racing(b, hs, pan, w, h, kbh):
+    c, p = await context(b, "demo_racing")
+    await p.add_init_script(f"window.__kbh = {kbh};" + KB); await p.set_viewport_size({"width": w, "height": h})
+    await go(p, "/chat/" + DB.channels.find_one({"name": "Racing"})["id"]); await p.get_by_test_id("structured-bar").wait_for(timeout=25000)
+    await p.evaluate(f"window.__pan({'true' if pan else 'false'})")
+    tag = f"{w}x{h} {'panned' if pan else 'fixed'}"
+    await choose(p, "going_racing"); await pick_date(p, "racing-date"); await p.get_by_test_id("racing-course").select_option(COURSE)
+    for h in hs:
+        await p.get_by_test_id(f"racing-horse-{h['id']}").click()
+    s = p.get_by_test_id("racing-driver-search")
+    await s.click(); await settle(p, 500); await s.press_sequentially("a", delay=80); await settle(p)
+    check(f"racing ({tag}): driver box visible above the keyboard while typing", await p.evaluate(VIS, "[data-testid=racing-driver-search]"))
+    await both(p, tag, "driver", "racing-driver")
+    await p.locator("[data-testid^=racing-driver-option-]").first.click(); await settle(p)
+    check(f"racing ({tag}): cursor jumps to Staff, visible", await p.evaluate(VIS, "[data-testid=racing-staff-search]"))
+    st = p.get_by_test_id("racing-staff-search")
+    await st.press_sequentially("a", delay=80); await settle(p)
+    await both(p, tag, "staff", "racing-staff")
+    await p.locator("[data-testid^=racing-staff-option-]").first.click(); await settle(p)
+    await st.press_sequentially("o", delay=80); await settle(p)
+    await both(p, tag, "second staff", "racing-staff")
+    await p.evaluate("() => document.activeElement.blur()"); await settle(p, 800)
+    await p.get_by_test_id("structured-add-note").click(); await settle(p)
+    check(f"racing ({tag}): note box visible after Add note", await p.evaluate(VIS, "[data-testid=structured-note-input]"))
+    await p.evaluate("() => document.activeElement.blur()"); await settle(p, 800)
+    await p.get_by_test_id("structured-note-input").click(); await settle(p)
+    check(f"racing ({tag}): note box visible when tapped again after closing the keyboard", await p.evaluate(VIS, "[data-testid=structured-note-input]"))
+    await p.screenshot(path=f"/tmp/kb-racing-{w}-{int(pan)}.png")
+    await c.close()
+
+
+async def temperatures(b, hs, pan, w, h, kbh):
+    c, p = await context(b, "demo_trainer")
+    await p.add_init_script(f"window.__kbh = {kbh};" + KB); await p.set_viewport_size({"width": w, "height": h})
+    await go(p, "/chat/" + DB.channels.find_one({"name": "Work"})["id"]); await p.get_by_test_id("structured-bar").wait_for(timeout=25000)
+    await p.evaluate(f"window.__pan({'true' if pan else 'false'})")
+    tag = f"{w}x{h} {'panned' if pan else 'fixed'}"
+    await choose(p, "temperatures")
+    for i, h in enumerate(hs[:4]):
+        hp = p.get_by_placeholder("Search horses")
+        await hp.click(); await hp.press_sequentially(h["name"].split()[-1], delay=60); await settle(p, 700)
+        await p.get_by_test_id(f"structured-horse-option-{h['id']}").click(); await settle(p)
+        check(f"temperatures ({tag}) horse {i + 1}: cursor in the temperature box, visible above the keyboard",
+              await p.evaluate(VIS, "[data-testid=structured-temperature-input]"))
+        await p.get_by_test_id("structured-temperature-input").fill("38.1")
+        await p.get_by_test_id("structured-add-another").click(); await settle(p)
+        check(f"temperatures ({tag}) after adding horse {i + 1}: horse box visible", await p.evaluate(VIS, "[data-testid=structured-panel] input[placeholder='Search horses']"))
+    await p.screenshot(path=f"/tmp/kb-temps-{w}-{int(pan)}.png")
+    await c.close()
+
+
+async def main():
+    hs = seed()
+    async with async_playwright() as pw:
+        b = await pw.chromium.launch()
+        for (w, h, kbh) in ((390, 844, 336), (375, 667, 291), (430, 932, 346)):  # phone screens with their keyboard (+ suggestion bar) heights
+            for pan in (False, True):
+                for fn in (racing, temperatures):
+                    try:
+                        await fn(b, hs, pan, w, h, kbh)
+                    except Exception as e:
+                        R.append(False); print("FAIL", fn.__name__, w, h, pan, repr(e)[:400])
+        await b.close()
+    print(f"KEYBOARD CHECKS {sum(R)} / {len(R)}")
+    return 0 if R and all(R) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

@@ -143,6 +143,12 @@ async def main():
                 import re
                 from datetime import date
                 tgt = date.fromisoformat(D(2)).day
+                want = date.fromisoformat(D(2)); MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+                m = re.search(r'(' + '|'.join(MONTHS) + r') (\d{4})', await dlg.inner_text())  # the calendar opens on the course's current last date
+                if m:
+                    diff = (want.year * 12 + want.month) - (int(m.group(2)) * 12 + MONTHS.index(m.group(1)) + 1)
+                    for _ in range(abs(diff)):
+                        await dlg.get_by_role('button', name=re.compile('next' if diff > 0 else 'previous', re.I)).first.click(); await p.wait_for_timeout(200)
                 btn = dlg.locator('button:not(.day-outside)').filter(has_text=re.compile(f'^{tgt}$'))
                 if not await btn.count():
                     await dlg.get_by_role('button', name=re.compile('next', re.I)).first.click(); btn = dlg.locator('button:not(.day-outside)').filter(has_text=re.compile(f'^{tgt}$'))

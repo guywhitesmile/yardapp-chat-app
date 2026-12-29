@@ -1017,3 +1017,10 @@
 
 - 2026-12-29 follow-up (Going Racing note, second tap after closing the keyboard): `followFocus` now keeps following for as long as the field is focused — on every keyboard resize/page shift (visualViewport resize + scroll) and whenever the sheet changes size (ResizeObserver) — and stops on blur; extra checks to 1.2 s on each tap. Simulated keyboard at 390px: first tap, tap after closing the keyboard (blurred), and tap while still focused all keep the note box in view.
 
+
+## 2026-12-29 — Sheets with the keyboard up: name choices, note and temperature always visible
+- Name choices (Going Racing driver + staff): `showOptions` lifts the box only as far as needed so box + whole list sit above the keyboard and the Post/Add buttons; if the screen is too short the list scrolls inside itself (box never pushed out of view). Re-run while the keyboard slides/page shifts (visualViewport resize/scroll) and at 250/500/900 ms.
+- While the keyboard is up the sheet heading compacts (18px title, no "Change category", smaller close) — `useKbOpen`.
+- Temperatures/weights after picking a horse: removed `scrollIntoView` (didn't know about the keyboard and fought the sheet's own keep-in-view); same for the next-field jump after a racing/dates pick.
+- New suite audit/independent_keyboard_sheets.py: iPhone-style keyboard stand-in (covers the bottom without resizing the page, animated, optional page pan) at 390×844, 375×667, 430×932; Going Racing with 5 horses and 10 staff (driver, staff ×2, note, note again) and Temperatures adding 4 horses: 126/126. Regression: temp focus 18/18, driver search 7/7, driver portal 27/27, structured edit 32/32 (test's calendar month navigation fixed — date-dependent), racing edit 7/7.
+
