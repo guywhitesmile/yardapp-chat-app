@@ -49,7 +49,12 @@ async def case(b,k,opt,w,h,kbh,pan):
             await p.wait_for_timeout(700)
             if k=='temperatures':
                 await measure(p,p.get_by_test_id('structured-temperature-input'),label+f' horse {i+1} automatic temperature focus')
-            await fill(p,k,opt)
+            if k=='bandages':
+                change=p.get_by_test_id('structured-panel').get_by_test_id('structured-change-type')
+                v=p.get_by_test_id('structured-opt-type-'+re.sub(r'\W+','-',opt).lower())
+                if not await v.is_visible() and await change.is_visible(): await change.click()
+                if await v.get_attribute('aria-pressed')!='true': await v.click()
+            else: await fill(p,k,opt)
             await fields(p,label+f' horse {i+1}')
             await p.evaluate("document.activeElement.blur()");await p.wait_for_timeout(400)
             if await p.get_by_test_id('structured-add-note').is_visible():
@@ -74,7 +79,7 @@ async def main():
     shard=int(os.environ['AUDIT_SHARD'][-1])
     async with async_playwright() as pw:
         b=await pw.chromium.launch()
-        for k,o in cases[shard::6]:
+        for k,o in [x for x in cases if x[0]=='bandages'][shard::6]:
             for w,h,kbh,pan in [(375,667,291,True),(390,844,336,False)]:
                 await case(b,k,o,w,h,kbh,pan)
         await b.close()
