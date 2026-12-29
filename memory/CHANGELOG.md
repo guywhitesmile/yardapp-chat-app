@@ -1010,3 +1010,8 @@
 - New suites: independent_busy_portals.py (6 portals × 360/390/430/820, 232 checks), independent_vet_reschedule_ui.py (24), independent_meds_history_ui.py (40). Helpers run_fresh.sh / run_batch.sh (each suite in a fresh yardapp_audit DB).
 - Known/unchanged: in the 5 job portals a lone card still opens on entry (existing portal behaviour, Driver Portal same); Henry's Dailies and horse profile cards always start closed. Cancelled supplier work leaves the supplier's portal list (existing); rescheduled work stays greyed with its reason.
 
+
+## 2026-12-29 — Structured sheets: typing field stays in view above the keyboard
+- StructuredInput `keepInView` now uses the part of the sheet not under the keyboard (visualViewport); `followFocus` re-checks at 60/250/500/800 ms and on keyboard resize (1.5 s), only for inputs/textareas. Runs on focus and on tap of an already-focused field (onClickCapture). "Add note" focuses the box inside the tap (flushSync) so the keyboard opens at once. Name pick lists re-checked at 450/900 ms.
+- Checked at 390px with a simulated keyboard (viewport 844→470): note box fully visible above the keyboard and focused.
+

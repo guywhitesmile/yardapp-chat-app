@@ -362,8 +362,8 @@ function useShowOptions(q, n) {
   useEffect(() => {
     if (!q) return undefined;
     const show = () => keepInView(ref.current?.closest("[data-testid='structured-panel']"), ref.current);
-    show(); const t = setTimeout(show, 450);  // after the field's own keep-in-view, which only knows about the input
-    return () => clearTimeout(t);
+    show(); const ts = [450, 900].map((ms) => setTimeout(show, ms));  // after the field's own keep-in-view, which only knows about the input
+    return () => ts.forEach(clearTimeout);
   }, [q, n]);
   return ref;
 }
@@ -491,9 +491,17 @@ function AntepsinToggle({ d, setD }) {
 // the field being typed in stays visible inside the panel while the keyboard is up
 function keepInView(panel, el) {
   if (!panel || !el?.getBoundingClientRect) return;
-  const p = panel.getBoundingClientRect(), r = el.getBoundingClientRect();
-  if (r.top < p.top + 4) panel.scrollTop -= p.top + 4 - r.top;
-  else if (r.bottom > p.bottom - 4) panel.scrollTop += r.bottom - (p.bottom - 4);
+  const vv = window.visualViewport, p = panel.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const top = Math.max(p.top, vv ? vv.offsetTop : 0) + 8, bottom = Math.min(p.bottom, vv ? vv.offsetTop + vv.height : Infinity) - 12;  // the part not under the keyboard
+  if (r.bottom > bottom) panel.scrollTop += Math.min(r.bottom - bottom, r.top - top);
+  else if (r.top < top) panel.scrollTop -= top - r.top;
+}
+
+// the field being typed in stays in view above the keyboard, also while the keyboard slides up and the sheet shrinks
+function followFocus(panel, el) {
+  const run = () => keepInView(panel, el), vv = window.visualViewport;
+  [60, 250, 500, 800].forEach((ms) => setTimeout(run, ms));
+  if (vv) { vv.addEventListener("resize", run); setTimeout(() => vv.removeEventListener("resize", run), 1500); }
 }
 
 export function StructuredPanel({ s, set, horses, maxH, sheet }) {
@@ -543,9 +551,9 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
     if ((s.entries.length || d.horse) && !window.confirm("Change type? The horses you've added will be cleared.")) return;
     set({ ...s, type: null, entries: [], q: "", draft: emptyStructured().draft });
   };
-  const follow = (e) => { const p = e.currentTarget, el = e.target; [80, 400].forEach((ms) => setTimeout(() => keepInView(p, el), ms)); };  // the field being typed in stays in view above the keyboard
+  const follow = (e) => { if (e.target.matches?.("input, textarea, [contenteditable]")) followFocus(e.currentTarget, e.target); };
   if (!t) return (
-    <div className={`relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm ${maxH ? "shrink min-h-0 overflow-y-auto overscroll-contain" : "shrink-0"}`} onFocusCapture={follow}
+    <div className={`relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm ${maxH ? "shrink min-h-0 overflow-y-auto overscroll-contain" : "shrink-0"}`} onFocusCapture={follow} onClickCapture={follow}
       style={maxH ? { maxHeight: maxH } : undefined} data-testid="structured-panel"><TypeSearch s={s} set={set} /></div>
   );
   const v = d.v || {};
@@ -608,7 +616,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
       {(noteOpen ? <div data-testid="structured-note"><Label>{t.fields === "racing" ? "Note for this trip (optional)" : "Note (optional)"}</Label>
         <input ref={noteRef} value={d.note || ""} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder={t.key === "oats_left" ? "e.g. picked at evening feed" : t.fields === "racing" ? "e.g. leave by 9, bring spare rug" : "Anything else to note"} autoCapitalize="sentences" enterKeyHint="done"
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (t.fields !== "racing") add(); } }} className={fieldCls} data-testid="structured-note-input" />
-      </div> : <button type="button" onClick={() => { setNoteOpen(true); setTimeout(() => noteRef.current?.focus(), 60); }}
+      </div> : <button type="button" onClick={() => { flushSync(() => setNoteOpen(true)); noteRef.current?.focus({ preventScroll: true }); }}
         className="mt-3 h-10 flex items-center gap-2 text-[15px] font-semibold text-[#18261e] active:opacity-70" data-testid="structured-add-note"><Plus className="h-[18px] w-[18px]" strokeWidth={2.5} />Add note</button>)}
       {sheet && open && more && !extraFilled && <button type="button" onClick={() => setMore(false)} className="mt-2 h-10 flex items-center gap-2 text-[14px] font-medium text-[#56625a]" data-testid="structured-hide-details"><Minus className="h-4 w-4" />Hide details</button>}
       {draftProblems(s).length > 0 && <p className="mt-3 text-[13px] text-[#b42318]" data-testid="structured-missing-hint">Still needed: {draftProblems(s).join(", ")}</p>}
@@ -617,7 +625,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
     </>
   );
   if (!sheet) return (
-    <div className={`relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm ${maxH ? "shrink min-h-0 overflow-y-auto overscroll-contain" : "shrink-0"}`} onFocusCapture={follow}
+    <div className={`relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm ${maxH ? "shrink min-h-0 overflow-y-auto overscroll-contain" : "shrink-0"}`} onFocusCapture={follow} onClickCapture={follow}
       style={maxH ? { maxHeight: maxH } : undefined} data-testid="structured-panel">
       <div className="flex items-center justify-between">
         <span className="text-[15px] font-semibold" data-testid="structured-type-title">{t.label}</span>
@@ -639,7 +647,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
           </div>
           <button onClick={sheet.onClose} aria-label="Close" className="h-11 w-11 shrink-0 rounded-[12px] bg-[#eef1ea] flex items-center justify-center active:scale-95 transition-transform" data-testid="structured-sheet-close"><X className="h-5 w-5 text-[#18261e]" /></button>
         </div>
-        <div ref={bodyRef} onFocusCapture={searching ? undefined : follow} className={`flex-1 min-h-0 px-5 ${searching ? "flex flex-col pb-3 overflow-hidden" : "overflow-y-auto overscroll-contain pb-6"}`} data-testid="structured-panel">{body}</div>
+        <div ref={bodyRef} onFocusCapture={searching ? undefined : follow} onClickCapture={searching ? undefined : follow} className={`flex-1 min-h-0 px-5 ${searching ? "flex flex-col pb-3 overflow-hidden" : "overflow-y-auto overscroll-contain pb-6"}`} data-testid="structured-panel">{body}</div>
         {!searching && <div className="shrink-0 border-t border-[#eceee8] bg-white px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)] flex gap-2.5" data-testid="structured-sheet-actions">
           {t.fields !== "racing" && <button onMouseDown={(e) => e.preventDefault()} onClick={() => add()} disabled={!draftValid(s)}
             className="flex-1 min-w-0 h-12 rounded-[12px] border border-[#cfd8cc] bg-white text-[15px] font-semibold text-[#18261e] flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-[0.98] transition-transform" data-testid="structured-add-another">
