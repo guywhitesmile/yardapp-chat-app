@@ -497,11 +497,17 @@ function keepInView(panel, el) {
   else if (r.top < top) panel.scrollTop -= top - r.top;
 }
 
-// the field being typed in stays in view above the keyboard, also while the keyboard slides up and the sheet shrinks
+// the field being typed in stays in view above the keyboard for as long as it's being typed in: while the keyboard slides
+// up, the page shifts and the sheet shrinks, and again each time the keyboard comes back
 function followFocus(panel, el) {
-  const run = () => keepInView(panel, el), vv = window.visualViewport;
-  [60, 250, 500, 800].forEach((ms) => setTimeout(run, ms));
-  if (vv) { vv.addEventListener("resize", run); setTimeout(() => vv.removeEventListener("resize", run), 1500); }
+  const run = () => requestAnimationFrame(() => keepInView(panel, el)), vv = window.visualViewport;
+  [60, 250, 500, 800, 1200].forEach((ms) => setTimeout(run, ms));
+  if (el._yaFollow) return;
+  const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(run) : null;
+  ro?.observe(panel);
+  vv?.addEventListener("resize", run); vv?.addEventListener("scroll", run);
+  el._yaFollow = () => { ro?.disconnect(); vv?.removeEventListener("resize", run); vv?.removeEventListener("scroll", run); el.removeEventListener("blur", el._yaFollow); el._yaFollow = null; };
+  el.addEventListener("blur", el._yaFollow);
 }
 
 export function StructuredPanel({ s, set, horses, maxH, sheet }) {

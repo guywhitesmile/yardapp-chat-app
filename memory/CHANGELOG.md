@@ -1015,3 +1015,5 @@
 - StructuredInput `keepInView` now uses the part of the sheet not under the keyboard (visualViewport); `followFocus` re-checks at 60/250/500/800 ms and on keyboard resize (1.5 s), only for inputs/textareas. Runs on focus and on tap of an already-focused field (onClickCapture). "Add note" focuses the box inside the tap (flushSync) so the keyboard opens at once. Name pick lists re-checked at 450/900 ms.
 - Checked at 390px with a simulated keyboard (viewport 844→470): note box fully visible above the keyboard and focused.
 
+- 2026-12-29 follow-up (Going Racing note, second tap after closing the keyboard): `followFocus` now keeps following for as long as the field is focused — on every keyboard resize/page shift (visualViewport resize + scroll) and whenever the sheet changes size (ResizeObserver) — and stops on blur; extra checks to 1.2 s on each tap. Simulated keyboard at 390px: first tap, tap after closing the keyboard (blurred), and tap while still focused all keep the note box in view.
+
