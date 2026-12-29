@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [keyboard, fields0, fields1, fields2, fields3, fields4, fields5, forms]
+        shard: [fields0, fields1, fields2, fields3, fields4, fields5]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:

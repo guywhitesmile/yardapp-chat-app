@@ -28,6 +28,7 @@ async def fields(p,label):
         await p.evaluate("document.activeElement.blur()")
         await p.wait_for_timeout(350)
 async def case(b,k,opt,w,h,kbh,pan):
+    horses=[horse() for _ in range(3)]
     c,p=await context(b,TR)
     label=f'{k}/{opt} {w}x{h} pan={pan}'
     try:
@@ -37,12 +38,12 @@ async def case(b,k,opt,w,h,kbh,pan):
         await p.evaluate(f"window.__pan({str(pan).lower()})")
         await choose(p,k)
         for i in range(3):
-            hx=horse()
+            hx=horses[i]
             hp=p.get_by_test_id('structured-horse-input')
-            await hp.click();await hp.fill(hx['name'])
+            await hp.click();await hp.press_sequentially(hx['name'],delay=15)
             await measure(p,hp,label+f' horse {i+1} search')
             choice=p.get_by_test_id('structured-horse-option-'+hx['id'])
-            await choice.wait_for()
+            await choice.wait_for(timeout=10000)
             await measure(p,choice,label+f' horse {i+1} choice',False)
             await choice.click()
             await p.wait_for_timeout(700)
