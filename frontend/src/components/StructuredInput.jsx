@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Calendar } from "@/components/ui/calendar";
 import { toast } from "sonner";
 import { useFetch, api, errMsg, todayDublin } from "@/lib/api";
+import { FieldScreen } from "@/components/FieldScreen";
 
 export const STYPES = [
   { key: "peptizole", label: "Peptizole", fields: "dates" },
@@ -365,8 +366,8 @@ function showOptions(list) {
   const vv = window.visualViewport, p = panel.getBoundingClientRect();
   const top = Math.max(p.top, vv ? vv.offsetTop : 0) + 8, bottom = Math.min(p.bottom, vv ? vv.offsetTop + vv.height : Infinity) - 8;
   list.style.maxHeight = "";
-  const inp = box.querySelector("input"), d = (inp ? fieldTop(panel, inp) : box.getBoundingClientRect().top) - top;
-  if (Math.abs(d) > 6) panel.scrollTop += d;  // the box and its label stay at the top, the same place as when it was tapped
+  const b = box.getBoundingClientRect(), end = b.top + box.scrollHeight;
+  if (end > bottom || b.top < top) panel.scrollTop += b.top - top;  // the box goes to the top of what's visible: the most room for its names
   const room = Math.floor(bottom - list.getBoundingClientRect().top);
   if (room < list.scrollHeight) { list.style.maxHeight = `${Math.max(room, 96)}px`; list.style.overflowY = "auto"; }
 }
@@ -381,10 +382,38 @@ function useShowOptions(q, n) {
   }, [q, n]);
   return ref;
 }
-const DriverPick = ({ staff, d, setTrip, staffRef }) => (
-  <PersonPick staff={staff} picked={d.driver ? { id: d.driver, name: d.driverName } : null}
-    onPick={(u) => { if (u) staffRef.current?.focus(); setTrip({ driver: u?.user_id || "", driverName: u?.name || "" }, true); }} />
-);
+// Going Racing: Driver and Staff are typed on their own screen (box at the top, names under it); picking the driver moves straight on to Staff
+function PeopleScreen({ mode, setMode, staff, d, setTrip, toggleStaff, inputRef }) {
+  const [q, setQ] = useState("");
+  const who = labeller(staff), sel = d.staff || [], driver = mode === "driver", tid = `racing-${mode}`;
+  const pool = (staff || []).filter((u) => driver || !sel.includes(u.user_id));
+  const hits = q.trim() ? nameHits(pool, q) : [...pool].sort((a, b) => a.name.localeCompare(b.name));
+  const pick = (u) => {
+    setQ("");
+    if (driver) { setTrip({ driver: u.user_id, driverName: u.name }, true); setMode("staff"); } else toggleStaff(u);
+  };
+  const chip = (key, name, onRemove, rtid) => (
+    <span key={key} className="inline-flex items-center gap-1.5 rounded-full bg-[#eef1ea] pl-3 pr-1.5 h-8 text-[14px] font-semibold text-[#18261e]" data-testid={rtid.replace("-remove", "")}>
+      {name}<button type="button" onMouseDown={(e) => e.preventDefault()} onClick={onRemove} aria-label={`Remove ${name}`} className="h-6 w-6 flex items-center justify-center" data-testid={rtid}><X className="h-4 w-4 text-[#667781]" /></button></span>);
+  return (
+    <FieldScreen title={driver ? "Driver" : "Staff going"} onDone={() => setMode(null)} testid="racing-people-screen">
+      <div className="shrink-0 px-5 pt-3 pb-2 space-y-2">
+        <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={driver ? "Start typing the driver's name" : "Start typing a name (staff or driver)"} autoComplete="off" autoCapitalize="words" enterKeyHint="done"
+          onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (q.trim() && hits[0]) pick(hits[0]); else setMode(null); } }}
+          className={fieldCls} data-testid={`${tid}-search`} />
+        {driver && d.driver && <div className="flex flex-wrap gap-1.5">{chip("d", d.driverName, () => setTrip({ driver: "", driverName: "" }, true), "racing-driver-remove")}</div>}
+        {!driver && sel.length > 0 && <div className="flex flex-wrap gap-1.5">
+          {sel.map((id, i) => { const u = (staff || []).find((x) => x.user_id === id) || { user_id: id, name: (d.staffNames || [])[i] || "?", role: "" }; return chip(id, who(u), () => toggleStaff(u), `racing-staff-remove-${id}`); })}</div>}
+      </div>
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 pb-4" data-testid={`${tid}-options`}>
+        {hits.length ? hits.map((u) => (
+          <button key={u.user_id} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(u)} className="block w-full text-left px-1 py-3 text-[16px] font-semibold text-[#18261e] border-b border-[#eef0ea] active:bg-[#e4eae0]"
+            data-testid={`${tid}-option-${u.user_id}`}>{who(u)}</button>)) : <p className="py-3 text-sm text-[#667781]" data-testid={`${tid}-none`}>No one matches “{q}”</p>}
+      </div>
+    </FieldScreen>
+  );
+}
+const rowCls = "w-full min-h-11 rounded-lg border border-[#d1d7db] bg-white px-3 py-2 text-left text-[15px] active:bg-[#f4f6f2]";
 // the scheduled off-time from the HRI declaration, e.g. "1:40PM", "13:40" or "2026-12-26T13:40:00" → "Race Time: 1.40pm"
 const offTime = (s) => {
   const m = /T(\d{2}):(\d{2})/.exec(s) || /^(\d{1,2})[:.](\d{2})\s*([AP]M)?$/i.exec(s.trim());
@@ -397,7 +426,8 @@ function RacingTrip({ s, set, dateRef }) {
   const d = s.draft;
   const { data: decl, reload } = useFetch(d.rdate ? `/portal/declarations?date=${d.rdate}` : null, [d.rdate]);
   const { data: staff } = useFetch("/portal/staff");
-  const [q, setQ] = useState("");
+  const [screen, setScreen] = useState(null);
+  const inputRef = useRef(null), noteRef = useRef(null);
   useEffect(() => { if (!d.rdate) set({ ...s, draft: { ...d, rdate: format(addDays(parseISO(todayDublin()), 1), "yyyy-MM-dd") } }); });  // tomorrow's racing (Irish date) by default
   const meeting = (decl?.meetings || []).find((m) => m.racecourse === d.course);
   const sel = d.staff || [];
@@ -409,12 +439,11 @@ function RacingTrip({ s, set, dateRef }) {
     const on = s.entries.some((e) => e.horse_id === h.horse_id);
     set({ ...s, entries: on ? s.entries.filter((e) => e.horse_id !== h.horse_id) : [...s.entries, { horse_id: h.horse_id, horse_name: h.name, ...trip(d) }] });
   };
-  const toggleStaff = (u) => { const ids = sel.includes(u.user_id) ? sel.filter((x) => x !== u.user_id) : [...sel, u.user_id]; setTrip({ staff: ids, staffNames: names(ids) }, true); setQ(""); };
+  const toggleStaff = (u) => { const ids = sel.includes(u.user_id) ? sel.filter((x) => x !== u.user_id) : [...sel, u.user_id]; setTrip({ staff: ids, staffNames: names(ids) }, true); };
+  const setNote = (x) => set({ ...s, draft: { ...d, note: x }, entries: s.entries.map((e) => ({ ...e, note: x.trim() || undefined })) });
+  const open = (m) => { flushSync(() => setScreen(m)); (m === "note" ? noteRef : inputRef).current?.focus({ preventScroll: true }); };  // inside the tap, so the phone opens the keyboard
   const pull = () => api.post("/portal/declarations/refresh").then(() => { toast.success("Checking HRI — this takes about a minute"); setTimeout(reload, 60000); }).catch((e) => toast.error(errMsg(e)));
-  const matches = nameHits((staff || []).filter((u) => !sel.includes(u.user_id)), q).slice(0, 8);
   const who = labeller(staff);
-  const staffRef = useRef(null);
-  const optRef = useShowOptions(q.trim(), matches.length);
   return (
     <div className="mt-1 space-y-2.5" data-testid="racing-trip">
       <div className="grid grid-cols-2 gap-2">
@@ -433,29 +462,21 @@ function RacingTrip({ s, set, dateRef }) {
               data-testid={`racing-horse-${h.horse_id || h.name}`}><span className="block text-[14px] font-semibold leading-[18px]">{h.name}</span>
               {(() => { const sub = [raceLine(h), !h.horse_id && "not in YardApp"].filter(Boolean).join(" · "); return sub && <span className="block text-[12px] leading-[15px] opacity-75" data-testid={`racing-horse-time-${h.horse_id || h.name}`}>{sub}</span>; })()}</button>); })}
         </div></div>}
-      {meeting && <DriverPick staff={staff} d={d} setTrip={setTrip} staffRef={staffRef} />}
+      {meeting && <div><span className="block text-[12px] text-[#667781] mb-1">Driver (optional)</span>
+        <button type="button" onClick={() => open("driver")} className={rowCls} data-testid="racing-driver-field">
+          {d.driver ? <span className="font-semibold text-[#18261e]" data-testid="racing-driver-selected">{d.driverName}</span> : <span className="text-[#8696a0]">Tap to choose the driver</span>}</button></div>}
       {meeting && <div><span className="block text-[12px] text-[#667781] mb-1">Staff going {sel.length > 0 && <b className="text-[#1f3a2e]">· {sel.length}</b>}</span>
-        <div className="relative">
-          <input ref={staffRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Start typing a name (staff or driver)" autoComplete="off" autoCapitalize="words"
-            onKeyDown={(e) => { if (e.key === "Enter" && matches[0]) { e.preventDefault(); toggleStaff(matches[0]); } }}
-            className="w-full h-9 rounded-lg border border-[#d1d7db] px-3 text-[15px] focus:outline-none focus:border-[#3d6b52]" data-testid="racing-staff-search" />
-          {q.trim() && (
-            <div ref={optRef} data-ya-options className="relative z-30 mt-1 scroll-mb-4 bg-white rounded-[12px] border border-[#dfe3da] shadow-[0_4px_14px_rgba(31,58,46,0.10)] overflow-hidden" data-testid="racing-staff-options">
-              {matches.length ? matches.map((u) => (
-                <button key={u.user_id} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => toggleStaff(u)} className="block w-full text-left px-3.5 py-2.5 text-[16px] font-semibold text-[#18261e] border-b border-[#eef0ea] last:border-0 active:bg-[#e4eae0] hover:bg-[#f1f4ee]"
-                  data-testid={`racing-staff-option-${u.user_id}`}>{who(u)}</button>
-              )) : <p className="px-3 py-2 text-sm text-[#667781]" data-testid="racing-staff-none">No staff match “{q}”</p>}
-            </div>
-          )}
-        </div>
-        {sel.length > 0 && <div className="mt-1.5 rounded-lg bg-[#f7f8fa] px-2 py-1" data-testid="racing-staff">
-          {sel.map((id) => { const u = (staff || []).find((x) => x.user_id === id) || { user_id: id, name: (d.staffNames || [])[sel.indexOf(id)] || "?" }; return (
-            <div key={id} className="flex items-center gap-2 py-0.5 text-[14px] leading-5" data-testid={`racing-staff-${id}`}>
-              <span className="flex-1 min-w-0 truncate">{who(u)}</span>
-              <button type="button" onClick={() => toggleStaff(u)} aria-label="Remove staff" data-testid={`racing-staff-remove-${id}`}><X className="h-4 w-4 text-[#667781]" /></button>
-            </div>); })}
-        </div>}
-      </div>}
+        <button type="button" onClick={() => open("staff")} className={rowCls} data-testid="racing-staff-field">
+          {sel.length ? <span className="font-semibold text-[#18261e]" data-testid="racing-staff">{sel.map((id, i) => who((staff || []).find((x) => x.user_id === id) || { user_id: id, name: (d.staffNames || [])[i] || "?", role: "" })).join(", ")}</span>
+            : <span className="text-[#8696a0]">Tap to add staff</span>}</button></div>}
+      {meeting && (d.note ? <div><span className="block text-[12px] text-[#667781] mb-1">Note for this trip (optional)</span>
+        <button type="button" onClick={() => open("note")} className={rowCls} data-testid="racing-note-field"><span className="text-[#18261e] break-words">{d.note}</span></button></div>
+        : <button type="button" onClick={() => open("note")} className="h-10 flex items-center gap-2 text-[15px] font-semibold text-[#18261e] active:opacity-70" data-testid="structured-add-note"><Plus className="h-[18px] w-[18px]" strokeWidth={2.5} />Add note</button>)}
+      {(screen === "driver" || screen === "staff") && <PeopleScreen mode={screen} setMode={setScreen} staff={staff} d={d} setTrip={setTrip} toggleStaff={toggleStaff} inputRef={inputRef} />}
+      {screen === "note" && <FieldScreen title="Note for this trip" onDone={() => setScreen(null)} testid="racing-note-screen">
+        <div className="px-5 pt-3"><textarea ref={noteRef} value={d.note || ""} onChange={(e) => setNote(e.target.value.slice(0, 200))} rows={4} placeholder="e.g. leave by 9, bring spare rug" autoCapitalize="sentences"
+          className="w-full rounded-lg border border-[#d1d7db] bg-white px-3 py-2 text-[16px] focus:outline-none focus:border-[#3d6b52] resize-none" data-testid="structured-note-input" /></div>
+      </FieldScreen>}
     </div>
   );
 }
@@ -525,20 +546,9 @@ function followFocus(panel, el) {
   const vv = window.visualViewport;
   let t = 0;
   const resized = () => { clearTimeout(t); t = setTimeout(() => placeAtTop(panel, el), 120); };  // once the keyboard has settled
-  // iPhone scrolls the sheet on its own as you type (to "show" the cursor) and pushes the field away: put it straight back,
-  // but never fight a finger that is scrolling the sheet
-  let touching = false, typed = 0;
-  const back = () => { if (!touching) placeAtTop(panel, el); };
-  const onInput = () => { typed = Date.now(); requestAnimationFrame(back); setTimeout(back, 80); };
-  const onScroll = () => { if (Date.now() - typed < 600) requestAnimationFrame(back); };
-  const down = () => { touching = true; typed = 0; }, up = () => { touching = false; };
   vv?.addEventListener("resize", resized);
-  el.addEventListener("input", onInput); panel.addEventListener("scroll", onScroll);
-  panel.addEventListener("touchstart", down, { passive: true }); panel.addEventListener("touchend", up); panel.addEventListener("touchcancel", up);
   el._yaFollow = () => {
     clearTimeout(t); vv?.removeEventListener("resize", resized); el.removeEventListener("blur", el._yaFollow); el._yaFollow = null;
-    el.removeEventListener("input", onInput); panel.removeEventListener("scroll", onScroll);
-    panel.removeEventListener("touchstart", down); panel.removeEventListener("touchend", up); panel.removeEventListener("touchcancel", up);
     panel._yaShrink = setTimeout(() => { const sp = panel.querySelector("[data-ya-spacer]"); if (sp && !panel.contains(document.activeElement)) sp.style.height = "0px"; }, 250);
   };
   el.addEventListener("blur", el._yaFollow);
@@ -591,7 +601,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
     if ((s.entries.length || d.horse) && !window.confirm("Change type? The horses you've added will be cleared.")) return;
     set({ ...s, type: null, entries: [], q: "", draft: emptyStructured().draft });
   };
-  const follow = (e) => { if (e.target.matches?.("input:not([type=checkbox]):not([type=radio]), textarea")) followFocus(e.currentTarget, e.target); };
+  const follow = (e) => { if (e.currentTarget.contains(e.target) && e.target.matches?.("input:not([type=checkbox]):not([type=radio]), textarea")) followFocus(e.currentTarget, e.target); };
   if (!t) return (
     <div className={`relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm ${maxH ? "shrink min-h-0 overflow-y-auto overscroll-contain" : "shrink-0"}`} onFocusCapture={follow} onClickCapture={follow}
       style={maxH ? { maxHeight: maxH } : undefined} data-testid="structured-panel"><TypeSearch s={s} set={set} /></div>
@@ -652,7 +662,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet }) {
         <FormFields t={t} v={v} setV={(nv) => setD({ v: nv })} products={REG.products} compact part="extra" />
       </div> : <button type="button" onClick={() => setMore(true)}
         className="mt-3 h-10 flex items-center gap-2 text-[14px] font-medium text-[#56625a] active:opacity-70" data-testid="structured-add-details"><Plus className="h-4 w-4" />More options (work already done)</button>)}
-      {(noteOpen ? <div data-testid="structured-note"><Label>{t.fields === "racing" ? "Note for this trip (optional)" : "Note (optional)"}</Label>
+      {t.fields !== "racing" && (noteOpen ? <div data-testid="structured-note"><Label>{t.fields === "racing" ? "Note for this trip (optional)" : "Note (optional)"}</Label>
         <input ref={noteRef} value={d.note || ""} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder={t.key === "oats_left" ? "e.g. picked at evening feed" : t.fields === "racing" ? "e.g. leave by 9, bring spare rug" : "Anything else to note"} autoCapitalize="sentences" enterKeyHint="done"
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (t.fields !== "racing") add(); } }} className={fieldCls} data-testid="structured-note-input" />
       </div> : <button type="button" onClick={() => { flushSync(() => setNoteOpen(true)); noteRef.current?.focus({ preventScroll: true }); }}
