@@ -388,12 +388,14 @@ function useKeyboardViewport() {
     let full = Math.max(vv.height, window.innerHeight, document.documentElement.clientHeight), alive = true;
     const timers = [];
     let raf = 0;
+    // the keyboard only counts as open while something you type into has the focus; the full height is re-learnt whenever nothing does
+    const typing = () => !!document.activeElement?.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), textarea, [contenteditable=true]");
+    const isOpen = () => typing() && full - vv.height > 120;
     // iOS slides the page while the keyboard animates; the chat follows it every single frame so nothing gets left behind
     const place = () => {
       const el = document.querySelector('[data-testid="chat-thread"]');
       if (!el) return;
-      const open = full - vv.height > 120;
-      el.style.top = open ? `${Math.round(vv.offsetTop)}px` : "";
+      el.style.top = isOpen() ? `${Math.round(vv.offsetTop)}px` : "";
     };
     const track = () => {
       cancelAnimationFrame(raf);
@@ -403,8 +405,8 @@ function useKeyboardViewport() {
     };
     const f = () => {
       if (!alive) return;  // a late check must never move the next screen after leaving the chat
-      full = Math.max(full, document.documentElement.clientHeight);
-      const open = full - vv.height > 120;  // keyboard (and its accessory bar) is covering the bottom of the screen
+      full = typing() ? Math.max(full, document.documentElement.clientHeight) : Math.max(vv.height, window.innerHeight);
+      const open = isOpen();  // keyboard (and its accessory bar) is covering the bottom of the screen
       if (!open && (window.scrollY || vv.offsetTop)) window.scrollTo(0, 0);  // iOS leaves the page pushed up after the keyboard closes
       place();
       setKb(open ? { height: vv.height } : null);
@@ -784,7 +786,7 @@ export function ChatThreadInner() {
           )}
         </div>
       </div>}
-      {st.open && st.type && !st.hidden && <StructuredPanel s={st} set={setSt} horses={horses}
+      {st.open && st.type && !st.hidden && <StructuredPanel s={st} set={setSt} horses={horses} kb={kb}
         sheet={{ groupName: info.data?.name || "group", onPost: send, onClose: () => { hideKeyboard(); setSt(st.entries.length || st.draft.horse ? { ...st, hidden: true } : emptyStructured()); } }} />}
       {createPortal(<div className="wa-thread">
       {menu && <MessageMenu m={menu} mine={menu.author_id === me.user_id} canEdit={canEdit(menu) || canEditSt(menu)} onAction={onAction} onClose={() => setMenu(null)}>

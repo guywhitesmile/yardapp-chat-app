@@ -48,7 +48,7 @@ def seed():
 async def pick(p, iso):
     await p.get_by_test_id("racing-date").click()
     dlg = p.get_by_test_id("racing-date-calendar")
-    await dlg.locator("button:not([disabled])").filter(has_text=re.compile(f"^{date.fromisoformat(iso).day}$")).first.click()
+    await dlg.locator("button:not([disabled]):not(.day-outside)").filter(has_text=re.compile(f"^{date.fromisoformat(iso).day}$")).first.click()  # not last month's 30th in the first row
     await p.wait_for_timeout(500)
 
 

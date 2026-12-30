@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run one audit script in a fresh isolated yardapp_audit environment (local MongoDB only). Usage: ./run_fresh.sh script.py
 cd /app/audit
+[ -e /pw-browsers/chromium_headless_shell-1255 ] || ln -sfn /pw-browsers/chromium_headless_shell-1259 /pw-browsers/chromium_headless_shell-1255 2>/dev/null  # test browser version alias
 export MONGO_URL=mongodb://localhost:27017 DB_NAME=yardapp_audit
 python audit_ui.py stop >/dev/null 2>&1; (cd .. && python audit/audit_env.py teardown >/dev/null 2>&1); sleep 2
 (cd .. && python audit/audit_env.py setup >/dev/null 2>&1) || (sleep 5; cd .. && python audit/audit_env.py setup >/dev/null 2>&1)

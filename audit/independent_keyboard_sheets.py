@@ -77,8 +77,10 @@ async def racing(b, hs, pan, w, h, kbh):
     for h in hs:
         await p.get_by_test_id(f"racing-horse-{h['id']}").click()
     s = p.get_by_test_id("racing-driver-search")
-    await s.click(); await settle(p, 500); await s.press_sequentially("a", delay=80); await settle(p)
+    await s.click(); await settle(p, 120)  # as on the phone: start typing straight away, while the keyboard is still sliding up
+    await s.press_sequentially("a", delay=80); await settle(p)
     check(f"racing ({tag}): driver box visible above the keyboard while typing", await p.evaluate(VIS, "[data-testid=racing-driver-search]"))
+    check(f"racing ({tag}): Post/Add footer hidden while the keyboard is up", {"ok": await p.get_by_test_id("structured-sheet-actions").count() == 0})
     await both(p, tag, "driver", "racing-driver")
     await p.locator("[data-testid^=racing-driver-option-]").first.click(); await settle(p)
     check(f"racing ({tag}): cursor jumps to Staff, visible", await p.evaluate(VIS, "[data-testid=racing-staff-search]"))
@@ -89,6 +91,10 @@ async def racing(b, hs, pan, w, h, kbh):
     await st.press_sequentially("o", delay=80); await settle(p)
     await both(p, tag, "second staff", "racing-staff")
     await p.evaluate("() => document.activeElement.blur()"); await settle(p, 800)
+    print("   after blur:", await p.evaluate("() => ({vv: visualViewport.height, ih: innerHeight, ch: document.documentElement.clientHeight, sh: screen.height, active: document.activeElement && (document.activeElement.dataset.testid || document.activeElement.tagName), kb: document.querySelector('[data-testid=structured-sheet-header]')?.dataset.kb, thread: document.querySelector('[data-testid=chat-thread]')?.style.height})"))
+    check(f"racing ({tag}): footer back when the keyboard closes", {"ok": await p.get_by_test_id("structured-sheet-actions").count() == 1})
+    sel = await p.evaluate("() => [...document.querySelectorAll('[data-testid^=racing-horse-]')].filter(b => b.className.includes('bg-[#1f3a2e] text-white')).length")
+    check(f"racing ({tag}): selected horses kept", {"ok": sel == len(hs), "selected": sel})
     await p.get_by_test_id("structured-add-note").click(); await settle(p)
     check(f"racing ({tag}): note box visible after Add note", await p.evaluate(VIS, "[data-testid=structured-note-input]"))
     await p.evaluate("() => document.activeElement.blur()"); await settle(p, 800)
@@ -112,9 +118,53 @@ async def temperatures(b, hs, pan, w, h, kbh):
         check(f"temperatures ({tag}) horse {i + 1}: cursor in the temperature box, visible above the keyboard",
               await p.evaluate(VIS, "[data-testid=structured-temperature-input]"))
         await p.get_by_test_id("structured-temperature-input").fill("38.1")
+        await p.evaluate("() => document.activeElement.blur()"); await settle(p, 800)  # the number pad has no return key: tick closes it, the footer comes back
         await p.get_by_test_id("structured-add-another").click(); await settle(p)
         check(f"temperatures ({tag}) after adding horse {i + 1}: horse box visible", await p.evaluate(VIS, "[data-testid=structured-panel] input[placeholder='Search horses']"))
     await p.screenshot(path=f"/tmp/kb-temps-{w}-{int(pan)}.png")
+    await c.close()
+
+
+async def all_sheets(b, hs, pan, w, h, kbh):
+    """Every structured input category: each typing field (and Add note) in turn, fully visible above the keyboard, footer hidden."""
+    c, p = await context(b, "demo_trainer")
+    await p.add_init_script(f"window.__kbh = {kbh};" + KB); await p.set_viewport_size({"width": w, "height": h})
+    await go(p, "/chat/" + DB.channels.find_one({"name": "Work"})["id"]); await p.get_by_test_id("structured-bar").wait_for(timeout=25000)
+    await p.evaluate(f"window.__pan({'true' if pan else 'false'})")
+    tag = f"{w}x{h} {'panned' if pan else 'fixed'}"
+    types = ["peptizole", "antepsin", "oats_left", "temperatures", "antibiotics", "leavers"] + list(req("demo_trainer", "/api/structured/types")["forms"].keys())
+    done = 0
+    for typ in types:
+        if typ in ("going_racing",):
+            continue  # covered above with real declarations
+        try:
+            await choose(p, typ); await settle(p, 900)
+            hp = p.get_by_placeholder("Search horses")
+            if await hp.count():
+                await hp.first.click(); await hp.first.press_sequentially(hs[0]["name"].split()[-1], delay=40); await settle(p, 700)
+                await p.get_by_test_id(f"structured-horse-option-{hs[0]['id']}").click(); await settle(p)
+                await p.evaluate("() => document.activeElement && document.activeElement.blur()"); await settle(p, 700)
+            if await p.get_by_test_id("structured-add-details").count():
+                await p.get_by_test_id("structured-add-details").click(); await settle(p, 300)
+            if await p.get_by_test_id("structured-add-note").count():
+                await p.get_by_test_id("structured-add-note").click(); await settle(p)
+                await p.evaluate("() => document.activeElement && document.activeElement.blur()"); await settle(p, 700)
+            ids = await p.evaluate("""() => [...document.querySelectorAll('[data-testid=structured-sheet] [data-testid=structured-panel] input:not([type=checkbox]):not([type=radio]):not([type=hidden]), [data-testid=structured-sheet] [data-testid=structured-panel] textarea')]
+                .filter(e => e.offsetParent && !e.disabled && !e.readOnly && e.placeholder !== 'Search horses').map(e => e.dataset.testid).filter(Boolean)""")
+            for tid in ids:
+                await p.get_by_test_id(tid).first.click(); await settle(p)
+                v = await p.evaluate(VIS, f"[data-testid={tid}]")
+                v["ok"] = v.get("ok") and await p.get_by_test_id("structured-sheet-actions").count() == 0
+                check(f"{typ} ({tag}): {tid} visible above the keyboard, footer hidden", v)
+                await p.evaluate("() => document.activeElement && document.activeElement.blur()"); await settle(p, 700)
+            check(f"{typ} ({tag}): footer back after the keyboard closes", {"ok": await p.get_by_test_id("structured-sheet-actions").count() == 1, "fields": len(ids)})
+            done += 1
+        except Exception as e:
+            check(f"{typ} ({tag}) run", {"ok": False, "err": repr(e)[:300]})
+        await p.evaluate("() => Object.keys(localStorage).filter(k => k.startsWith('ya_draft_structured:')).forEach(k => localStorage.removeItem(k))")
+        await go(p, "/chat/" + DB.channels.find_one({"name": "Work"})["id"]); await p.get_by_test_id("structured-bar").wait_for(timeout=25000)
+        await p.evaluate(f"window.__pan({'true' if pan else 'false'})")
+    print(f"   {tag}: {done} categories checked of {len(types)}")
     await c.close()
 
 
@@ -124,7 +174,7 @@ async def main():
         b = await pw.chromium.launch()
         for (w, h, kbh) in ((390, 844, 336), (375, 667, 291), (430, 932, 346)):  # phone screens with their keyboard (+ suggestion bar) heights
             for pan in (False, True):
-                for fn in (racing, temperatures):
+                for fn in (racing, temperatures) + ((all_sheets,) if w != 430 else ()):
                     try:
                         await fn(b, hs, pan, w, h, kbh)
                     except Exception as e:
