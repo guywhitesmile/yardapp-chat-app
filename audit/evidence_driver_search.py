@@ -42,8 +42,8 @@ async def main():
         await p.get_by_test_id("racing-driver-search").scroll_into_view_if_needed()
         await p.get_by_test_id("racing-driver-search").type("AUDIT Rota", delay=40); await p.wait_for_timeout(700)
         o = await p.get_by_test_id(f"racing-driver-option-{W}").bounding_box()
-        hidden = await p.get_by_test_id("structured-post").count() == 0  # the footer steps aside while the keyboard is up
-        check("driver suggestions in view above the keyboard, Post footer hidden while typing", o and hidden and o["y"] >= 0 and o["y"] + o["height"] <= 520, f"{o} hidden={hidden}")
+        shown = await p.get_by_test_id("structured-post").count() == 1  # Post to Work stays while typing
+        check("driver suggestions in view above the keyboard, Post to Work still there", o and shown and o["y"] >= 0 and o["y"] + o["height"] <= 520, f"{o} post={shown}")
         await p.screenshot(path=str(OUT / "driver-search-short-390.png"))
         await p.get_by_test_id(f"racing-driver-option-{W}").click()
         check("When I Work person chosen as driver", "AUDIT Rota Person" in await p.get_by_test_id("racing-driver-selected").inner_text())

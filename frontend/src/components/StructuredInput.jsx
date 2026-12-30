@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { Minus, Plus, X, Search, Pencil, CalendarDays, Pill, Tablets, Syringe, Wheat, Thermometer, UtensilsCrossed, Trophy, Stethoscope, Footprints, Scale, Bandage, ScanSearch, BriefcaseMedical, Scissors, Hammer, ClipboardList } from "lucide-react";
 
@@ -150,7 +150,7 @@ function rank(horses, q, skip, all) {
   return all ? sorted : sorted.slice(0, 6);
 }
 
-const Label = ({ children, right }) => <span className="flex items-center justify-between mt-4 mb-1.5 text-[14px] font-semibold text-[#18261e]">{children}{right}</span>;
+const Label = ({ children, right }) => <span data-ya-label className="flex items-center justify-between mt-4 mb-1.5 text-[14px] font-semibold text-[#18261e]">{children}{right}</span>;
 
 // full: the sheet's search mode — every match, in a list that fills the space above the keyboard and scrolls on its own
 function HorsePicker({ horses, draft, onPick, onClear, skip, inputRef, seen, full, onCancel }) {
@@ -502,30 +502,38 @@ function AntepsinToggle({ d, setD }) {
     </div>
   );
 }
-// the field being typed in stays fully visible inside the panel while the keyboard is up, in the upper part of what's visible
-function keepInView(panel, el) {
-  if (!panel || !el?.getBoundingClientRect) return;
-  const vv = window.visualViewport, p = panel.getBoundingClientRect(), r = el.getBoundingClientRect();
-  const top = Math.max(p.top, vv ? vv.offsetTop : 0) + 8, bottom = Math.min(p.bottom, vv ? vv.offsetTop + vv.height : Infinity) - 12;  // the part not under the keyboard
-  const typing = el.contains(document.activeElement) && el.matches?.("input, textarea");
-  if (r.bottom > bottom || (typing && r.top > top + (bottom - top) * 0.55)) panel.scrollTop += Math.max(0, r.top - top - 8);
-  else if (r.top < top) panel.scrollTop -= top - r.top;
+// The field being typed in (with its label) goes to the top of the sheet's scrolling content, straight under the fixed heading,
+// so the keyboard can never cover it. Only the content scrolls, never the page.
+const fieldTop = (panel, el) => {
+  const r = el.getBoundingClientRect();
+  const label = [...panel.querySelectorAll("[data-ya-label], label")].filter((l) => { const t = l.getBoundingClientRect().top; return t <= r.top && r.top - t < 90; }).pop();
+  return label ? label.getBoundingClientRect().top : r.top;
+};
+function placeAtTop(panel, el) {
+  if (!panel || !el?.isConnected) return;
+  const spacer = panel.querySelector("[data-ya-spacer]");
+  if (spacer) spacer.style.height = `${panel.clientHeight}px`;  // room below, so even the last field can come up to the top
+  const d = fieldTop(panel, el) - (panel.getBoundingClientRect().top + 8);
+  if (Math.abs(d) > 6) panel.scrollTop += d;  // already there: leave it still
 }
 
-// the field being typed in stays in view above the keyboard for as long as it's being typed in: while the keyboard slides
-// up, the page shifts and the sheet shrinks, and again each time the keyboard comes back
+// placed when the field gets the focus, then again only when the keyboard finishes opening or changes size
 function followFocus(panel, el) {
-  const run = () => requestAnimationFrame(() => keepInView(panel, el)), vv = window.visualViewport;
-  [60, 250, 500, 800, 1200].forEach((ms) => setTimeout(run, ms));
+  clearTimeout(panel._yaShrink);
+  requestAnimationFrame(() => placeAtTop(panel, el));
   if (el._yaFollow) return;
-  const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(run) : null;
-  ro?.observe(panel);
-  vv?.addEventListener("resize", run); vv?.addEventListener("scroll", run);
-  el._yaFollow = () => { ro?.disconnect(); vv?.removeEventListener("resize", run); vv?.removeEventListener("scroll", run); el.removeEventListener("blur", el._yaFollow); el._yaFollow = null; };
+  const vv = window.visualViewport;
+  let t = 0;
+  const resized = () => { clearTimeout(t); t = setTimeout(() => placeAtTop(panel, el), 120); };  // once the keyboard has settled
+  vv?.addEventListener("resize", resized);
+  el._yaFollow = () => {
+    clearTimeout(t); vv?.removeEventListener("resize", resized); el.removeEventListener("blur", el._yaFollow); el._yaFollow = null;
+    panel._yaShrink = setTimeout(() => { const sp = panel.querySelector("[data-ya-spacer]"); if (sp && !panel.contains(document.activeElement)) sp.style.height = "0px"; }, 250);
+  };
   el.addEventListener("blur", el._yaFollow);
 }
 
-export function StructuredPanel({ s, set, horses, maxH, sheet, kb }) {
+export function StructuredPanel({ s, set, horses, maxH, sheet }) {
   const horseRef = useRef(), tempRef = useRef(), noteRef = useRef(), dateRef = useRef(), leftRef = useRef(), bodyRef = useRef();
   const [more, setMore] = useState(false);
   const t = tdef(s);
@@ -572,15 +580,7 @@ export function StructuredPanel({ s, set, horses, maxH, sheet, kb }) {
     if ((s.entries.length || d.horse) && !window.confirm("Change type? The horses you've added will be cleared.")) return;
     set({ ...s, type: null, entries: [], q: "", draft: emptyStructured().draft });
   };
-  const follow = (e) => { if (e.target.matches?.("input, textarea, [contenteditable]")) followFocus(e.currentTarget, e.target); };
-  const kbOpen = !!kb;  // from the chat's keyboard tracking (the real iOS visual viewport), not measured again here
-  useLayoutEffect(() => {  // keyboard opened/resized and the sheet has its new size: put the field (and its name list) in view, no waiting
-    const panel = bodyRef.current, el = document.activeElement;
-    if (!kbOpen || !panel || !panel.contains(el)) return;
-    keepInView(panel, el);
-    const list = panel.querySelector("[data-ya-options]");
-    if (list) showOptions(list);
-  }, [kb?.height]);  // eslint-disable-line react-hooks/exhaustive-deps
+  const follow = (e) => { if (e.target.matches?.("input:not([type=checkbox]):not([type=radio]), textarea")) followFocus(e.currentTarget, e.target); };
   if (!t) return (
     <div className={`relative z-20 bg-white border-b border-black/5 px-3 py-2 shadow-sm ${maxH ? "shrink min-h-0 overflow-y-auto overscroll-contain" : "shrink-0"}`} onFocusCapture={follow} onClickCapture={follow}
       style={maxH ? { maxHeight: maxH } : undefined} data-testid="structured-panel"><TypeSearch s={s} set={set} /></div>
@@ -596,9 +596,8 @@ export function StructuredPanel({ s, set, horses, maxH, sheet, kb }) {
     const val = d.left === a && t.fields === "oats" ? "" : a;
     flushSync(() => setD({ left: val }));
     if (!val || a === "other") return;
-    const el = tempRef.current, box = el?.closest("[data-testid='temperature-block']");
-    el?.focus({ preventScroll: true });  // inside the tap, so the phone opens the number keyboard
-    [0, 120, 350, 650].forEach((ms) => setTimeout(() => keepInView(el?.closest("[data-testid='structured-panel']"), box || el), ms));  // label + box stay above the keyboard
+    const el = tempRef.current;
+    el?.focus({ preventScroll: true });  // inside the tap, so the phone opens the number keyboard; the sheet then brings it to the top
   };
   const tempInput = (
     <div className="flex items-center gap-2">
@@ -667,17 +666,17 @@ export function StructuredPanel({ s, set, horses, maxH, sheet, kb }) {
   return (
     <div className="absolute inset-0 z-[45] flex flex-col justify-end" data-testid="structured-sheet-overlay">
       <button type="button" aria-label="Close" onClick={sheet.onClose} className="absolute inset-0 w-full bg-[#0f1a14]/30 ya-fade-in" data-testid="structured-sheet-backdrop" />
-      <div role="dialog" aria-modal="true" aria-label={t.label} className={`relative flex flex-col ${searching ? "h-[calc(100%-8px)]" : kbOpen ? "h-[calc(100%-4px)]" : "max-h-[92%]"} bg-white rounded-t-[24px] shadow-[0_-10px_30px_rgba(15,26,20,0.14)] ya-sheet-up`} data-testid="structured-sheet">
-        <div className={`shrink-0 flex items-start justify-between gap-3 px-5 ${kbOpen ? "pt-3 pb-2" : "pt-5 pb-3"} border-b border-[#eceee8]`} data-kb={kbOpen ? "open" : "closed"} data-testid="structured-sheet-header">
+      <div role="dialog" aria-modal="true" aria-label={t.label} className={`relative flex flex-col ${searching ? "h-[calc(100%-8px)]" : "max-h-[92%]"} bg-white rounded-t-[24px] shadow-[0_-10px_30px_rgba(15,26,20,0.14)] ya-sheet-up`} data-testid="structured-sheet">
+        <div className="shrink-0 flex items-start justify-between gap-3 px-5 pt-5 pb-3 border-b border-[#eceee8]" data-testid="structured-sheet-header">
           <div className="min-w-0">
-            <h2 className={`${kbOpen ? "text-[18px] leading-[24px]" : "text-[24px] leading-[29px]"} font-bold text-[#18261e] truncate`} data-testid="structured-type-title">{t.label}</h2>
-            {kbOpen ? null : s.editing ? <p className="mt-0.5 text-[13.5px] font-semibold" style={{ color: BLUE }} data-testid="structured-editing-note">Editing your message</p>
+            <h2 className="text-[24px] leading-[29px] font-bold text-[#18261e] truncate" data-testid="structured-type-title">{t.label}</h2>
+            {s.editing ? <p className="mt-0.5 text-[13.5px] font-semibold" style={{ color: BLUE }} data-testid="structured-editing-note">Editing your message</p>
               : <button onClick={changeType} className="mt-0.5 text-[13.5px] font-semibold active:opacity-70" style={{ color: BLUE }} data-testid="structured-change-type">Change category</button>}
           </div>
-          <button onClick={sheet.onClose} aria-label="Close" className={`${kbOpen ? "h-9 w-9" : "h-11 w-11"} shrink-0 rounded-[12px] bg-[#eef1ea] flex items-center justify-center active:scale-95 transition-transform`} data-testid="structured-sheet-close"><X className="h-5 w-5 text-[#18261e]" /></button>
+          <button onClick={sheet.onClose} aria-label="Close" className="h-11 w-11 shrink-0 rounded-[12px] bg-[#eef1ea] flex items-center justify-center active:scale-95 transition-transform" data-testid="structured-sheet-close"><X className="h-5 w-5 text-[#18261e]" /></button>
         </div>
-        <div ref={bodyRef} onFocusCapture={searching ? undefined : follow} onClickCapture={searching ? undefined : follow} className={`flex-1 min-h-0 px-5 ${searching ? "flex flex-col pb-3 overflow-hidden" : `overflow-y-auto overscroll-contain ${kbOpen ? "pb-4" : "pb-6"}`}`} data-testid="structured-panel">{body}</div>
-        {!searching && !kbOpen && <div className="shrink-0 border-t border-[#eceee8] bg-white px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)] flex gap-2.5" data-testid="structured-sheet-actions">
+        <div ref={bodyRef} onFocusCapture={searching ? undefined : follow} onClickCapture={searching ? undefined : follow} className={`flex-1 min-h-0 px-5 ${searching ? "flex flex-col pb-3 overflow-hidden" : "overflow-y-auto overscroll-contain pb-6"}`} data-testid="structured-panel">{body}{!searching && <div data-ya-spacer aria-hidden="true" style={{ height: 0 }} />}</div>
+        {!searching && <div className="shrink-0 border-t border-[#eceee8] bg-white px-4 pt-3 pb-[max(env(safe-area-inset-bottom),12px)] flex gap-2.5" data-testid="structured-sheet-actions">
           {t.fields !== "racing" && <button onMouseDown={(e) => e.preventDefault()} onClick={() => add()} disabled={!draftValid(s)}
             className="flex-1 min-w-0 h-12 rounded-[12px] border border-[#cfd8cc] bg-white text-[15px] font-semibold text-[#18261e] flex items-center justify-center gap-1.5 disabled:opacity-40 active:scale-[0.98] transition-transform" data-testid="structured-add-another">
             <Plus className="h-[18px] w-[18px] shrink-0" strokeWidth={2.5} /><span className="truncate">Add another horse</span></button>}

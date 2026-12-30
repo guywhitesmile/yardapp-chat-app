@@ -5,6 +5,7 @@ like iOS does. Checks the field being typed in, and the name choices under it, a
 sheet's buttons: Going Racing (driver, staff, note) with several horses, and Temperatures adding 4 horses in a row.
 Exits 1 if any check fails. Run after `audit_env.py setup && audit_ui.py start`."""
 import asyncio
+import os
 import sys
 from playwright.async_api import async_playwright
 from independent_browser import DB, day, req, context, go, choose, pick_date
@@ -34,6 +35,16 @@ VIS = """(sel) => { const vv = window.visualViewport, top = vv.offsetTop, bottom
   const els = [...document.querySelectorAll(sel)]; if (!els.length) return {n: 0, ok: false};
   const bad = els.filter(e => { const r = e.getBoundingClientRect(); return r.top < lo - 1 || r.bottom > hi + 1; });
   return {n: els.length, ok: bad.length === 0, hidden: bad.length, focused: els.includes(document.activeElement) || els.some(e => e.contains(document.activeElement)), kb: Math.round(vv.height), lo: Math.round(lo), hi: Math.round(hi)}; }"""
+
+
+# the field (with the label just above it) sits at the top of the sheet's content, straight under the heading, and is fully visible
+VIST = """(sel) => { const e = document.querySelector(sel); if (!e) return {ok: false, missing: sel};
+  const panel = document.querySelector('[data-testid=structured-sheet] [data-testid=structured-panel]'), p = panel.getBoundingClientRect(), r = e.getBoundingClientRect();
+  const vv = window.visualViewport, hi = Math.min(vv.offsetTop + vv.height, p.bottom);
+  const lab = [...panel.querySelectorAll('[data-ya-label], label')].filter(l => { const t = l.getBoundingClientRect().top; return t <= r.top && r.top - t < 90; }).pop();
+  const top = lab ? lab.getBoundingClientRect().top : r.top;
+  const ok = top >= p.top - 1 && top - p.top <= 30 && r.bottom <= hi + 1;
+  return {ok, fromTop: Math.round(top - p.top), bottom: Math.round(r.bottom), visibleTo: Math.round(hi), focused: document.activeElement === e}; }"""
 
 
 def check(name, v):
@@ -79,11 +90,11 @@ async def racing(b, hs, pan, w, h, kbh):
     s = p.get_by_test_id("racing-driver-search")
     await s.click(); await settle(p, 120)  # as on the phone: start typing straight away, while the keyboard is still sliding up
     await s.press_sequentially("a", delay=80); await settle(p)
-    check(f"racing ({tag}): driver box visible above the keyboard while typing", await p.evaluate(VIS, "[data-testid=racing-driver-search]"))
-    check(f"racing ({tag}): Post/Add footer hidden while the keyboard is up", {"ok": await p.get_by_test_id("structured-sheet-actions").count() == 0})
+    check(f"racing ({tag}): Driver box with its label at the top under the heading", await p.evaluate(VIST, "[data-testid=racing-driver-search]"))
+    check(f"racing ({tag}): Post to Work still there while the keyboard is up", {"ok": await p.get_by_test_id("structured-sheet-actions").count() == 1})
     await both(p, tag, "driver", "racing-driver")
     await p.locator("[data-testid^=racing-driver-option-]").first.click(); await settle(p)
-    check(f"racing ({tag}): cursor jumps to Staff, visible", await p.evaluate(VIS, "[data-testid=racing-staff-search]"))
+    check(f"racing ({tag}): cursor jumps to Staff, Staff at the top", await p.evaluate(VIST, "[data-testid=racing-staff-search]"))
     st = p.get_by_test_id("racing-staff-search")
     await st.press_sequentially("a", delay=80); await settle(p)
     await both(p, tag, "staff", "racing-staff")
@@ -96,10 +107,10 @@ async def racing(b, hs, pan, w, h, kbh):
     sel = await p.evaluate("() => [...document.querySelectorAll('[data-testid^=racing-horse-]')].filter(b => b.className.includes('bg-[#1f3a2e] text-white')).length")
     check(f"racing ({tag}): selected horses kept", {"ok": sel == len(hs), "selected": sel})
     await p.get_by_test_id("structured-add-note").click(); await settle(p)
-    check(f"racing ({tag}): note box visible after Add note", await p.evaluate(VIS, "[data-testid=structured-note-input]"))
+    check(f"racing ({tag}): note box at the top after Add note", await p.evaluate(VIST, "[data-testid=structured-note-input]"))
     await p.evaluate("() => document.activeElement.blur()"); await settle(p, 800)
     await p.get_by_test_id("structured-note-input").click(); await settle(p)
-    check(f"racing ({tag}): note box visible when tapped again after closing the keyboard", await p.evaluate(VIS, "[data-testid=structured-note-input]"))
+    check(f"racing ({tag}): note box at the top when tapped again after closing the keyboard", await p.evaluate(VIST, "[data-testid=structured-note-input]"))
     await p.screenshot(path=f"/tmp/kb-racing-{w}-{int(pan)}.png")
     await c.close()
 
@@ -116,17 +127,16 @@ async def temperatures(b, hs, pan, w, h, kbh):
         await hp.click(); await hp.press_sequentially(h["name"].split()[-1], delay=60); await settle(p, 700)
         await p.get_by_test_id(f"structured-horse-option-{h['id']}").click(); await settle(p)
         check(f"temperatures ({tag}) horse {i + 1}: cursor in the temperature box, visible above the keyboard",
-              await p.evaluate(VIS, "[data-testid=structured-temperature-input]"))
+              await p.evaluate(VIST, "[data-testid=structured-temperature-input]"))
         await p.get_by_test_id("structured-temperature-input").fill("38.1")
-        await p.evaluate("() => document.activeElement.blur()"); await settle(p, 800)  # the number pad has no return key: tick closes it, the footer comes back
-        await p.get_by_test_id("structured-add-another").click(); await settle(p)
+        await p.get_by_test_id("structured-add-another").click(); await settle(p)  # with the number pad still up
         check(f"temperatures ({tag}) after adding horse {i + 1}: horse box visible", await p.evaluate(VIS, "[data-testid=structured-panel] input[placeholder='Search horses']"))
     await p.screenshot(path=f"/tmp/kb-temps-{w}-{int(pan)}.png")
     await c.close()
 
 
 async def all_sheets(b, hs, pan, w, h, kbh):
-    """Every structured input category: each typing field (and Add note) in turn, fully visible above the keyboard, footer hidden."""
+    """Every structured input category: each typing field (and Add note) in turn at the top under the heading, Post still there."""
     c, p = await context(b, "demo_trainer")
     await p.add_init_script(f"window.__kbh = {kbh};" + KB); await p.set_viewport_size({"width": w, "height": h})
     await go(p, "/chat/" + DB.channels.find_one({"name": "Work"})["id"]); await p.get_by_test_id("structured-bar").wait_for(timeout=25000)
@@ -153,9 +163,9 @@ async def all_sheets(b, hs, pan, w, h, kbh):
                 .filter(e => e.offsetParent && !e.disabled && !e.readOnly && e.placeholder !== 'Search horses').map(e => e.dataset.testid).filter(Boolean)""")
             for tid in ids:
                 await p.get_by_test_id(tid).first.click(); await settle(p)
-                v = await p.evaluate(VIS, f"[data-testid={tid}]")
-                v["ok"] = v.get("ok") and await p.get_by_test_id("structured-sheet-actions").count() == 0
-                check(f"{typ} ({tag}): {tid} visible above the keyboard, footer hidden", v)
+                v = await p.evaluate(VIST, f"[data-testid={tid}]")
+                v["ok"] = v.get("ok") and await p.get_by_test_id("structured-sheet-actions").count() == 1
+                check(f"{typ} ({tag}): {tid} with its label at the top under the heading, visible, Post still there", v)
                 await p.evaluate("() => document.activeElement && document.activeElement.blur()"); await settle(p, 700)
             check(f"{typ} ({tag}): footer back after the keyboard closes", {"ok": await p.get_by_test_id("structured-sheet-actions").count() == 1, "fields": len(ids)})
             done += 1
@@ -174,7 +184,7 @@ async def main():
         b = await pw.chromium.launch()
         for (w, h, kbh) in ((390, 844, 336), (375, 667, 291), (430, 932, 346)):  # phone screens with their keyboard (+ suggestion bar) heights
             for pan in (False, True):
-                for fn in (racing, temperatures) + ((all_sheets,) if w != 430 else ()):
+                for fn in (racing, temperatures) + ((all_sheets,) if w != 430 and not os.environ.get("KB_FIRST") else ()):  # KB_FIRST=1: Going Racing + Temperatures only
                     try:
                         await fn(b, hs, pan, w, h, kbh)
                     except Exception as e:
