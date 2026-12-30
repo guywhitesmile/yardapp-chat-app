@@ -28,6 +28,10 @@ KB = """(() => {
   document.addEventListener('focusin', (e) => { if (typing(e.target)) setTimeout(() => slide(H() - window.__kbh), 30); });
   document.addEventListener('focusout', () => setTimeout(() => { if (!typing(document.activeElement)) slide(H()); }, 30));
   window.__pan = (v) => { PAN = v; };
+  // like iPhone revealing the cursor while you type: it scrolls the sheet itself so the field sits just above the keyboard
+  document.addEventListener('input', (e) => { const pn = e.target.closest && e.target.closest('[data-testid=structured-panel]'); if (!pn) return;
+    const r = e.target.getBoundingClientRect(), vis = Math.min(fake.offsetTop + fake.height, pn.getBoundingClientRect().bottom);
+    pn.scrollTop -= Math.max(0, vis - r.bottom - 10); }, true);
 })();"""
 VIS = """(sel) => { const vv = window.visualViewport, top = vv.offsetTop, bottom = vv.offsetTop + vv.height;
   const panel = document.querySelector('[data-testid=structured-sheet] [data-testid=structured-panel]').getBoundingClientRect();
@@ -96,7 +100,8 @@ async def racing(b, hs, pan, w, h, kbh):
     await p.locator("[data-testid^=racing-driver-option-]").first.click(); await settle(p)
     check(f"racing ({tag}): cursor jumps to Staff, Staff at the top", await p.evaluate(VIST, "[data-testid=racing-staff-search]"))
     st = p.get_by_test_id("racing-staff-search")
-    await st.press_sequentially("a", delay=80); await settle(p)
+    await st.press_sequentially("a", delay=80); await settle(p, 400)
+    check(f"racing ({tag}): Staff stays at the top while typing", await p.evaluate(VIST, "[data-testid=racing-staff-search]"))
     await both(p, tag, "staff", "racing-staff")
     await p.locator("[data-testid^=racing-staff-option-]").first.click(); await settle(p)
     await st.press_sequentially("o", delay=80); await settle(p)
@@ -108,6 +113,8 @@ async def racing(b, hs, pan, w, h, kbh):
     check(f"racing ({tag}): selected horses kept", {"ok": sel == len(hs), "selected": sel})
     await p.get_by_test_id("structured-add-note").click(); await settle(p)
     check(f"racing ({tag}): note box at the top after Add note", await p.evaluate(VIST, "[data-testid=structured-note-input]"))
+    await p.get_by_test_id("structured-note-input").press_sequentially("leave by 9", delay=60); await settle(p, 400)
+    check(f"racing ({tag}): note box stays at the top while typing", await p.evaluate(VIST, "[data-testid=structured-note-input]"))
     await p.evaluate("() => document.activeElement.blur()"); await settle(p, 800)
     await p.get_by_test_id("structured-note-input").click(); await settle(p)
     check(f"racing ({tag}): note box at the top when tapped again after closing the keyboard", await p.evaluate(VIST, "[data-testid=structured-note-input]"))

@@ -365,8 +365,8 @@ function showOptions(list) {
   const vv = window.visualViewport, p = panel.getBoundingClientRect();
   const top = Math.max(p.top, vv ? vv.offsetTop : 0) + 8, bottom = Math.min(p.bottom, vv ? vv.offsetTop + vv.height : Infinity) - 8;
   list.style.maxHeight = "";
-  const b = box.getBoundingClientRect(), end = b.top + box.scrollHeight;
-  if (end > bottom || b.top < top) panel.scrollTop += b.top - top;  // the box goes to the top of what's visible: the most room for its names
+  const inp = box.querySelector("input"), d = (inp ? fieldTop(panel, inp) : box.getBoundingClientRect().top) - top;
+  if (Math.abs(d) > 6) panel.scrollTop += d;  // the box and its label stay at the top, the same place as when it was tapped
   const room = Math.floor(bottom - list.getBoundingClientRect().top);
   if (room < list.scrollHeight) { list.style.maxHeight = `${Math.max(room, 96)}px`; list.style.overflowY = "auto"; }
 }
@@ -525,9 +525,20 @@ function followFocus(panel, el) {
   const vv = window.visualViewport;
   let t = 0;
   const resized = () => { clearTimeout(t); t = setTimeout(() => placeAtTop(panel, el), 120); };  // once the keyboard has settled
+  // iPhone scrolls the sheet on its own as you type (to "show" the cursor) and pushes the field away: put it straight back,
+  // but never fight a finger that is scrolling the sheet
+  let touching = false, typed = 0;
+  const back = () => { if (!touching) placeAtTop(panel, el); };
+  const onInput = () => { typed = Date.now(); requestAnimationFrame(back); setTimeout(back, 80); };
+  const onScroll = () => { if (Date.now() - typed < 600) requestAnimationFrame(back); };
+  const down = () => { touching = true; typed = 0; }, up = () => { touching = false; };
   vv?.addEventListener("resize", resized);
+  el.addEventListener("input", onInput); panel.addEventListener("scroll", onScroll);
+  panel.addEventListener("touchstart", down, { passive: true }); panel.addEventListener("touchend", up); panel.addEventListener("touchcancel", up);
   el._yaFollow = () => {
     clearTimeout(t); vv?.removeEventListener("resize", resized); el.removeEventListener("blur", el._yaFollow); el._yaFollow = null;
+    el.removeEventListener("input", onInput); panel.removeEventListener("scroll", onScroll);
+    panel.removeEventListener("touchstart", down); panel.removeEventListener("touchend", up); panel.removeEventListener("touchcancel", up);
     panel._yaShrink = setTimeout(() => { const sp = panel.querySelector("[data-ya-spacer]"); if (sp && !panel.contains(document.activeElement)) sp.style.height = "0px"; }, 250);
   };
   el.addEventListener("blur", el._yaFollow);
